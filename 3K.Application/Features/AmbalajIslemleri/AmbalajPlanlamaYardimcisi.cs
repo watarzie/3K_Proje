@@ -80,6 +80,18 @@ internal static partial class AmbalajPlanlamaYardimcisi
             .Where(k => izinliDurumlar == null || izinliDurumlar.Contains(k.UretimDurumu)).ToList();
         aktifKayitlar = aktifKayitlar.Where(k => izinliDurumlar == null || izinliDurumlar.Contains((int)k.UretimDurumu)).ToList();
 
+        // Üretim planı penceresi üst sandığın altında Özel Sandıklar'daki iç sandıkları gösterir; plan kalemi
+        // değildir, sayaçlara ve form seçimine girmez. Kalemlerle aynı durum görünürlüğü uygulanır.
+        var kayitMap = kayitlar.ToLookup(k => k.Id);
+        var icSandiklar = kayitlar
+            .Where(k => k.BagimsizKayitMi && k.Tur == AmbalajSandikTuru.Ic && !k.IptalMi &&
+                        (izinliDurumlar == null || izinliDurumlar.Contains((int)k.UretimDurumu)))
+            .OrderBy(k => SandikSiraAnahtari(k.SandikNo))
+            .ThenBy(k => k.Id)
+            .Select(k => BagimsizDtoOlustur(k, proje,
+                k.UstKayitId.HasValue ? kayitMap[k.UstKayitId.Value].FirstOrDefault() : null, null))
+            .ToList();
+
         var normal = GrupKayitlari(aktifKayitlar, AmbalajSandikTuru.Normal);
         var ilave = GrupKayitlari(aktifKayitlar, AmbalajSandikTuru.Ilave);
         var ic = GrupKayitlari(aktifKayitlar, AmbalajSandikTuru.Ic);
@@ -100,7 +112,8 @@ internal static partial class AmbalajPlanlamaYardimcisi
             tumKalemler.Where(k => k.UretimeAlindi).Sum(k => k.Adet),
             tumKalemler.Where(k => k.UretimeAlindi).Sum(k => k.HacimM3),
             (int)genelDurum, gerekliSandiklar.Sum(k => k.Adet), gerekliSandiklar.Where(k => k.Tamamlandi).Sum(k => k.Adet),
-            GerekliSandikKirilimi(gerekliSandiklar));
+            GerekliSandikKirilimi(gerekliSandiklar),
+            icSandiklar);
     }
 
     /// <summary>Tamamlama sayacının bir sandığı: kayıt ya da kaydı henüz oluşmamış kaynak sandık.</summary>

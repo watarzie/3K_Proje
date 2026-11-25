@@ -25,7 +25,8 @@ internal static class AmbalajAlanMaskesi
     public static AmbalajPlanlamaPlanDto Maskele(AmbalajPlanlamaPlanDto plan, AmbalajGorunumYetkileri izin) => plan with
     {
         SeciliHacimM3 = izin.M3Gorunur ? plan.SeciliHacimM3 : null,
-        Kalemler = plan.Kalemler.Select(kalem => Maskele(kalem, izin)).ToList()
+        Kalemler = plan.Kalemler.Select(kalem => Maskele(kalem, izin)).ToList(),
+        IcSandiklar = plan.IcSandiklar?.Select(sandik => Maskele(sandik, izin)).ToList()
     };
 
     public static AmbalajPlanlamaKalemDto Maskele(AmbalajPlanlamaKalemDto kalem, AmbalajGorunumYetkileri izin) => kalem with

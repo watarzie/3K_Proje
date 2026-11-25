@@ -163,9 +163,11 @@ public sealed class AmbalajPlanKaydetCommandHandler
         var tipMetni = _unitOfWork.GetRepository<LookupProjeTipi>().Queryable()
             .Where(x => x.Id == proje.ProjeTipiId).Select(x => x.Deger).FirstOrDefault() ?? "-";
         var izin = await AmbalajYetkilendirmeYardimcisi.GorunumYetkileriniGetirAsync(_roller, _currentUser, cancellationToken);
+        // Yanıt plan sorgusuyla aynı durum görünürlüğünü uygular (kalemler ve iç sandıklar birlikte süzülür).
+        var izinliDurumlar = await AmbalajYetkilendirmeYardimcisi.IzinliDurumlariGetirAsync(_roller, _currentUser, cancellationToken);
         return Result<AmbalajPlanlamaPlanDto>.Success(AmbalajAlanMaskesi.Maskele(
             AmbalajPlanlamaYardimcisi.PlanDtoOlustur(proje, tipMetni, sandiklar, tumKayitlar,
-                AmbalajCekiSandiklari.ProjeIcinGetir(_unitOfWork, proje.Id), request.Grup), izin));
+                AmbalajCekiSandiklari.ProjeIcinGetir(_unitOfWork, proje.Id), request.Grup, izinliDurumlar), izin));
     }
 }
 
@@ -267,9 +269,11 @@ public sealed class AmbalajKarariKaydetCommandHandler
         var tipMetni = _unitOfWork.GetRepository<LookupProjeTipi>().Queryable()
             .Where(x => x.Id == proje.ProjeTipiId).Select(x => x.Deger).FirstOrDefault() ?? "-";
         var izin = await AmbalajYetkilendirmeYardimcisi.GorunumYetkileriniGetirAsync(_roller, _currentUser, cancellationToken);
+        // Yanıt plan sorgusuyla aynı durum görünürlüğünü uygular (kalemler ve iç sandıklar birlikte süzülür).
+        var izinliDurumlar = await AmbalajYetkilendirmeYardimcisi.IzinliDurumlariGetirAsync(_roller, _currentUser, cancellationToken);
         return Result<AmbalajPlanlamaPlanDto>.Success(AmbalajAlanMaskesi.Maskele(
             AmbalajPlanlamaYardimcisi.PlanDtoOlustur(proje, tipMetni, sandiklar, kayitlar,
-                AmbalajCekiSandiklari.ProjeIcinGetir(_unitOfWork, proje.Id)), izin));
+                AmbalajCekiSandiklari.ProjeIcinGetir(_unitOfWork, proje.Id), izinliDurumlar: izinliDurumlar), izin));
     }
 }
 
@@ -777,9 +781,15 @@ public sealed class AmbalajBagimsizSandikKaydetCommandHandler
         }
 
         AmbalajUretimKaydi? ustKayit = null;
+        // İç sandığın üst kaydı dış kolinin bu projedeki kaydıdır; başka projeye taşınmış kayıt üst yapılmaz (iç sandık
+        // o projenin üretim formuyla finansa giderdi). Önce plan kaydı seçilir; dış koli Özel Sandıklar'da İlave'ye
+        // dönüştürülmüşse plan kaydı yoktur ve eskisi gibi o kayıt üst olur (iç sandığı Özel Sandıklar'dan aktarılır).
         if (request.UstKaynakSandikId.HasValue)
-            ustKayit = repo.Queryable().FirstOrDefault(k =>
-                k.KaynakKayitId == request.UstKaynakSandikId.Value && !k.IptalMi);
+            ustKayit = repo.Queryable()
+                .Where(k => k.KaynakKayitId == request.UstKaynakSandikId.Value && !k.IptalMi && k.ProjeId == proje.Id)
+                .OrderBy(k => k.BagimsizKayitMi)
+                .ThenBy(k => k.Id)
+                .FirstOrDefault();
 
         var tur = AmbalajPlanlamaYardimcisi.OzelTurCoz(request.Tur);
         var sandikNo = SandikNoBelirle(kayit ?? new AmbalajUretimKaydi(), request, ustKayit, repo);
@@ -818,8 +828,8 @@ public sealed class AmbalajBagimsizSandikKaydetCommandHandler
         kayit.Tur = tur;
         kayit.UstKayitId = request.Tur == 3 ? ustKayit?.Id : null;
         kayit.IcSandikSablonId = request.Tur == 3 ? request.IcSandikSablonId : null;
-        // Özel sandık normal plan sandıkları gibi üretim formu oluşturulunca üretime alınır ve finansa o zaman
-        // aktarılır; kaydetmek tek başına iş kaydı açmaz. Mevcut kaydın üretime alınma durumu korunur.
+        // Kaydetmek tek başına iş kaydı açmaz: özel sandık Özel Sandıklar'daki "Finansa aktar" ile, iç sandık ayrıca
+        // üst sandığının üretim formu oluşturulunca finansa aktarılır. Mevcut kaydın üretime alınma durumu korunur.
         if (yeniKayitMi) kayit.UretimeAlindi = false;
         kayit.AmbalajaDahil = true;
         kayit.SandikNo = sandikNo;

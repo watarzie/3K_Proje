@@ -44,11 +44,8 @@ public sealed class AmbalajOzelSandikFinansCommandHandler(
             var eski = AmbalajUretimYardimcilari.Snapshot(kayit);
             if (request.Aktar)
             {
-                kayit.UretimeAlindi = true;
-                kayit.UretimTarihi ??= TurkeyTime.Now;
-                // Girilen tarih finans kaleminin finans tarihidir; boşsa aktarım günü (üretim tarihi) kullanılır.
-                if (request.FinansTarihi.HasValue) kayit.FinansTarihi = request.FinansTarihi.Value.Date;
-                if (kayit.UretimDurumu == AmbalajUretimDurumu.Planlandi) kayit.UretimDurumu = AmbalajUretimDurumu.Uretimde;
+                // Üretim formuyla iç sandık aktarımı da aynı kuralı kullanır.
+                AmbalajOzelSandikAktarimi.AktarimAlanlariniUygula(kayit, request.FinansTarihi);
             }
             else
             {

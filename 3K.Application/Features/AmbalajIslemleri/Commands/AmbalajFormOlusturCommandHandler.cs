@@ -17,6 +17,9 @@ public sealed class AmbalajFormOlusturCommandHandler(IUnitOfWork uow, ICurrentUs
     IAmbalajFormIslemKilidi? islemKilidi = null)
     : IRequestHandler<AmbalajFormOlusturCommand, Result<AmbalajFormSurumuDto>>
 {
+    /// <summary>Formla finansa aktarılan iç sandığın hareket açıklaması (işlem adı Özel Sandıklar aktarımıyla aynıdır).</summary>
+    public const string IcSandikAktarimAciklamasi = "Üretim formuyla aktarıldı";
+
     public async Task<Result<AmbalajFormSurumuDto>> Handle(AmbalajFormOlusturCommand request, CancellationToken ct)
     {
         if (!user.IslemKullaniciId.HasValue) return Result<AmbalajFormSurumuDto>.Failure("Oturum gereklidir.", 401);
@@ -80,6 +83,15 @@ public sealed class AmbalajFormOlusturCommandHandler(IUnitOfWork uow, ICurrentUs
             // A2/D11: üretim formu işlemleri gerekçe istemez; yeniden oluşturma güncel veriyle yapılır.
             if (request.YenidenOlustur && onceki == null)
                 return Result<AmbalajFormSurumuDto>.Failure("Yeniden oluşturma için projede mevcut üretim formu gereklidir.");
+            // Formdaki üst sandıkların hiç finansa gitmemiş iç sandıkları form oluşunca aynı işlemde finansa aktarılır;
+            // form hesabı, özeti ve dosyaları bu kayıtları içermez. Biri aktarılamıyorsa form da oluşmaz.
+            var icSandiklar = AktarilacakIcSandiklar(repo, ids, kayitlar[0].ProjeId);
+            var eksikIcSandiklar = icSandiklar.Where(k => !AmbalajUretimYardimcilari.UretimMiktariGecerli(k))
+                .Select(k => k.SandikNo).ToList();
+            if (eksikIcSandiklar.Count > 0)
+                return Result<AmbalajFormSurumuDto>.Failure(
+                    $"{string.Join(", ", eksikIcSandiklar)} numaralı iç sandığın adedi veya ölçüleri eksik olduğu için " +
+                    "üretim formu oluşturulamadı.", 409);
             var proje = kayitlar[0].ProjeId.HasValue ? await uow.GetRepository<Proje>().GetByIdAsync(kayitlar[0].ProjeId!.Value) : null;
             foreach (var kayit in kayitlar)
             {
@@ -100,6 +112,18 @@ public sealed class AmbalajFormOlusturCommandHandler(IUnitOfWork uow, ICurrentUs
                 await AmbalajUretimYardimcilari.AlanHareketleriniEkleAsync(uow, kayit, eski,
                     "Üretim formu oluşturuldu", user.IslemKullaniciId.Value, request.Aciklama);
             }
+            foreach (var icSandik in icSandiklar)
+            {
+                var eski = AmbalajUretimYardimcilari.Snapshot(icSandik);
+                // Özel Sandıklar'daki "Finansa aktar" ile aynı alan kuralı; finans tarihi formun finans tarihidir.
+                AmbalajOzelSandikAktarimi.AktarimAlanlariniUygula(icSandik, request.FinansTarihi);
+                icSandik.UpdatedDate = TurkeyTime.Now;
+                icSandik.UpdatedBy = user.IslemKullaniciId.Value.ToString();
+                repo.Update(icSandik);
+                // Özel Sandıklar listesi "finansa aktaran" bilgisini bu işlem adından okur.
+                await AmbalajUretimYardimcilari.AlanHareketleriniEkleAsync(uow, icSandik, eski,
+                    AmbalajOzelSandikFinansCommandHandler.AktarimIslemi, user.IslemKullaniciId.Value, IcSandikAktarimAciklamasi);
+            }
             var form = new AmbalajUretimFormuSurumu
             {
                 FormKimligi = onceki?.FormKimligi ?? Guid.NewGuid(), Surum = (onceki?.Surum ?? 0) + 1,
@@ -112,9 +136,44 @@ public sealed class AmbalajFormOlusturCommandHandler(IUnitOfWork uow, ICurrentUs
             };
             await forms.AddAsync(form);
             await uow.SaveChangesAsync(token);
-            await finans.UretimKayitlariniAktarAsync(kayitlar.Select(k => AmbalajFinansSenkronizasyonu.ModelOlustur(k, proje)).ToList(), token);
+            // Form kayıtları özel kayıt içermediği için iç sandıklarla kesişmez; tek pakette aktarılır.
+            await finans.UretimKayitlariniAktarAsync(kayitlar.Concat(icSandiklar)
+                .Select(k => AmbalajFinansSenkronizasyonu.ModelOlustur(k, proje)).ToList(), token);
             return Result<AmbalajFormSurumuDto>.Success(await AmbalajYasamDongusuYardimcisi.FormDtoAsync(form, roles, user, token));
         }, ct);
+    }
+
+    /// <summary>
+    /// Formdaki üst sandıklara bağlı, Özel Sandıklar'da kayıtlı ve henüz hiç finansa gitmemiş iç sandıklar (izlenen).
+    /// Finans iş kaydı olan (geri alınmış, pasif dahil) ya da kalıcı silinip kaynağı bastırılmış iç sandık otomatik
+    /// yeniden aktarılmaz; o kayıt yalnız Özel Sandıklar'dan elle aktarılır. Kaynak anahtarı finans aktarımındakiyle
+    /// aynıdır (<see cref="AmbalajFinansSenkronizasyonu.ModelOlustur"/>: AMBALAJURETIM + iş akışı kimliği); NET/SARF
+    /// bileşenlerinden herhangi birinin geçmişi yeterlidir.
+    /// Yalnız formun projesindeki iç sandıklar adaydır: üst kayıt kimliği başka projedeki bir kayda işaret etse bile
+    /// form o projenin kaydını değiştirmez. Projesiz (manuel proje) formda iç sandık aktarılmaz; Özel Sandıklar iç
+    /// sandığı her zaman bir projeye bağlıdır. Kaynak sandığa bağlı kayıt (İç'e çevrilmiş kaynaklı kayıt) formla
+    /// aktarılmaz; o kayıt yalnız Özel Sandıklar'dan, kaynak müdahalesi izniyle aktarılır.
+    /// </summary>
+    private List<AmbalajUretimKaydi> AktarilacakIcSandiklar(IGenericRepository<AmbalajUretimKaydi> repo, int[] ustKayitIdleri,
+        int? formProjeId)
+    {
+        if (!formProjeId.HasValue) return [];
+        var adaylar = repo.Queryable()
+            .Where(k => k.BagimsizKayitMi && k.Tur == AmbalajSandikTuru.Ic && !k.IptalMi && k.AmbalajaDahil &&
+                        !k.UretimeAlindi && k.ProjeId == formProjeId && k.KaynakKayitId == null &&
+                        k.UstKayitId != null && ustKayitIdleri.Contains(k.UstKayitId.Value))
+            .OrderBy(k => k.Id)
+            .ToList();
+        if (adaylar.Count == 0) return adaylar;
+        var akisIdleri = adaylar.Select(k => k.IsAkisKimligi.ToString("D")).ToList();
+        var finansGecmisi = uow.GetRepository<FinansIsKaydi>().Queryable()
+            .Where(f => f.KaynakTuru.ToUpper() == FinansKaynakTurleri.AmbalajUretim && akisIdleri.Contains(f.KaynakKayitId!))
+            .Select(f => f.KaynakKayitId!)
+            .ToHashSet();
+        finansGecmisi.UnionWith(uow.GetRepository<FinansKaynakBastirma>().Queryable()
+            .Where(b => b.KaynakTuru.ToUpper() == FinansKaynakTurleri.AmbalajUretim && akisIdleri.Contains(b.KaynakKayitId))
+            .Select(b => b.KaynakKayitId));
+        return adaylar.Where(k => !finansGecmisi.Contains(k.IsAkisKimligi.ToString("D"))).ToList();
     }
 
     /// <summary>

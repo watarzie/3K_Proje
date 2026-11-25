@@ -16,9 +16,18 @@ public sealed class AmbalajAlanMaskelemeTests
         var row = new AmbalajPlanlamaKalemDto(1, 10, null, null, 1, "Proje", true,
             "1", "Sandık", "Ahşap", 3, 1200, 1000, 900, null, null, null, 5m, OlcuHazir: true);
         var plan = new AmbalajPlanlamaPlanDto(1, "P-1", null, "Müşteri", 1, "Normal", null, null,
-            null, 1, 1, 1, [row], 3, 5m);
+            null, 1, 1, 1, [row], 3, 5m, IcSandiklar: [BagimsizSandik() with { Tur = 3, SandikNo = "1.1" }]);
 
         var result = AmbalajAlanMaskesi.Maskele(plan, HicbirIzin);
+
+        // Pencerede üst sandığın altında gösterilen iç sandıklar da aynı ölçü/m³ maskesinden geçer.
+        var ic = Assert.Single(result.IcSandiklar!);
+        Assert.Null(ic.Boy);
+        Assert.Null(ic.En);
+        Assert.Null(ic.Yukseklik);
+        Assert.Null(ic.HacimM3);
+        Assert.Equal(("1.1", 2), (ic.SandikNo, ic.Adet));
+        Assert.Null(AmbalajAlanMaskesi.Maskele(plan with { IcSandiklar = null }, HicbirIzin).IcSandiklar);
 
         Assert.Null(result.Kalemler[0].Boy);
         Assert.Null(result.Kalemler[0].En);
@@ -148,7 +157,8 @@ public sealed class AmbalajAlanMaskelemeTests
             FilteredSummary = new() { ProjeSayisi = 1, ToplamSandikAdedi = 4, ToplamHacimM3 = 7.5m, EksikOlculuProjeSayisi = 1 }
         }, (x, izin) => AmbalajAlanMaskesi.Maskele((AmbalajPlanlamaProjeleriSayfasiDto)x, izin)),
         [nameof(AmbalajPlanlamaPlanDto)] = (() => new AmbalajPlanlamaPlanDto(1, "P-1", "FB", "Müşteri", 1, "Normal",
-                "FP", "FP-2", "FP-3", 1, 2, 3, [PlanKalemi(), PlanKalemi() with { Id = 2 }], 2, 5.5m, 2, 3, 1),
+                "FP", "FP-2", "FP-3", 1, 2, 3, [PlanKalemi(), PlanKalemi() with { Id = 2 }], 2, 5.5m, 2, 3, 1,
+                IcSandiklar: [BagimsizSandik() with { Tur = 3, TurMetni = "İç Sandık", SandikNo = "1.1" }]),
             (x, izin) => AmbalajAlanMaskesi.Maskele((AmbalajPlanlamaPlanDto)x, izin)),
         [nameof(AmbalajPlanlamaKalemDto)] = (() => PlanKalemi(),
             (x, izin) => AmbalajAlanMaskesi.Maskele((AmbalajPlanlamaKalemDto)x, izin)),
