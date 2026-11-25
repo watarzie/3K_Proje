@@ -4,14 +4,16 @@ namespace _3K.Core.Models;
 
 /// <summary>
 /// Finans raporlarında iş satırının ölçü ve talep eden alanları için tek kaynak. İşler raporu (kayıt başına) ve aylık
-/// rapor (proje satırı) aynı kuralla yazar: tek seferlik sandıklar (İlave, Saha, Yedek) Özel İş gibi ölçüsüyle görünür;
-/// ana ambalaj ve iç sandık kalemleri proje/şablon bazında toplu olduğu için ölçüsüzdür.
+/// rapor (proje satırı) aynı kuralla yazar: tek seferlik sandıklar (İlave, Saha, Yedek) ve iç sandık Özel İş gibi
+/// ölçüsüyle görünür; ana ambalaj kalemleri proje bazında toplu olduğu için ölçüsüzdür. İç sandık 25.11.2026'dan beri
+/// ölçülüdür: ölçü kayıtlı iç sandık tipinden kopyalanır ve raporda tipin hangi sandık olduğunu gösterir.
 /// </summary>
 public static class FinansIsRaporAlanlari
 {
     /// <summary>Ölçüsü rapora yazılan iş türleri; aylık raporda bu türlerin proje satırları ölçüye göre ayrılır.</summary>
     public static bool OlculuIsTuru(FinansIsTuru tur) => tur is
-        FinansIsTuru.IlaveSandik or FinansIsTuru.SahaSandigi or FinansIsTuru.YedekSandik or FinansIsTuru.OzelIs;
+        FinansIsTuru.IlaveSandik or FinansIsTuru.SahaSandigi or FinansIsTuru.YedekSandik or FinansIsTuru.IcSandik or
+        FinansIsTuru.OzelIs;
 
     /// <summary>"Kişi / Bölüm"; ikisi de boşsa boş.</summary>
     public static string? TalepEden(string? kisi, string? bolum)

@@ -339,7 +339,7 @@ internal sealed class FinansAylikOzetService(AppDbContext context, FinansPoOnayO
                      Musteri = x.ProjeId.HasValue ? null : x.Musteri,
                      x.IsTuru,
                      SandikTipi = OzelSandikTuru(x.IsTuru) ? x.SandikTipi : null,
-                     // Tek seferlik sandık (İlave, Saha, Yedek) raporda Özel İş gibi ölçüsüyle görünür: satır ölçüye göre
+                     // Tek seferlik sandık (İlave, Saha, Yedek) ve iç sandık raporda Özel İş gibi ölçüsüyle görünür: satır ölçüye göre
                      // ayrılır. Fiyat ölçüden bağımsızdır (katlanır elle fiyatlanır); farklı fiyat ayrıca ayrı satırdır.
                      Boy = FinansIsRaporAlanlari.OlculuIsTuru(x.IsTuru) ? x.Boy : null,
                      En = FinansIsRaporAlanlari.OlculuIsTuru(x.IsTuru) ? x.En : null,

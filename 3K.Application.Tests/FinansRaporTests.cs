@@ -130,7 +130,7 @@ public sealed class FinansRaporTests
     }
 
     [Fact]
-    public void IsRaporu_OlcuYalnizIlaveSahaYedekVeOzelIste_SandikCinsiVeTalepEdenYazilir()
+    public void IsRaporu_OlcuYalnizIlaveSahaYedekIcVeOzelIste_SandikCinsiVeTalepEdenYazilir()
     {
         FinansIsKaydiModel Olculu(int id, FinansIsTuru tur, AmbalajSandikCinsi? cins, string? tip = null) => new()
         {
@@ -143,16 +143,18 @@ public sealed class FinansRaporTests
             Olculu(2, FinansIsTuru.SahaSandigi, AmbalajSandikCinsi.Diger, "Palet"),
             Olculu(3, FinansIsTuru.YedekSandik, AmbalajSandikCinsi.Diger),
             Olculu(4, FinansIsTuru.OzelIs, null, "Serbest tip"),
-            Olculu(5, FinansIsTuru.AnaAmbalaj, AmbalajSandikCinsi.AhsapKapali),
-            Olculu(6, FinansIsTuru.Tadilat, null)
+            // İç sandık (25.11.2026): kayıtlı tipten kopyalanan ölçüsüyle yazılır.
+            Olculu(5, FinansIsTuru.IcSandik, AmbalajSandikCinsi.IcKatlanir),
+            Olculu(6, FinansIsTuru.AnaAmbalaj, AmbalajSandikCinsi.AhsapKapali),
+            Olculu(7, FinansIsTuru.Tadilat, null)
         };
 
         var satirlar = isler.Select(FinansRaporService.IsRaporuSatiri).ToList();
         int S(string ad) => Array.IndexOf(FinansRaporService.IsRaporuBasliklari, ad);
 
-        Assert.All(satirlar.Take(4), x => Assert.Equal("1200 × 800 × 600", x[S("Ölçü (mm)")]));
-        Assert.All(satirlar.Skip(4), x => Assert.Null(x[S("Ölçü (mm)")]));
-        Assert.Equal(["Kafes Sandık", "Palet", "Diğer", "Serbest tip", "Ahşap Kapalı", null],
+        Assert.All(satirlar.Take(5), x => Assert.Equal("1200 × 800 × 600", x[S("Ölçü (mm)")]));
+        Assert.All(satirlar.Skip(5), x => Assert.Null(x[S("Ölçü (mm)")]));
+        Assert.Equal(["Kafes Sandık", "Palet", "Diğer", "Serbest tip", "İç Sandık Katlanır", "Ahşap Kapalı", null],
             satirlar.Select(x => (string?)x[S("Sandık Cinsi")]));
         Assert.All(satirlar, x => Assert.Equal("Kişi A / Bölüm B", x[S("Talep Eden")]));
         Assert.All(satirlar, x => Assert.Equal("Not", x[S("Açıklama")]));
@@ -210,8 +212,19 @@ public sealed class FinansRaporTests
         ozelIs.ProjeId = null;
         ozelIs.ProjeNo = "BAĞIMSIZ";
         ozelIs.IsAdi = "Özel kasa";
+        // İç sandık (25.11.2026): kayıtlı tipten kopyalanan ölçüsüyle yazılır; aynı tip ve ölçü tek satırdır, tip sonradan
+        // düzenlenip ölçüsü değişmiş kayıt ayrı satıra düşer.
+        FinansIsKaydi Ic(int id, decimal boy)
+        {
+            var kayit = Kayit(id, FinansIsTuru.IcSandik, boy, 320, 570, null);
+            kayit.SandikTipi = "İç Sandık Katlanır";
+            kayit.SandikCinsi = AmbalajSandikCinsi.IcKatlanir;
+            kayit.IcSandikSablonId = 5;
+            return kayit;
+        }
         var kayitlar = new[]
         {
+            Ic(9, 970), Ic(10, 970), Ic(11, 1000),
             Kayit(1, FinansIsTuru.YedekSandik, 1800, 800, 800, "Hikmet Gültekin"),
             Kayit(2, FinansIsTuru.YedekSandik, 1800, 800, 800, "hikmet gültekin"),
             Kayit(3, FinansIsTuru.YedekSandik, 2200, 1000, 1100, "Hikmet Gültekin", "Saha"),
@@ -222,7 +235,16 @@ public sealed class FinansRaporTests
             ozelIs
         };
 
-        var satirlar = FinansAylikOzetService.AylikModelleriOlustur(kayitlar, new Dictionary<int, string>());
+        var satirlar = FinansAylikOzetService.AylikModelleriOlustur(
+            kayitlar, new Dictionary<int, string> { [5] = "Boya Ve Sertleştirici Sandığı" });
+
+        var ic = satirlar.Where(x => x.IsTuru == FinansIsTuru.IcSandik).OrderBy(x => x.Boy).ToList();
+        Assert.Equal(2, ic.Count);
+        Assert.Equal([9, 10], ic[0].IsKaydiIds);
+        Assert.Equal((970m, 320m, 570m, 2m, "Boya Ve Sertleştirici Sandığı", "İç Sandık Katlanır"),
+            (ic[0].Boy, ic[0].En, ic[0].Yukseklik, ic[0].SandikAdedi, ic[0].IsAdi, ic[0].SandikTipi));
+        Assert.Equal([11], ic[1].IsKaydiIds);
+        Assert.Equal(1000m, ic[1].Boy);
 
         var yedek = satirlar.Where(x => x.IsTuru == FinansIsTuru.YedekSandik).OrderBy(x => x.Boy).ToList();
         Assert.Equal(2, yedek.Count);
@@ -253,6 +275,7 @@ public sealed class FinansRaporTests
         Assert.Contains(("Yedek Sandık · Ahşap Kapalı", "2200", "1100", "Hikmet Gültekin / Saha"), excelSatirlari);
         Assert.Contains(("Saha Sandığı · Ahşap Kapalı", "2000", "800", "Ali Veli"), excelSatirlari);
         Assert.Contains(("Özel kasa", "1000", "400", "Halit Kaplan"), excelSatirlari);
+        Assert.Contains(("Boya Ve Sertleştirici Sandığı", "970", "570", ""), excelSatirlari);
         // Toplam satırı başlıktan bulunan sütunlara yazılır (Talep Eden sütunu eklenince kaymaz).
         var toplamSatiri = satirlar.Count + 6;
         Assert.Equal("EUR TOPLAM", sheet.Cell(toplamSatiri, Sutun("Para Birimi")).GetString());

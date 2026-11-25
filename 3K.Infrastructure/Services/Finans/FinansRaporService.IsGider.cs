@@ -133,7 +133,7 @@ internal sealed partial class FinansRaporService
         }
     }
 
-    /// <summary>İlave, Saha, Yedek ve Özel işte "B × E × Y" (mm); üç ölçü de girilmemişse ya da tür dışındaysa boş.</summary>
+    /// <summary>İlave, Saha, Yedek, İç sandık ve Özel işte "B × E × Y" (mm); üç ölçü de girilmemişse ya da tür dışındaysa boş.</summary>
     internal static string? IsOlcusu(FinansIsKaydiModel item) =>
         FinansIsRaporAlanlari.OlculuIsTuru(item.IsTuru) && item.Boy > 0 && item.En > 0 && item.Yukseklik > 0
             ? OlcuMetni(item.Boy, item.En, item.Yukseklik)
