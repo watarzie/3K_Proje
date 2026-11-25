@@ -9,8 +9,9 @@ using _3K.Core.Interfaces;
 namespace _3K.Application.Features.UcKIslemleri.Queries
 {
     /// <summary>
-    /// 3K iş listesi yalnız 3K'nın teslim alması gereken Grid sevklerini (aktif parti teslime açık ve kalanı pozitif)
-    /// listeler. Yeniden sevk gerekli ve Grid eksik geldi işleri Grid'in aksiyonudur; yalnız Grid iş listesinde görünür.
+    /// 3K iş listesi yalnız 3K'nın teslim alması gereken Grid sevklerini (aktif parti teslime açık, partide ve
+    /// satırda kalan pozitif) listeler. Kalan 0 ise karşılama kaynağı ne olursa olsun 3K işi yoktur.
+    /// Yeniden sevk gerekli ve Grid eksik geldi işleri Grid'in aksiyonudur; yalnız Grid iş listesinde görünür.
     /// </summary>
     public class GetUcKIsListesiQueryHandler : IRequestHandler<GetUcKIsListesiQuery, Result<UcKIsListesiDto>>
     {
@@ -76,6 +77,8 @@ namespace _3K.Application.Features.UcKIslemleri.Queries
                     ProjeKarsilanan = cs.ProjeKarsilanan,
                     ProjeGonderilen = cs.ProjeGonderilen,
                     TedarikciKarsilanan = cs.TedarikciKarsilanan,
+                    HataliMiktar = cs.HataliMiktar,
+                    DurumId = cs.DurumId,
                     UpdatedDate = cs.UpdatedDate,
                     CreatedDate = cs.CreatedDate,
                     ProjeId = cs.Ceki.ProjeId,
@@ -173,18 +176,23 @@ namespace _3K.Application.Features.UcKIslemleri.Queries
                 ProjeKarsilanan = row.ProjeKarsilanan,
                 ProjeGonderilen = row.ProjeGonderilen,
                 TedarikciKarsilanan = row.TedarikciKarsilanan,
+                HataliMiktar = row.HataliMiktar,
+                DurumId = row.DurumId,
                 TeslimTarihi = row.TeslimTarihi
             };
             var aktifPartiTeslimeAcik = GridUcKSevkPartisiKurali.AktifPartiTeslimEdilebilirMi(sevkSatiri);
+            // Satırın merkezi kalanı (Grid Kapandı/İptal, hatalı ürün kuralı dahil) teslim
+            // üst sınırıdır. Açık Grid partisi varken ihtiyaç stok/proje/tedarikçiyle
+            // kapanmışsa 3K'nın teslim alacağı iş kalmaz; 3K ürünler ekranı ve teslim
+            // komutu da aynı min(parti kalanı, KalanMiktar) sınırını kullanır.
+            var kalan = Math.Max(sevkSatiri.KalanMiktar, 0);
             var teslimBekleyen = aktifPartiTeslimeAcik
-                ? GridUcKSevkPartisiKurali.AktifPartiKalanMiktariniHesapla(sevkSatiri)
+                ? Math.Min(GridUcKSevkPartisiKurali.AktifPartiKalanMiktariniHesapla(sevkSatiri), kalan)
                 : 0;
             if (teslimBekleyen <= 0 || !aktifPartiTeslimeAcik)
             {
                 return null;
             }
-
-            var kalan = CalculateKalan(row.GridDurumuId, row.IstenenAdet, row.GelenMiktar, row.StokKarsilanan, row.ProjeKarsilanan, row.ProjeGonderilen, row.TedarikciKarsilanan, row.TrafoSevkAdet);
 
             var sandikNo = string.IsNullOrWhiteSpace(row.FiiliSandikNo) ? row.CekideGecenSandikNo : row.FiiliSandikNo;
 
@@ -220,22 +228,6 @@ namespace _3K.Application.Features.UcKIslemleri.Queries
                 IsTipiMetni = "3K teslim bekliyor",
                 Oncelik = 1
             };
-        }
-
-        private static decimal CalculateKalan(
-            int gridDurumuId,
-            decimal istenenAdet,
-            decimal gelenMiktar,
-            decimal stokKarsilanan,
-            decimal projeKarsilanan,
-            decimal projeGonderilen,
-            decimal tedarikciKarsilanan,
-            decimal trafoSevkAdet)
-        {
-            if (gridDurumuId == (int)GridDurum.GridKapandi || gridDurumuId == (int)GridDurum.Iptal)
-                return 0;
-
-            return Math.Max(istenenAdet - gelenMiktar - stokKarsilanan - projeKarsilanan - tedarikciKarsilanan + projeGonderilen - trafoSevkAdet, 0);
         }
 
         private static string? NormalizeTip(string? isTipi)
@@ -296,6 +288,8 @@ namespace _3K.Application.Features.UcKIslemleri.Queries
             public decimal ProjeKarsilanan { get; set; }
             public decimal ProjeGonderilen { get; set; }
             public decimal TedarikciKarsilanan { get; set; }
+            public decimal HataliMiktar { get; set; }
+            public int DurumId { get; set; }
             public DateTime? UpdatedDate { get; set; }
             public DateTime CreatedDate { get; set; }
             public int ProjeId { get; set; }

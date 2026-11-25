@@ -258,6 +258,56 @@ public sealed class UcKSozlesmeListeVeDtoKatalogTests
         Assert.Equal(proje.Id, acik.Value.Liste.Items[0].ProjeId);
     }
 
+    [Fact]
+    public async Task IsListesi_AcikTelafiPartisiVarkenProjedenKarsilanipKalaniSifirlananSatiriGostermez()
+    {
+        // PA600-27: ürün 3K'ya geldi, başka projeye verildi, Grid telafi partisi
+        // gönderdi; ardından aynı ürün projeden geri karşılandı ve kalan 0 oldu.
+        // Aktif parti hâlâ açık olsa da 3K'nın teslim alacağı bir ihtiyaç yoktur.
+        using var uow = new OrtakMemoryUow();
+        var proje = new Proje { Id = 1, ProjeNo = "PA-TELAFI", DurumId = (int)ProjeDurum.Hazirlaniyor };
+        var ceki = new Ceki { Id = 11, ProjeId = proje.Id, Proje = proje };
+        var karsilanmis = SatirOlustur(101, ceki, 2m, 2m, 2m, 2m, 0m, false);
+        karsilanmis.ProjeGonderilen = 2m;
+        karsilanmis.ProjeKarsilanan = 2m;
+        karsilanmis.KarsilananMiktar = 2m;
+        karsilanmis.UcKDurumuId = (int)UcKDurum.ProjedenKarsilandi;
+        karsilanmis.UcKKarsilamaTipiId = (int)UcKDurum.ProjedenKarsilandi;
+        var hatali = SatirOlustur(102, ceki, 2m, 2m, 2m, 2m, 0m, false);
+        hatali.ProjeGonderilen = 2m;
+        hatali.ProjeKarsilanan = 2m;
+        hatali.HataliMiktar = 1m;
+        hatali.UcKDurumuId = (int)UcKDurum.ProjedenKarsilandi;
+        hatali.UcKKarsilamaTipiId = (int)UcKDurum.ProjedenKarsilandi;
+        var bekleyen = SatirOlustur(103, ceki, 2m, 2m, 2m, 2m, 0m, false);
+        bekleyen.ProjeGonderilen = 2m;
+        bekleyen.UcKDurumuId = (int)UcKDurum.TamGeldi;
+        bekleyen.UcKKarsilamaTipiId = (int)UcKDurum.TamGeldi;
+        var sandik = SandikOlustur(21, proje, "1");
+        BaglaVeEkle(
+            uow,
+            proje,
+            ceki,
+            [karsilanmis, hatali, bekleyen],
+            [sandik],
+            [
+                IcerikOlustur(31, karsilanmis, sandik, 0m, 2m, 0m),
+                IcerikOlustur(32, hatali, sandik, 0m, 2m, 0m),
+                IcerikOlustur(33, bekleyen, sandik, 0m, 0m, 0m)
+            ]);
+
+        var sonuc = await new GetUcKIsListesiQueryHandler(uow, new LookupStub())
+            .Handle(new GetUcKIsListesiQuery { Page = 1, PageSize = 10 }, default);
+
+        Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
+        // Kalanı 0 olan satır listeden ve özet sayaçlarından düşer; hatalı ürünün
+        // zorunlu kalanı (en az 1) ile gerçekten bekleyen telafi partisi kalır.
+        Assert.Equal([102, 103], sonuc.Value!.Liste.Items.Select(x => x.CekiSatiriId).OrderBy(x => x));
+        Assert.Equal(2, sonuc.Value.Toplam);
+        Assert.Equal(2, sonuc.Value.TeslimBekleyen);
+        Assert.Equal(1, sonuc.Value.Liste.TotalCount);
+    }
+
     private static CekiSatiri SatirOlustur(
         int id,
         Ceki ceki,

@@ -8,6 +8,16 @@ koşum sayıları tarihsel kayıttır; depo dışında yönetilen 02–04 SQL'le
 bugünkü halini veya canlıda elle uygulanmasını doğrulamaz. Bu geçiş için
 ayrı staging provası ve DBA doğrulaması gerekir.
 
+## 3K iş listesinde kalanı 0 olan satır (U-201, U-202) — 25 Kasım 2026
+
+Değişiklik henüz commit edilmedi.
+
+**Davranış.** Canlı PA600-27'de 10 satır 3K iş listesinde "3K teslim bekliyor" görünüyordu: ürün 3K'ya gelmiş, başka projeye verilmiş, Grid telafi partisi göndermiş, ardından aynı ürün projeden geri karşılanmış ve kalan 0 olmuştu. Liste yalnız aktif partinin kalanına bakıyordu; 3K ürünler ekranı ve teslim komutu ise min(parti kalanı, `KalanMiktar`) sınırını kullandığı için orada teslim düğmesi yoktu. Liste artık aynı sınırı kullanır: kalan 0 ise karşılama kaynağı ne olursa olsun 3K işi yoktur; satır listeden ve özet sayaçlarından düşer. Kalan, satırın merkezi `CekiSatiri.KalanMiktar`'ıdır (hatalı ürün en az 1). Sayaçlar ve aktif parti değiştirilmez; parti açık kaldığından fiziksel gelirse Fazla Geldi yolu korunur. Veri onarımı gerekmez; canlı kopyada bu desende başka proje yoktur.
+
+- [UcKSozlesmeListeVeDtoKatalogTests](../../3K.Application.Tests/UcKSozlesmeListeVeDtoKatalogTests.cs) `IsListesi_AcikTelafiPartisiVarkenProjedenKarsilanipKalaniSifirlananSatiriGostermez`: projeden karşılanıp kalanı 0 olan satır listede ve Toplam/Teslim bekleyen sayaçlarında yoktur; aynı durumdaki hatalı ürün ile gerçekten bekleyen telafi partisi kalır. Düzeltmeden önce kırmızıydı.
+
+Koşum (Release): `UcKSozlesmeListeVeDtoKatalogTests|GridIsListesi|GridUcKSevkPartisi|GridUcKParcaliSevkPartisiRegresyonTests|SandikTahsisOkumaKurallariTests` → 132/132. `Test-IsKuraliEslemesi.ps1`: 560 kural doğrulandı. Tam paket, PostgreSQL ve ön yüz testleri koşulmadı (sorgu okuma tarafında, sözleşme değişmedi).
+
 ## İç sandık katlanır ve iç sandık tipi yönetimi — 23 Kasım 2026
 
 Yeni sandık tipi "İç Sandık Katlanır" (`AmbalajSandikCinsi.IcKatlanir` = 5) yalnız iç sandıkta seçilir, m³ hesaplanmaz ve 26 Ekim "Katlanır sandık elle fiyatlanır" kuralına girmez: Finans'ta tutar = adet × işin kayıtlı iç sandık tipine eşlenmiş, adet birimli ve malzemesiz ürünün finans tarihindeki tarife fiyatı (`IcSandikKatlanirKurali`, `FinansFiyatBelirleyici`). Tipsiz genel iç sandık eşleşmesi bu tipi fiyatlamaz; tipe bağlı olmayan ya da eşleşmesi/tarifesi olmayan iş fiyatsız kalır ve sonradan tanımlanan tarife geriye dönük doldurmayla fiyatlar. Bu tipe (sandık tipi metniyle ya da iç sandık katlanır tipine bağlanarak) eşleşen aktif tanım iç sandık iş türünde ve kayıtlı tipe bağlı olmalı (doğrulayıcı 400), ürünü adet birimli ve malzemesiz olmalıdır, iç sandık tipine bağlı her eşleşmenin tipi de var olmalıdır (servis 409). Kayıt ya da bağlı iç sandık tipi İç Sandık Katlanır ise ikisinin cinsi aynı olmalıdır (400); kullanılan tipin cinsi İç Sandık Katlanır'a geçemez/ondan çıkamaz (409). "Katlanır Sandık" ve diğer tipler değişmedi.
