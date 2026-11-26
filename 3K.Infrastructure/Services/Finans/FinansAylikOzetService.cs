@@ -436,7 +436,8 @@ internal sealed class FinansAylikOzetService(AppDbContext context, FinansPoOnayO
                 kayit.IptalEdildi, kayit.IptalAciklamasi,
                 FinansKategoriKurali.Kategori(kayit.IsTuru, kayit.DuzenliIsId), ozelOzet.Durum.Siparis, ozelOzet.Durum.Fatura,
                 ozelOzet.AhsapM3, ozelOzet.KontraM3, ozelOzet.KalanSiparis, ozelOzet.KalanFatura, kayit.AhsapBirimFiyatSnapshot,
-                FinansIsRaporAlanlari.TalepEden(kayit.TalepEdenKisi, kayit.TalepEdenBolum)));
+                FinansIsRaporAlanlari.TalepEden(kayit.TalepEdenKisi, kayit.TalepEdenBolum),
+                string.IsNullOrWhiteSpace(kayit.Aciklama) ? null : kayit.Aciklama.Trim(), kayit.NetKg, kayit.GrossKg));
         }
 
         return sonuc.OrderBy(x => x.IsGrubu).ThenBy(x => x.ProjeNo).ThenBy(x => x.IsAdi).ToArray();

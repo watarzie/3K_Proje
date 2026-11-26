@@ -70,6 +70,7 @@ public sealed class FinansSekmeYetkileriTests
         { typeof(FinansIsKaydiIptalCommand), IsDuzenleme, YetkiTipi.W },
         { typeof(FinansIsKaydiGeriAlCommand), IsDuzenleme, YetkiTipi.W },
         { typeof(FinansOzelIsAylikDegerGuncelleCommand), [IsTakibiAylik], YetkiTipi.W },
+        { typeof(FinansOzelIsSandikBilgisiGuncelleCommand), IsDuzenleme, YetkiTipi.W },
         { typeof(FinansTarihiDegistirCommand), IsDuzenleme, YetkiTipi.W },
         { typeof(FinansHacimGirCommand), IsDuzenleme, YetkiTipi.W },
         { typeof(FinansFiyatlandirCommand), IsDuzenleme, YetkiTipi.W },
@@ -250,6 +251,9 @@ public sealed class FinansSekmeYetkileriTests
     [InlineData(IsTakibi, typeof(FinansAylikIslerQuery), typeof(FinansFiyatlandirCommand), "IsKaydi", "Fatura")]
     [InlineData(IsTakibi, typeof(FinansProjeSandikKirilimiQuery), typeof(FinansIsKaydiOlusturCommand), "IsKaydi", "Gider")]
     [InlineData(Munferit, typeof(FinansMunferitIslerQuery), typeof(FinansMunferitIsOlusturCommand), "IsKaydi", "Gider")]
+    // Tek seferlik işin sandık bilgisi: İş Takibi ya da Münferit İşler W'si yeter (iptal/geri alma ile aynı küme).
+    [InlineData(IsTakibi, typeof(FinansAylikIslerQuery), typeof(FinansOzelIsSandikBilgisiGuncelleCommand), "IsKaydi", "Gider")]
+    [InlineData(Munferit, typeof(FinansMunferitIslerQuery), typeof(FinansOzelIsSandikBilgisiGuncelleCommand), "IsKaydi", "Gider")]
     public async Task SekmeOkumasi_SorguyuAcarIslemiAcmaz_SekmeYazmasiIslemiVeKaliciSilmeyiAcar(
         string sekme, Type sorguTipi, Type islemTipi, string varlikTuru, string baskaVarlikTuru)
     {

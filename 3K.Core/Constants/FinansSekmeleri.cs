@@ -22,7 +22,10 @@ public static class FinansSekmeleri
     /// <summary>Kayıt sekmeleri ve Giderler: belgeler ve değişiklik geçmişi.</summary>
     public static readonly IReadOnlyList<string> KayitVeGider = [.. Kayit, YetkiKodlari.Finans.SekmeGiderler];
 
-    /// <summary>İş kaydını değiştiren işlemler (fiyatlandırma, hacim, finans tarihi, iptal/geri alma).</summary>
+    /// <summary>
+    /// İş kaydını değiştiren işlemler (fiyatlandırma, hacim, finans tarihi, iptal/geri alma, tek seferlik işin sandık
+    /// bilgisi ve açıklaması).
+    /// </summary>
     public static readonly IReadOnlyList<string> IsDuzenleme =
     [
         YetkiKodlari.Finans.SekmeIsTakibi,

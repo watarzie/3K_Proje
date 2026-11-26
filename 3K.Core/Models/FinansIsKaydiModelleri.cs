@@ -27,6 +27,9 @@ public sealed record class FinansIsKaydiModel
     public decimal? Boy { get; init; }
     public decimal? En { get; init; }
     public decimal? Yukseklik { get; init; }
+    /// <summary>Tek seferlik işte elle girilen sandık net ve brüt ağırlığı (kg); bilgi amaçlıdır (<see cref="FinansSandikBilgisiKurali"/>).</summary>
+    public decimal? NetKg { get; init; }
+    public decimal? GrossKg { get; init; }
     public int? IcSandikSablonId { get; init; }
     public decimal Adet { get; init; }
     public string Birim { get; init; } = string.Empty;
@@ -141,7 +144,21 @@ public sealed record FinansIsKaydiKaydetModel(
     FinansHesaplamaYontemi? HesaplamaYontemi = null,
     string? RaporGrubu = null,
     decimal? AhsapM3 = null,
-    decimal? KontraM3 = null);
+    decimal? KontraM3 = null,
+    decimal? NetKg = null,
+    decimal? GrossKg = null);
+
+/// <summary>
+/// Tek seferlik (özel) işin sonradan düzeltilen sandık bilgisi ve açıklaması. Tutarı değiştirmez; PO açılmış işte de
+/// düzeltilebilir. Boş gönderilen alan temizlenir (<see cref="FinansSandikBilgisiKurali"/>).
+/// </summary>
+public sealed record FinansOzelIsSandikBilgisiModel(
+    decimal? Boy,
+    decimal? En,
+    decimal? Yukseklik,
+    decimal? NetKg,
+    decimal? GrossKg,
+    string? Aciklama);
 
 /// <summary>
 /// Münferit (tek seferlik) iş: fiyat elle yazılmaz, seçilen finans ürününün iş tarihindeki tarifesinden gelir.
@@ -270,7 +287,11 @@ public sealed record FinansAylikIsModel(
     decimal KalanFaturaNetTutar = 0,
     decimal? AhsapBirimFiyat = null,
     // Satırın talep edenleri (FinansIsRaporAlanlari.TalepEdenler).
-    string? TalepEden = null)
+    string? TalepEden = null,
+    // Özel iş satırının açıklaması ve sandık net/brüt ağırlığı (kg); proje satırlarında boştur.
+    string? Aciklama = null,
+    decimal? NetKg = null,
+    decimal? GrossKg = null)
 {
     /// <summary>Satırın kalemlerinden birleşik PO öncesi onay durumu (<see cref="FinansPoOnayKurali.Birlesik"/>).</summary>
     public FinansPoOnayDurumu PoOnayDurumu { get; init; }

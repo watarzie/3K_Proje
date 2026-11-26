@@ -44,8 +44,8 @@ public sealed class FinansRaporTests
             FinansIsRaporuKapsami.Birlesik, "filtre");
         var satirlar = Satirlar(rapor);
 
-        Assert.Equal(29, rapor.Tablolar[0].Sutunlar.Count);
-        Assert.All(satirlar.Where(x => x.Tur != RaporSatirTuru.Bolum), x => Assert.Equal(29, x.Degerler.Length));
+        Assert.Equal(31, rapor.Tablolar[0].Sutunlar.Count);
+        Assert.All(satirlar.Where(x => x.Tur != RaporSatirTuru.Bolum), x => Assert.Equal(31, x.Degerler.Length));
         Assert.Equal(
             ["Siparişi açılan işler (2 kayıt)", "Siparişi açılmayan işler (2 kayıt)", "Genel toplam"],
             satirlar.Where(x => x.Tur == RaporSatirTuru.Bolum).Select(x => (string)x.Degerler[0]!));
@@ -135,7 +135,9 @@ public sealed class FinansRaporTests
         FinansIsKaydiModel Olculu(int id, FinansIsTuru tur, AmbalajSandikCinsi? cins, string? tip = null) => new()
         {
             Id = id, ProjeNo = "PA-1", IsTuru = tur, Kategori = FinansIsKategorisi.Saha, ParaBirimi = "EUR", Boy = 1200, En = 800, Yukseklik = 600,
-            KaynakAktif = true, SandikCinsi = cins, SandikTipi = tip, TalepEdenKisi = "Kişi A", TalepEdenBolum = "Bölüm B", Aciklama = "Not"
+            KaynakAktif = true, SandikCinsi = cins, SandikTipi = tip, TalepEdenKisi = "Kişi A", TalepEdenBolum = "Bölüm B", Aciklama = "Not",
+            NetKg = tur == FinansIsTuru.OzelIs ? 12.345m : null,
+            GrossKg = tur == FinansIsTuru.OzelIs ? 15m : null
         };
         var isler = new[]
         {
@@ -158,6 +160,16 @@ public sealed class FinansRaporTests
             satirlar.Select(x => (string?)x[S("Sandık Cinsi")]));
         Assert.All(satirlar, x => Assert.Equal("Kişi A / Bölüm B", x[S("Talep Eden")]));
         Assert.All(satirlar, x => Assert.Equal("Not", x[S("Açıklama")]));
+        // Tek seferlik işin net/brüt kg'ı kendi sütunlarında; diğer işlerde boş. Sütunlar m³ gibi üç ondalıkla yazılır (PDF N3, Excel #,##0.000).
+        Assert.Equal([null, null, null, 12.345m, null, null, null], satirlar.Select(x => (decimal?)x[S("Net kg")]));
+        Assert.Equal([null, null, null, 15m, null, null, null], satirlar.Select(x => (decimal?)x[S("Brüt kg")]));
+        var tablo = FinansRaporService.IsRaporu(isler, FinansIsRaporuKapsami.Birlesik, "filtre").Tablolar[0];
+        Assert.True(tablo.UcHaneli(S("Net kg")) && tablo.UcHaneli(S("Brüt kg")));
+        using var workbook = new XLWorkbook(new MemoryStream(FinansRaporService.BolumluRaporExcel(FinansRaporService.IsRaporu(
+            isler, FinansIsRaporuKapsami.Birlesik, "filtre"))));
+        var sheet = Assert.Single(workbook.Worksheets);
+        var kiloHucresi = sheet.Column(S("Net kg") + 1).CellsUsed().Single(x => x.DataType == XLDataType.Number && x.GetValue<decimal>() == 12.345m);
+        Assert.Equal("#,##0.000", kiloHucresi.Style.NumberFormat.Format);
         // Enum ToString() yazılmaz.
         Assert.Equal("Saha Sandığı", satirlar[1][S("İş Türü")]);
         Assert.Equal("Saha", satirlar[1][S("Kategori")]);
@@ -212,6 +224,10 @@ public sealed class FinansRaporTests
         ozelIs.ProjeId = null;
         ozelIs.ProjeNo = "BAĞIMSIZ";
         ozelIs.IsAdi = "Özel kasa";
+        // Tek seferlik işin elle girilen net/brüt kg'ı ve açıklaması (26.11.2026) aylık satırda ve raporda yazılır.
+        ozelIs.NetKg = 85.5m;
+        ozelIs.GrossKg = 97.25m;
+        ozelIs.Aciklama = "  Test buşing sandığı  ";
         // İç sandık (25.11.2026): kayıtlı tipten kopyalanan ölçüsüyle yazılır; aynı tip ve ölçü tek satırdır, tip sonradan
         // düzenlenip ölçüsü değişmiş kayıt ayrı satıra düşer.
         FinansIsKaydi Ic(int id, decimal boy)
@@ -260,7 +276,10 @@ public sealed class FinansRaporTests
         var ana = Assert.Single(satirlar, x => x.IsTuru == FinansIsTuru.AnaAmbalaj);
         Assert.Equal(((decimal?)null, (decimal?)null, (decimal?)null, "Ana"), (ana.Boy, ana.En, ana.Yukseklik, ana.TalepEden));
         var ozel = Assert.Single(satirlar, x => x.IsTuru == FinansIsTuru.OzelIs);
-        Assert.Equal((1000m, "Halit Kaplan"), (ozel.Boy, ozel.TalepEden));
+        Assert.Equal((1000m, "Halit Kaplan", 85.5m, 97.25m, "Test buşing sandığı"), (ozel.Boy, ozel.TalepEden, ozel.NetKg, ozel.GrossKg, ozel.Aciklama));
+        // Proje satırları ağırlık ve açıklama taşımaz (yalnız tek seferlik işte girilir).
+        Assert.All(satirlar.Where(x => x.IsTuru != FinansIsTuru.OzelIs),
+            x => Assert.Equal(((decimal?)null, (decimal?)null, (string?)null), (x.NetKg, x.GrossKg, x.Aciklama)));
         Assert.Equal(kayitlar.Sum(FinansTutarKurallari.IsNet), satirlar.Sum(x => x.NetTutar));
 
         using var workbook = new XLWorkbook(new MemoryStream(FinansRaporService.AylikExcelOlustur(satirlar, 2026, 10)));
@@ -276,6 +295,18 @@ public sealed class FinansRaporTests
         Assert.Contains(("Saha Sandığı · Ahşap Kapalı", "2000", "800", "Ali Veli"), excelSatirlari);
         Assert.Contains(("Özel kasa", "1000", "400", "Halit Kaplan"), excelSatirlari);
         Assert.Contains(("Boya Ve Sertleştirici Sandığı", "970", "570", ""), excelSatirlari);
+        var ozelSatir = Enumerable.Range(5, satirlar.Count).Single(row => sheet.Cell(row, Sutun("İş")).GetString() == "Özel kasa");
+        Assert.Equal((85.5m, 97.25m), (sheet.Cell(ozelSatir, Sutun("Net kg")).GetValue<decimal>(), sheet.Cell(ozelSatir, Sutun("Brüt kg")).GetValue<decimal>()));
+        Assert.Equal("Test buşing sandığı", sheet.Cell(ozelSatir, Sutun("Açıklama")).GetString());
+        Assert.Contains("Ağırlık (kg)", FinansRaporService.AylikPdfBasliklari);
+        Assert.Contains("Açıklama", FinansRaporService.AylikPdfBasliklari);
+        // Ağırlık sandık raporundaki gibi "Net … / Brüt …", her raporda üç ondalıkla: aylık PDF metni ve Excel hücre biçimi
+        // işler raporuyla aynı.
+        Assert.Equal(("Net 85,500 / Brüt 97,250", "Net 12,345", "Brüt 15,000", "-"),
+            (FinansRaporService.AgirlikMetni(85.5m, 97.25m), FinansRaporService.AgirlikMetni(12.345m, null),
+                FinansRaporService.AgirlikMetni(null, 15m), FinansRaporService.AgirlikMetni(null, null)));
+        Assert.Equal("#,##0.000", sheet.Cell(ozelSatir, Sutun("Net kg")).Style.NumberFormat.Format);
+        Assert.Equal("#,##0.000", sheet.Cell(ozelSatir, Sutun("Brüt kg")).Style.NumberFormat.Format);
         // Toplam satırı başlıktan bulunan sütunlara yazılır (Talep Eden sütunu eklenince kaymaz).
         var toplamSatiri = satirlar.Count + 6;
         Assert.Equal("EUR TOPLAM", sheet.Cell(toplamSatiri, Sutun("Para Birimi")).GetString());
@@ -283,6 +314,30 @@ public sealed class FinansRaporTests
 
         var pdf = FinansRaporService.AylikPdfOlustur(satirlar, 2026, 10);
         Assert.Equal("%PDF", System.Text.Encoding.ASCII.GetString(pdf, 0, 4));
+    }
+
+    /// <summary>
+    /// En uzun (2000 karakter, boşluksuz) ve kontrol karakteri içeren açıklama aylık PDF/Excel'i ve işler raporunu
+    /// bozmaz: dosyalar üretilir, Excel açıklamayı metin olarak taşır.
+    /// </summary>
+    [Fact]
+    public void UzunVeKontrolKarakterliAciklama_AylikVeIslerRaporunuBozmaz()
+    {
+        var aciklama = "\u0001" + new string('A', 1998) + "=";
+        var satir = new FinansAylikIsModel("OzelIs", 1, null, "BAĞIMSIZ", "QA", FinansIsTuru.OzelIs, "Özel İş", "BAĞIMSIZ",
+            "Test sandığı", null, 1200m, 800m, 900m, Tarih, Tarih, 0m, 1m, "Adet", 100m, 20m, 100m, 20m, 120m, "EUR",
+            0m, 0m, 0m, 0m, [1], [], [], "Sipariş Bekliyor", true, true, false, null, Aciklama: aciklama, NetKg: 85.5m, GrossKg: 97.25m);
+
+        var pdf = FinansRaporService.AylikPdfOlustur([satir], 2026, 10);
+        Assert.Equal("%PDF", System.Text.Encoding.ASCII.GetString(pdf, 0, 4));
+        using var workbook = new XLWorkbook(new MemoryStream(FinansRaporService.AylikExcelOlustur([satir], 2026, 10)));
+        var hucre = Assert.Single(workbook.Worksheets).Cell(5, Array.IndexOf(FinansRaporService.AylikExcelBasliklari, "Açıklama") + 1);
+        Assert.Equal(XLDataType.Text, hucre.DataType);
+        Assert.Equal(2000, hucre.GetString().Length);
+
+        var isler = FinansRaporService.IsRaporu([Is(1, "EUR", 100m, 0m) with { Aciklama = aciklama }], FinansIsRaporuKapsami.Birlesik, "filtre");
+        Assert.Equal("%PDF", System.Text.Encoding.ASCII.GetString(FinansRaporService.BolumluRaporPdf(isler), 0, 4));
+        Assert.NotEmpty(FinansRaporService.BolumluRaporExcel(isler));
     }
 
     /// <summary>
@@ -446,7 +501,7 @@ public sealed class FinansRaporTests
 
         using var workbook = new XLWorkbook(new MemoryStream(FinansRaporService.BolumluRaporExcel(rapor)));
         var sheet = Assert.Single(workbook.Worksheets);
-        Assert.Equal(rapor.Tablolar[0].Sutunlar, Enumerable.Range(1, 29).Select(i => sheet.Cell(4, i).GetString()));
+        Assert.Equal(rapor.Tablolar[0].Sutunlar, Enumerable.Range(1, 31).Select(i => sheet.Cell(4, i).GetString()));
         // m³ üç ondalıkla biçimlenir (PDF ve önizlemeyle aynı hassasiyet); ilk veri satırı 6. satırdır (5. satır bölüm başlığı).
         Assert.Equal("#,##0.000", sheet.Cell(6, Array.IndexOf(FinansRaporService.IsRaporuBasliklari, "Toplam m³") + 1).Style.NumberFormat.Format);
         for (var i = 0; i < satirlar.Count; i++)

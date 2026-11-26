@@ -27,9 +27,15 @@ public sealed record FinansOzelIsKaydetDto(
     string? TalepEdenKisi = null,
     string? TalepEdenBolum = null,
     decimal? AhsapM3 = null,
-    decimal? KontraM3 = null)
+    decimal? KontraM3 = null,
+    decimal? Boy = null,
+    decimal? En = null,
+    decimal? Yukseklik = null,
+    decimal? NetKg = null,
+    decimal? GrossKg = null)
 {
     /// <summary>
+    /// İsteğe bağlı sandık bilgisi (dış ölçü mm, net/brüt kg) bilgi amaçlıdır; tutara girmez.
     /// m³ yönteminde ahşap ve kontra m³ ayrı girilir; birim m³ = bileşik toplam / miktar olur ve fiyat
     /// "m³ × birim fiyat" hesaplanır. Diğer yöntemlerde m³ yoktur.
     /// </summary>
@@ -47,8 +53,25 @@ public sealed record FinansOzelIsKaydetDto(
             HesaplamaYontemi: HesaplamaYontemi,
             RaporGrubu: RaporGrubu,
             AhsapM3: m3Yontemi ? AhsapM3 ?? 0 : null,
-            KontraM3: m3Yontemi ? KontraM3 ?? 0 : null);
+            KontraM3: m3Yontemi ? KontraM3 ?? 0 : null,
+            Boy: Boy,
+            En: En,
+            Yukseklik: Yukseklik,
+            NetKg: NetKg,
+            GrossKg: GrossKg);
     }
+}
+
+/// <summary>Tek seferlik işin "Sandık bilgisi / açıklama" isteği: dış ölçü (mm), net/brüt kg ve açıklama; boş alan temizlenir.</summary>
+public sealed record FinansOzelIsSandikBilgisiDto(
+    decimal? Boy,
+    decimal? En,
+    decimal? Yukseklik,
+    decimal? NetKg,
+    decimal? GrossKg,
+    string? Aciklama)
+{
+    public FinansOzelIsSandikBilgisiModel SandikBilgisiModeli() => new(Boy, En, Yukseklik, NetKg, GrossKg, Aciklama);
 }
 
 /// <summary>

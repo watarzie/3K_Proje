@@ -162,7 +162,7 @@ internal sealed class FinansIsKaydiService(
             OzelIsTuru = model.OzelIsTuru?.Trim(),
             HesaplamaYontemi = model.HesaplamaYontemi,
             RaporGrubu = model.RaporGrubu?.Trim(),
-            Aciklama = model.Aciklama?.Trim(),
+            Aciklama = string.IsNullOrWhiteSpace(model.Aciklama) ? null : model.Aciklama.Trim(),
             TalepEdenKisi = model.TalepEdenKisi?.Trim(),
             TalepEdenBolum = model.TalepEdenBolum?.Trim(),
             SandikNo = model.SandikNo?.Trim(),
@@ -171,6 +171,8 @@ internal sealed class FinansIsKaydiService(
             Boy = model.Boy,
             En = model.En,
             Yukseklik = model.Yukseklik,
+            NetKg = model.NetKg,
+            GrossKg = model.GrossKg,
             IcSandikSablonId = model.IcSandikSablonId,
             Adet = model.Adet,
             Birim = model.Birim.Trim(),
@@ -349,6 +351,35 @@ internal sealed class FinansIsKaydiService(
         await context.SaveChangesAsync(cancellationToken);
         return true;
     }
+
+    public Task<FinansIsKaydiModel?> OzelIsSandikBilgisiGuncelleAsync(
+        int id,
+        FinansOzelIsSandikBilgisiModel model,
+        CancellationToken cancellationToken)
+        => islem.AtomikAsync(async () =>
+        {
+            // Doğrulayıcıdan geçmeyen çağrılara karşı aynı kural servis sınırında da uygulanır.
+            if (!FinansSandikBilgisiKurali.GecerliOlcu(model.Boy, model.En, model.Yukseklik))
+                throw IsKuraliException.Cakisma(FinansSandikBilgisiKurali.OlcuMesaji);
+            if (!FinansSandikBilgisiKurali.GecerliAgirlik(model.NetKg, model.GrossKg))
+                throw IsKuraliException.Cakisma(FinansSandikBilgisiKurali.AgirlikMesaji);
+            var work = await context.IsKaydiDetayQuery(true)
+                .FirstOrDefaultAsync(x => x.Id == id && x.IsTuru == FinansIsTuru.OzelIs, cancellationToken);
+            if (work is null) return null;
+            if (work.IptalEdildi)
+                throw IsKuraliException.Cakisma("İptal edilmiş özel işin sandık bilgisi ve açıklaması değiştirilemez.");
+            // Sandık bilgisi ve açıklama tutara girmez: PO açılmış işte de düzeltilir, fiyat snapshot'ı ve PO onayı değişmez.
+            var once = FinansDenetimKaydi.AnlikGoruntu(work);
+            work.Boy = model.Boy;
+            work.En = model.En;
+            work.Yukseklik = model.Yukseklik;
+            work.NetKg = model.NetKg;
+            work.GrossKg = model.GrossKg;
+            work.Aciklama = string.IsNullOrWhiteSpace(model.Aciklama) ? null : model.Aciklama.Trim();
+            denetim.DegisiklikleriEkle(nameof(FinansIsKaydi), work, once);
+            await context.SaveChangesAsync(cancellationToken);
+            return await ModelAsync(work, cancellationToken);
+        }, cancellationToken);
 
     public Task<FinansIsKaydiModel?> FinansTarihiDegistirAsync(int id, FinansTarihiDegistirModel model, CancellationToken cancellationToken)
         => islem.AtomikAsync(async () =>

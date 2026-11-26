@@ -105,6 +105,8 @@ internal static class FinansModelBuilderExtensions
             entity.Property(x => x.Boy).HasPrecision(18, 4);
             entity.Property(x => x.En).HasPrecision(18, 4);
             entity.Property(x => x.Yukseklik).HasPrecision(18, 4);
+            entity.Property(x => x.NetKg).HasPrecision(18, 3);
+            entity.Property(x => x.GrossKg).HasPrecision(18, 3);
             entity.Property(x => x.Adet).HasPrecision(18, 4);
             entity.Property(x => x.Birim).HasMaxLength(30).IsRequired();
             entity.Property(x => x.BirimM3).HasPrecision(18, 6);

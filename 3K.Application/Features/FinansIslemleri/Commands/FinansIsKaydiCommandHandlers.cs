@@ -12,6 +12,7 @@ public sealed class FinansIsKaydiCommandHandlers(IFinansIsKaydiService service) 
     IRequestHandler<FinansIsKaydiIptalCommand, Result>,
     IRequestHandler<FinansIsKaydiGeriAlCommand, Result>,
     IRequestHandler<FinansOzelIsAylikDegerGuncelleCommand, Result>,
+    IRequestHandler<FinansOzelIsSandikBilgisiGuncelleCommand, Result<FinansIsKaydiModel>>,
     IRequestHandler<FinansTarihiDegistirCommand, Result<FinansIsKaydiModel>>,
     IRequestHandler<FinansFiyatlandirCommand, Result<FinansIsKaydiModel>>,
     IRequestHandler<FinansHacimGirCommand, Result<FinansIsKaydiModel>>
@@ -33,6 +34,10 @@ public sealed class FinansIsKaydiCommandHandlers(IFinansIsKaydiService service) 
     public Task<Result> Handle(FinansOzelIsAylikDegerGuncelleCommand request, CancellationToken cancellationToken)
         => FinansHandlerHelper.ExecuteAsync(
             () => service.OzelIsAylikDegerGuncelleAsync(request.Id, request.Model, cancellationToken), "Özel iş kaydı bulunamadı.");
+
+    public Task<Result<FinansIsKaydiModel>> Handle(FinansOzelIsSandikBilgisiGuncelleCommand request, CancellationToken cancellationToken)
+        => FinansHandlerHelper.ExecuteOptionalAsync(
+            () => service.OzelIsSandikBilgisiGuncelleAsync(request.Id, request.Model, cancellationToken), "Özel iş kaydı bulunamadı.");
 
     public Task<Result<FinansIsKaydiModel>> Handle(FinansTarihiDegistirCommand request, CancellationToken cancellationToken)
         => FinansHandlerHelper.ExecuteOptionalAsync(

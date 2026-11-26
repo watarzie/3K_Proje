@@ -33,6 +33,17 @@ public sealed class FinansIsKaydiGeriAlCommand : FinansCommand
     public int Id { get; init; }
 }
 
+/// <summary>
+/// Tek seferlik (özel) işin sandık bilgisi ve açıklaması: İş Takibi'nin aylık listesinden ve Münferit İşler'den
+/// düzeltilir, iş düzenleme sekmelerinden birinin W'sini ister.
+/// </summary>
+public sealed class FinansOzelIsSandikBilgisiGuncelleCommand : FinansCommand<FinansIsKaydiModel>
+{
+    public override IReadOnlyList<string> Sekmeler => FinansSekmeleri.IsDuzenleme;
+    public int Id { get; init; }
+    public FinansOzelIsSandikBilgisiModel Model { get; init; } = null!;
+}
+
 public sealed class FinansOzelIsAylikDegerGuncelleCommand : FinansCommand
 {
     public override IReadOnlyList<string> Sekmeler => [YetkiKodlari.Finans.SekmeIsTakibiAylik];
