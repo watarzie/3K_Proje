@@ -32,6 +32,8 @@
 -- 37 numaralı betik EkipmanTipleri.OtomatikSecimSirasi kolonunu arar (lowbed ailesi aynı transaction'da kurulur).
 -- 38 numaralı betik AmbalajIcSandikSablonlari.Aktif kolonunu arar.
 -- 39 numaralı betik FinansIsKayitlari.GrossKg kolonunu arar (NetKg ile aynı transaction'da eklenir).
+-- 40 numaralı betik Araclar.Plaka ve Soforler.TcKimlikNoSifreli kolonlarını ve menü düğümünü (arac-sofor-tanimlari)
+-- birlikte arar.
 -- Yeni betik eklenince buraya satır eklenir (CanliyaAlimBetikleriTests dosya listesiyle karşılaştırır); betiğin sonunda
 -- README'deki "Betik kaydı" bloğu bulunur. İz satırı yine yazılır: kayıt bloğundan önce elle uygulanmış veritabanı için.
 -- =====================================================================================
@@ -156,7 +158,10 @@ FROM (VALUES
     (36, '20261119_01_Geri_Gonderim_Sevk_Partisi_Sayaci', NOT EXISTS (SELECT 1 FROM geri_gonderim_onarilacak)),
     (37, '20261119_02_Yukleme_Arac_Aileleri',       EXISTS (SELECT 1 FROM kolon WHERE tablo = 'EkipmanTipleri' AND ad = 'OtomatikSecimSirasi')),
     (38, '20261123_01_Ic_Sandik_Tipi_Aktif',        EXISTS (SELECT 1 FROM kolon WHERE tablo = 'AmbalajIcSandikSablonlari' AND ad = 'Aktif')),
-    (39, '20261126_01_Finans_OzelIs_Agirlik',       EXISTS (SELECT 1 FROM kolon WHERE tablo = 'FinansIsKayitlari' AND ad = 'GrossKg'))
+    (39, '20261126_01_Finans_OzelIs_Agirlik',       EXISTS (SELECT 1 FROM kolon WHERE tablo = 'FinansIsKayitlari' AND ad = 'GrossKg')),
+    (40, '20261127_01_Arac_Sofor_Tanimlari',        EXISTS (SELECT 1 FROM kolon WHERE tablo = 'Araclar' AND ad = 'Plaka')
+                                                    AND EXISTS (SELECT 1 FROM kolon WHERE tablo = 'Soforler' AND ad = 'TcKimlikNoSifreli')
+                                                    AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'arac-sofor-tanimlari'))
 ) AS t(sira, betik, uygulandi)
 LEFT JOIN kayit k ON k.ad = t.betik
 ORDER BY t.sira;

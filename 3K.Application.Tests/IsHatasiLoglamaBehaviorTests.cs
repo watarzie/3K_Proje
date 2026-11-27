@@ -5,6 +5,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using _3K.Application;
 using _3K.Application.Behaviors;
 using _3K.Application.Common;
+using _3K.Application.Features.GridNakliyeIslemleri.Commands;
+using _3K.Application.Features.GridNakliyeIslemleri.Queries;
 using _3K.Core.Exceptions;
 using _3K.Core.Interfaces;
 
@@ -12,7 +14,7 @@ namespace _3K.Application.Tests;
 
 /// <summary>
 /// İş hatası logu: başarısız her istek tek satır Warning olur ve maskeli girdiyi taşır (parola, token,
-/// doğrulama kodu "***"; dosya içeriği okunmaz). Başarı loglanmaz; 500 Error satırında girdisiyle yazılır.
+/// doğrulama kodu, TC kimlik numarası "***"; dosya içeriği okunmaz). Başarı loglanmaz; 500 Error satırında girdisiyle yazılır.
 /// </summary>
 public sealed class IsHatasiLoglamaBehaviorTests
 {
@@ -106,8 +108,11 @@ public sealed class IsHatasiLoglamaBehaviorTests
             KurtarmaKodu = "KURTAR-GIZLI",
             YeniSifre = "YeniParola!",
             ApiAnahtari = "anahtar-gizli",
+            TcKimlikNo = "10000000146",
+            Tckn = "10000000214",
+            FormKimligi = "form-7f3a",
             Barkod = "3K048214",
-            Model = new IcModel { Sifre = "IcParola!", Not = "görünür not", KisiEposta = "ayse.kaya@3kambalaj.com" },
+            Model = new IcModel { Sifre = "IcParola!", Not = "görünür not", KisiEposta = "ayse.kaya@3kambalaj.com", SoforTcKimlikNo = "20000000046" },
             ExcelDosya = dosya,
             Icerik = [9, 9, 9],
             Uzun = new string('x', 500),
@@ -117,14 +122,20 @@ public sealed class IsHatasiLoglamaBehaviorTests
         await behavior.Handle(komut, () => Task.FromResult(Result.Failure("Doğrulama hatası.", 400)), default);
 
         var mesaj = Assert.Single(logger.Kayitlar).Mesaj;
-        foreach (var gizli in new[] { "challenge-gizli", "123456", "KURTAR-GIZLI", "YeniParola", "IcParola", "anahtar-gizli", "ayse.kaya" })
+        foreach (var gizli in new[] { "challenge-gizli", "123456", "KURTAR-GIZLI", "YeniParola", "IcParola", "anahtar-gizli", "ayse.kaya",
+                     "10000000146", "10000000214", "20000000046" })
             Assert.DoesNotContain(gizli, mesaj);
         Assert.Contains("\"challengeToken\":\"***\"", mesaj);
         Assert.Contains("\"kod\":\"***\"", mesaj);
         Assert.Contains("\"kurtarmaKodu\":\"***\"", mesaj);
         Assert.Contains("\"yeniSifre\":\"***\"", mesaj);
         Assert.Contains("\"apiAnahtari\":\"***\"", mesaj);
-        Assert.Contains("\"model\":{\"sifre\":\"***\",\"not\":\"görünür not\",\"kisiEposta\":\"ay***@3kambalaj.com\"}", mesaj);
+        // TC kimlik numarası kişisel veridir: adında "kimlik" ya da "tckn" geçen alan (iç içe de) gizlenir.
+        Assert.Contains("\"tcKimlikNo\":\"***\"", mesaj);
+        Assert.Contains("\"tckn\":\"***\"", mesaj);
+        // "…Kimligi" adlı teknik alan (form kimliği) kişisel veri değildir; görünür kalır.
+        Assert.Contains("\"formKimligi\":\"form-7f3a\"", mesaj);
+        Assert.Contains("\"model\":{\"sifre\":\"***\",\"not\":\"görünür not\",\"kisiEposta\":\"ay***@3kambalaj.com\",\"soforTcKimlikNo\":\"***\"}", mesaj);
         // "Kod" tam adla gizlenir; barkod gibi alanlar görünür kalır.
         Assert.Contains("\"barkod\":\"3K048214\"", mesaj);
         Assert.Contains("\"excelDosya\":\"<dosya akışı, 5 bayt>\"", mesaj);
@@ -134,6 +145,140 @@ public sealed class IsHatasiLoglamaBehaviorTests
         Assert.DoesNotContain(new string('x', 201), mesaj);
         Assert.Contains("\"liste\":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,\"…(+10)\"]", mesaj);
         Assert.DoesNotContain("requiredMenuKod", mesaj);
+    }
+
+    /// <summary>
+    /// Şoför isteklerinin taşıdığı TC kimlik numarası hata logunda (Warning) ve beklenmeyen hata logunda (Error) görünmez;
+    /// satırın geri kalanı (ad soyad, sürüm) hata ayıklamak için kalır.
+    /// </summary>
+    [Fact]
+    public async Task SoforIstegi_TcKimlikNoHataLogundaMaskelenir()
+    {
+        const string tc = "10000000146";
+        var logger = new ToplayanLogger<IsHatasiLoglamaBehavior<SoforEkleCommand, Result>>();
+        var behavior = new IsHatasiLoglamaBehavior<SoforEkleCommand, Result>(logger, new Kullanici());
+
+        await behavior.Handle(new SoforEkleCommand { AdSoyad = "Deneme Şoför", TcKimlikNo = tc, Aciklama = "not" },
+            () => Task.FromResult(Result.Failure("Bu TC kimlik numarasıyla kayıtlı bir şoför var.", 409)), default);
+
+        var mesaj = Assert.Single(logger.Kayitlar).Mesaj;
+        Assert.Contains("İş hatası 409", mesaj);
+        Assert.Contains("Girdi: {\"adSoyad\":\"Deneme Şoför\",\"tcKimlikNo\":\"***\",\"aciklama\":\"not\"}", mesaj);
+        Assert.DoesNotContain(tc, mesaj);
+
+        var guncelleLogger = new ToplayanLogger<IsHatasiLoglamaBehavior<SoforGuncelleCommand, Result>>();
+        await new IsHatasiLoglamaBehavior<SoforGuncelleCommand, Result>(guncelleLogger, new Kullanici()).Handle(
+            new SoforGuncelleCommand { Id = 12, AdSoyad = "Deneme Şoför", TcKimlikNo = tc, Aktif = true, Version = 771 },
+            () => Task.FromResult(Result.Failure("TC kimlik numarası geçersiz.", 400)), default);
+        var guncelleMesaji = Assert.Single(guncelleLogger.Kayitlar).Mesaj;
+        Assert.Contains("\"id\":12", guncelleMesaji);
+        Assert.Contains("\"tcKimlikNo\":\"***\"", guncelleMesaji);
+        Assert.Contains("\"version\":771", guncelleMesaji);
+        Assert.DoesNotContain(tc, guncelleMesaji);
+
+        var hataLogger = new ToplayanLogger<UnhandledExceptionBehavior<SoforEkleCommand, Result>>();
+        var sonuc = await new UnhandledExceptionBehavior<SoforEkleCommand, Result>(hataLogger).Handle(
+            new SoforEkleCommand { AdSoyad = "Deneme Şoför", TcKimlikNo = tc },
+            () => throw new InvalidOperationException("veritabanı bağlantısı koptu"), default);
+        Assert.Equal(500, sonuc.StatusCode);
+        var hata = Assert.Single(hataLogger.Kayitlar);
+        Assert.Equal(LogLevel.Error, hata.Seviye);
+        Assert.Contains("\"tcKimlikNo\":\"***\"", hata.Mesaj);
+        Assert.DoesNotContain(tc, hata.Mesaj);
+    }
+
+    /// <summary>
+    /// Şoför arama kutusuna yazılan TC kimlik numarası (tamamı ya da 9–10 haneli bir kısmı) başarısız isteğin logunda
+    /// görünmez: alan <c>[LogdaRakamGizle]</c> ile işaretlidir, bütün rakamları yıldız olur. Harfler kalır.
+    /// </summary>
+    [Theory]
+    [InlineData("10000000146", "***********")]
+    [InlineData("100000001", "*********")]
+    [InlineData("1000000014", "**********")]
+    [InlineData("ali 1000000", "ali *******")]
+    [InlineData("١٠٠٠٠٠٠٠١٤٦", "***********")]
+    public async Task SoforArama_YetkiReddiLogunda_RakamlarGizlenir(string arama, string yazilan)
+    {
+        var logger = new ToplayanLogger<IsHatasiLoglamaBehavior<SoforlerQuery, Result>>();
+        var behavior = new IsHatasiLoglamaBehavior<SoforlerQuery, Result>(logger, new Kullanici());
+
+        await behavior.Handle(new SoforlerQuery { Arama = arama, Sayfa = 2 },
+            () => Task.FromResult(Result.Failure("Bu işlem için yetkiniz yok.", 403)), default);
+
+        var mesaj = Assert.Single(logger.Kayitlar).Mesaj;
+        Assert.Contains("İş hatası 403", mesaj);
+        Assert.Contains($"\"arama\":\"{yazilan}\"", mesaj);
+        Assert.Contains("\"sayfa\":2", mesaj);
+        Assert.DoesNotContain(arama, mesaj);
+    }
+
+    /// <summary>
+    /// İstek iptal edilince (istemci bağlantıyı kesti) <see cref="UnhandledExceptionBehavior{TRequest,TResponse}"/> satırı
+    /// Error olarak girdiyle yazar; şoför aramasındaki numara o satırda da görünmez. İptal davranışının kendisi (500 ve
+    /// Error) bu testin konusu değildir ve değiştirilmemiştir.
+    /// </summary>
+    [Theory]
+    [InlineData("10000000146")]
+    [InlineData("100000001")]
+    public async Task SoforArama_IptalEdilenIstekte_UnhandledExceptionSatirindaRakamlarGizlenir(string arama)
+    {
+        var logger = new ToplayanLogger<UnhandledExceptionBehavior<SoforlerQuery, Result>>();
+        var behavior = new UnhandledExceptionBehavior<SoforlerQuery, Result>(logger);
+
+        await behavior.Handle(new SoforlerQuery { Arama = arama }, () => throw new OperationCanceledException(), default);
+
+        var kayit = Assert.Single(logger.Kayitlar);
+        Assert.Contains("Girdi: {\"arama\":\"" + new string('*', arama.Length) + "\"", kayit.Mesaj);
+        Assert.DoesNotContain(arama, kayit.Mesaj);
+    }
+
+    /// <summary>
+    /// Alan adından bağımsız değer maskesi: herhangi bir metin değerinde (açıklama, araç araması, iç içe model, liste)
+    /// geçen geçerli TC kimlik numarası "***" olur. Denetim haneleri tutmayan 11 haneli sayı ve harf/rakamla bitişik dizi
+    /// numara sayılmaz, görünür kalır.
+    /// </summary>
+    [Fact]
+    public async Task MetinDegerindekiGecerliTcKimlikNo_AlanAdindanBagimsizMaskelenir()
+    {
+        const string tc = "10000000146";
+        var logger = new ToplayanLogger<IsHatasiLoglamaBehavior<SoforEkleCommand, Result>>();
+        await new IsHatasiLoglamaBehavior<SoforEkleCommand, Result>(logger, new Kullanici()).Handle(
+            new SoforEkleCommand { AdSoyad = "Deneme Şoför", TcKimlikNo = tc, Aciklama = $"Eski TC {tc}, ehliyet B; sipariş 10000000147" },
+            () => Task.FromResult(Result.Failure("Doğrulama hatası.", 400)), default);
+        var mesaj = Assert.Single(logger.Kayitlar).Mesaj;
+        Assert.Contains("\"aciklama\":\"Eski TC ***, ehliyet B; sipariş 10000000147\"", mesaj);
+        Assert.DoesNotContain(tc, mesaj);
+
+        // Araç araması işaretli değildir (plaka rakamları hata ayıklamak için kalır); geçerli numara yine gizlenir.
+        var aracLogger = new ToplayanLogger<UnhandledExceptionBehavior<AraclarQuery, Result>>();
+        await new UnhandledExceptionBehavior<AraclarQuery, Result>(aracLogger).Handle(
+            new AraclarQuery { Arama = tc }, () => throw new OperationCanceledException(), default);
+        Assert.Contains("\"arama\":\"***\"", Assert.Single(aracLogger.Kayitlar).Mesaj);
+        Assert.DoesNotContain(tc, aracLogger.Kayitlar[0].Mesaj);
+        var plakaLogger = new ToplayanLogger<IsHatasiLoglamaBehavior<AraclarQuery, Result>>();
+        await new IsHatasiLoglamaBehavior<AraclarQuery, Result>(plakaLogger, new Kullanici()).Handle(
+            new AraclarQuery { Arama = "34 ABC 123" }, () => Task.FromResult(Result.Failure("Bu işlem için yetkiniz yok.", 403)), default);
+        Assert.Contains("\"arama\":\"34 ABC 123\"", Assert.Single(plakaLogger.Kayitlar).Mesaj);
+
+        // İç içe model, liste, uzun metin; bitişik ve geçersiz diziler.
+        var hassasLogger = new ToplayanLogger<IsHatasiLoglamaBehavior<HassasKomut, Result>>();
+        await new IsHatasiLoglamaBehavior<HassasKomut, Result>(hassasLogger, new Kullanici()).Handle(
+            new HassasKomut
+            {
+                Barkod = $"A{tc}",
+                Model = new IcModel { Not = $"TC:{tc}." },
+                Metinler = [tc, $"no {tc} / {tc}", "00000FCT00967433", "10000000147"],
+                // Numara kısaltma sınırının (200) üstüne taşar: önce gizlenir, sonra kısaltılır; yarım numara kalmaz.
+                Uzun = new string('x', 195) + " " + tc,
+            },
+            () => Task.FromResult(Result.Failure("Doğrulama hatası.", 400)), default);
+        var hassas = Assert.Single(hassasLogger.Kayitlar).Mesaj;
+        Assert.Contains("\"not\":\"TC:***.\"", hassas);
+        Assert.Contains("\"metinler\":[\"***\",\"no *** / ***\",\"00000FCT00967433\",\"10000000147\"]", hassas);
+        // Harfle bitişik dizi (barkod) numara sayılmaz.
+        Assert.Contains($"\"barkod\":\"A{tc}\"", hassas);
+        Assert.Contains(new string('x', 195) + " ***\"", hassas);
+        Assert.DoesNotContain("1000…", hassas);
     }
 
     [Fact]
@@ -223,12 +368,16 @@ public sealed class IsHatasiLoglamaBehaviorTests
         public string KurtarmaKodu { get; set; } = "";
         public string YeniSifre { get; set; } = "";
         public string ApiAnahtari { get; set; } = "";
+        public string TcKimlikNo { get; set; } = "";
+        public string Tckn { get; set; } = "";
+        public string FormKimligi { get; set; } = "";
         public string Barkod { get; set; } = "";
         public IcModel? Model { get; set; }
         public Stream? ExcelDosya { get; set; }
         public byte[]? Icerik { get; set; }
         public string Uzun { get; set; } = "";
         public List<int> Liste { get; set; } = [];
+        public List<string> Metinler { get; set; } = [];
     }
 
     public sealed class IcModel
@@ -236,6 +385,7 @@ public sealed class IsHatasiLoglamaBehaviorTests
         public string Sifre { get; set; } = "";
         public string Not { get; set; } = "";
         public string KisiEposta { get; set; } = "";
+        public string SoforTcKimlikNo { get; set; } = "";
     }
 
     private sealed class Kullanici(bool oturumYok = false) : ICurrentUserService

@@ -8,6 +8,57 @@ koşum sayıları tarihsel kayıttır; depo dışında yönetilen 02–04 SQL'le
 bugünkü halini veya canlıda elle uygulanmasını doğrulamaz. Bu geçiş için
 ayrı staging provası ve DBA doğrulaması gerekir.
 
+## Grid Nakliye, Faz 1: araç ve şoför tanımları (GN-01–GN-13) — 27 Kasım 2026
+
+Değişiklik henüz commit edilmedi (arka uç ve ön yüz).
+
+**Davranış.**
+- **Uçlar ve izin:** Yeni uçlar `api/araclar` (GET sayfalı, POST, PUT `{id}`) ve `api/soforler` (GET sayfalı, POST, PUT `{id}`, POST `{id}/kimlik-sil`). Hepsi `arac-sofor-tanimlari` iznini ister: GET R, diğerleri W. Düğüm Id 5270, üst düğüm `grid-nakliye` 5269. Onaya bağlanmaz. Silme yoktur, kayıt pasife alınır. Güncellemede `aktif` zorunludur, eski `version` (xmin) 409 alır.
+- **Araç:** Plaka normalize saklanır (boşluk/tire atılır, `ı/İ/i → I`, büyük harf; yalnız ASCII A–Z ve 0–9) ve benzersizdir (409).
+- **Şoför:** TC kimlik numarası denetim haneleriyle doğrulanır. Yalnız Data Protection ile şifreli saklanır (amaç `3K.Sofor.TcKimlikNo.v1`, 2FA ile aynı anahtar halkası). Yanıtta yalnız maske ve `kimlikVar` döner. Aynı numara (pasif şoför dahil) 409 alır; eşzamanlı yazma danışma kilidiyle tek kayıt bırakır. Güncellemede boş numara "değişmesin" demektir. `kimlik-sil` yalnız pasif şoförde çalışır; kimlik boşsa 200 döner, hiçbir şey yazılmaz. Kimliğin değişmesi ve silinmesi numarasız Warning izi bırakır.
+- **Hata logu maskesi (`IstekGirdisi`, bütün istekler):** `kimlik`/`tckn` adlı alanlar `***` yazılır. Her metin değerindeki geçerli TC biçimli 11 haneli dizi `***` olur. `[LogdaRakamGizle]` işaretli alanın (şoför araması) rakamları `*` olur.
+- **Ön yüz `/arac-sofor`:** TC tam gösterilmez, düzenlemede kutu boş açılır, şoför araması rakam göndermez.
+
+Grid, 3K ve Sevkiyat kuralları değişmedi; araç ve şoför henüz sevke bağlanmaz. **Açık soru:** Kimliği silinmiş şoför TC'siz yeniden aktif edilebiliyor. Kullanıcı kararı bekleniyor (GN-09; test bugünkü davranışı sabitler).
+
+**Kapsam sınırı.** Şema ve izin `scripts/database/bekleyen/20261127_01_Arac_Sofor_Tanimlari.sql` ile kurulur (README sıra 40; yalnız Admin W). Kurallar katalog bölüm 7.19'dadır (GN-01–GN-13). Eşleme satırları yeni [coverage/GRID_NAKLIYE_TEST_ESLESMESI.md](coverage/GRID_NAKLIYE_TEST_ESLESMESI.md) dosyasındadır: GN-01, GN-02, GN-03, GN-05, GN-11 ve GN-12 Birim; GN-04, GN-06, GN-07, GN-08, GN-09 ve GN-10 Entegrasyon; GN-13 UI. Log maskesi ve anahtar halkası: [Kişisel veri ve hata logu maskesi](../guvenlik/KISISEL_VERI_VE_LOG_MASKESI.md). Ambalaj ve Finans'ta yeni kural yoktur.
+
+- [TcKimlikNoKuraliTests](../../3K.Application.Tests/TcKimlikNoKuraliTests.cs) (yeni, saf kural): `GecerliNumara_KabulEdilir`, `GecersizNumara_Reddedilir` (boş, kısa/uzun, ilk hane 0, yanlış denetim haneleri, harf, aradaki boşluk/tire, Arap-Hint rakamı), `IlkHaneSifir_DenetimHaneleriTutsaDaGecersiz`, `Normalize_KirparBosuYokSayar`, `Maske_YalnizSonIkiHaneyiGosterir`.
+- [AracSoforTanimlariTests](../../3K.Application.Tests/AracSoforTanimlariTests.cs) (yeni, veritabanısız):
+  - Plaka: `Plaka_Kurali`, `Plaka_UzunlukSiniri`, `Plaka_TurkceIHarfleriAyniArac`, `Plaka_FarkliYazimlarAyniArac`.
+  - Alanlar: `AracTipi_SayilariSozlesmedir`, `AzamiYuk_MarkaModel_Aciklama_Sinirlari`, `AdSoyad_Kurali`, `AdSoyad_UzunlukSiniri`.
+  - İzin ve onaysızlık: `Istekler_AracSoforTanimlariIzniyleKorunur_OnayaBaglanmaz` (modüldeki yedi isteğin tamamı).
+  - Doğrulayıcılar ve mesajlar: `AracIstekleri_Dogrulanir`, `SoforIstekleri_Dogrulanir_MesajNumarayiTasimaz`, `KimlikMesajlari_SabitMetindir`.
+  - Sözleşme: `Yanitlar_SozlesmedekiAlanlarlaYazilir` (camelCase, maske, yanıt alanları), `IstekGovdeleri_KomutaBaglanir_KimlikGovdedenOkunmaz`.
+  - Handler: `AktifsizGuncelleme_HandlerServisiCagirmaz`.
+- [AracSoforTanimlariPostgresTests](../../3K.Application.Tests/AracSoforTanimlariPostgresTests.cs) (yeni, izole PostgreSQL, bellek içi Data Protection):
+  - Araç: `Postgres_Arac_PlakaNormalizeVeBenzersiz_EskiSurumle409_ListeSayfali`, `Postgres_Arac_TurkceIHarfleriAyniPlaka409_BaskaAlfabe400`, `Postgres_Arac_AyniPlakaCommitEdilmemisken_IkinciEklemeIndekste409`.
+  - Sürüm: `Postgres_OkumadanSonraDegisenKayit_VeritabaniSurumDenetimiyle409_OncekiYazimKorunur` (araç ve şoför).
+  - Aynı TC yarışı: `Postgres_Sofor_AyniTcCommitEdilmemisken_IkinciIstekKilitteBekler409`, `Postgres_Sofor_AyniTcParalelIstekler_YalnizBiriYazar`.
+  - Saklama ve kimlik: `Postgres_Sofor_KimlikYalnizSifreliSaklanir_AyniTc409_BosTcKimligiDegistirmez`, `Postgres_Sofor_KimlikSil_YalnizPasifte_AktifteVeEskiSurumle409`, `Postgres_Sofor_KimlikDegisikligiVeSilme_NumarasizIzBirakir_BosKimlikSilmeYazmaz`.
+  - Anahtar halkası: `Postgres_Sofor_CozulemeyenKimlik_KarsilastirmadaAtlanir_IstekCokmez`.
+  - Uçtan uca: `Postgres_SoforKomutlari_409VeLogdaNumaraYok` (handler + davranışlar; hata gövdesi ve logda numara yok).
+- [IsHatasiLoglamaBehaviorTests](../../3K.Application.Tests/IsHatasiLoglamaBehaviorTests.cs) (genişletildi):
+  - `Girdi_GizliAlanlarIcIceDahilMaskelenir_DosyaOkunmaz_UzunDegerlerKisaltilir`: `tcKimlikNo`, `tckn`, iç içe `soforTcKimlikNo` ve görünür `formKimligi` vakaları eklendi.
+  - Yeni: `SoforIstegi_TcKimlikNoHataLogundaMaskelenir`, `SoforArama_YetkiReddiLogunda_RakamlarGizlenir` (Theory, 5 vaka), `SoforArama_IptalEdilenIstekte_UnhandledExceptionSatirindaRakamlarGizlenir` (Theory, 2 vaka), `MetinDegerindekiGecerliTcKimlikNo_AlanAdindanBagimsizMaskelenir`.
+- [CanliyaAlimBetikleriTests](../../3K.Application.Tests/CanliyaAlimBetikleriTests.cs) `Postgres_Betik_SemayiModeleGetirir_TekrarindaTasimaIziniKorur`:
+  - 40 numaralı betik sıraya ve kayıt bloğuna eklendi.
+  - `Araclar`/`Soforler` şeması EF modeliyle aynıdır.
+  - 5269/5270 düğümleri doğrulanır: rota, üst düğüm, etiket, üst düzeyin sonunda sıra, yalnız Admin W.
+  - Tekrar çalıştırmada düğüm, izin ve araç/şoför kayıtları korunur.
+- Ön yüz (`C:/Users/Watarzie/Desktop/3k_onyuz`):
+  - `src/app/features/grid-nakliye/**/*.spec.ts`: `ortak/tc-kimlik-no`, `ortak/arac-sofor-formlari`, `ortak/tanim-listesi`, `ortak/tanim-penceresi.directive`, `arac-duzenle`, `arac-listesi`, `sofor-duzenle`, `sofor-listesi`, `arac-sofor-tanimlari`.
+  - Servisler: `src/app/core/services/arac.service.spec.ts`, `src/app/core/services/sofor.service.spec.ts`.
+  - Kenar menü: `src/app/layout/sidebar/sidebar.component.spec.ts` (Grid Nakliye grubu).
+
+**Koşum (Release).**
+- Arka uç, izole PostgreSQL alt kümesi: 201/201 (ajan bildirdi).
+- Arka uç, PostgreSQL'siz alt küme: 233/233 (ana oturum koştu).
+- Ön yüz `grid-nakliye` + servis + kenar menü spec'leri: 143/143 (ajan bildirdi).
+- Alt kümelerin tam filtre metni bu kayda iletilmedi.
+- **Tam paketler koşulmadı** (arka uç ve ön yüz).
+- `Test-IsKuraliEslemesi.ps1` koşuldu: 573 kuralın eşlemesi doğrulandı (560 + GN-01–GN-13).
+
 ## Ambalaj: Üretim Planı penceresinden iç sandık ve üretim formuyla finansa aktarım — 26 Kasım 2026
 
 Değişiklik henüz commit edilmedi. Ambalaj, iş kuralı kataloğunun kapsamı dışındadır (katalog kapsam notu); yeni kural kodu açılmadı, eşleme dosyası değişmedi.
@@ -823,6 +874,7 @@ Her çalıştırma ayrı bir `artifacts/test-results/<tarih-kimlik>/` klasörün
 - [Grid, tahsis ve çeki düzenleme/revizyon](coverage/GRID_TAHSIS_TEST_ESLESMESI.md)
 - [3K, kaynak, transfer, stok ve iade](coverage/UCK_KAYNAK_TEST_ESLESMESI.md)
 - [Eski/yeni işlem yollarının ayrımları](coverage/AKIS_AYRIMLARI_TEST_ESLESMESI.md)
+- [Grid Nakliye: araç ve şoför tanımları](coverage/GRID_NAKLIYE_TEST_ESLESMESI.md)
 
 Tablolarda her kural ayrı gösterilir. **Birim** ilgili davranışın doğrudan test edildiğini, **Kısmi** maddenin yalnız belirtilen kısmının doğrulandığını, **Entegrasyon/UI/Açık** ise ek doğrulama ihtiyacını belirtir. **Kapsam dışı**, çalıştırılabilir kural olmayan SQL müdahalesi/politika açıklamasıdır; testli davranış sayılmaz. Dokümanda mevcut davranış olarak tarif edilen şüpheli eski endpoint farkları, sırf test yeşil olsun diye doğru iş kuralına dönüştürülmez.
 

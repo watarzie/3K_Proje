@@ -9,6 +9,7 @@ using _3K.Infrastructure.Services;
 using _3K.Infrastructure.Services.Cekiler;
 using _3K.Infrastructure.Services.Etiketler;
 using _3K.Infrastructure.Services.Finans;
+using _3K.Infrastructure.Services.GridNakliye;
 using _3K.Infrastructure.Services.Raporlar;
 using _3K.Infrastructure.Services.YuklemePlanlama;
 
@@ -24,6 +25,7 @@ public static class DependencyInjection
         services.AddFinansServices();
         services.AddRaporServices();
         services.AddYuklemePlanlamaServices();
+        services.AddGridNakliyeServices();
         services.AddCekiServices();
         services.AddBackgroundJobs();
 
@@ -158,6 +160,17 @@ public static class DependencyInjection
         services.AddScoped<IYuklemeOturumuService, YuklemePlaniService>();
         services.AddScoped<IEkipmanKitapligiService, EkipmanKitapligiService>();
         services.AddSingleton<IYuklemePlaniRaporOlusturucu, YuklemePlaniPdfOlusturucu>();
+    }
+
+    /// <summary>
+    /// Grid Nakliye: araç ve şoför tanımları. Kimlik koruyucu durumsuzdur ve Data Protection sağlayıcısı gibi tek örnektir;
+    /// sağlayıcıyı (anahtar halkasını) API katmanı kaydeder.
+    /// </summary>
+    private static void AddGridNakliyeServices(this IServiceCollection services)
+    {
+        services.AddSingleton<ISoforKimlikKoruyucu, SoforKimlikKoruyucu>();
+        services.AddScoped<IAracService, AracService>();
+        services.AddScoped<ISoforService, SoforService>();
     }
 
     private static void AddBackgroundJobs(this IServiceCollection services)

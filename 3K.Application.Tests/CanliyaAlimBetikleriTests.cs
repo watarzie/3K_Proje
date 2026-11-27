@@ -18,7 +18,8 @@ namespace _3K.Application.Tests;
 /// 33 <c>uygulandi/2026-11/20261109_01_Arac_Yukleme.sql</c>, 35
 /// <c>uygulandi/2026-11/20261117_01_Saha_Kapanis_Proje_Sevk_Durumu.sql</c>, 36
 /// <c>uygulandi/2026-11/20261119_01_Geri_Gonderim_Sevk_Partisi_Sayaci.sql</c>, 37 <c>uygulandi/2026-11/20261119_02_Yukleme_Arac_Aileleri.sql</c>,
-/// 38 <c>uygulandi/2026-11/20261123_01_Ic_Sandik_Tipi_Aktif.sql</c>; 39 <c>bekleyen/20261126_01_Finans_OzelIs_Agirlik.sql</c>)
+/// 38 <c>uygulandi/2026-11/20261123_01_Ic_Sandik_Tipi_Aktif.sql</c>; 39 <c>bekleyen/20261126_01_Finans_OzelIs_Agirlik.sql</c>,
+/// 40 <c>bekleyen/20261127_01_Arac_Sofor_Tanimlari.sql</c>)
 /// önceki sürümün şemasında çalıştırılır. Sonuç şeması EF modeliyle
 /// aynıdır (kolon, kısıt, ON DELETE kuralı, indeks). Betiklerin tekrarı hiçbir şeyi değiştirmez: var olan taşıma izi ve
 /// verilmiş izinler korunur. Salt okunur durum sorgusu (<c>kontrol/Betik_Durumu.sql</c>) klasördeki her betiği listeler
@@ -39,7 +40,10 @@ public sealed class CanliyaAlimBetikleriTests
     /// <summary>39: tek seferlik işte sandık net/brüt ağırlığı (FinansIsKayitlari.NetKg, GrossKg).</summary>
     private const string OzelIsAgirlikBetigi = "20261126_01_Finans_OzelIs_Agirlik";
 
-    /// <summary>Canlıda çalıştırma sırası (scripts/database/README.md, sıra 22–29, 34, 30–33, 35, 36, 37, 38 ve 39).</summary>
+    /// <summary>40: Grid Nakliye araç ve şoför tanımları (Araclar, Soforler) ve modül izinleri (5269, 5270).</summary>
+    private const string AracSoforBetigi = "20261127_01_Arac_Sofor_Tanimlari";
+
+    /// <summary>Canlıda çalıştırma sırası (scripts/database/README.md, sıra 22–29, 34, 30–33, 35, 36, 37, 38, 39 ve 40).</summary>
     private static readonly string[] Betikler =
         [.. new[]
         {
@@ -50,12 +54,12 @@ public sealed class CanliyaAlimBetikleriTests
         }.Select(ad => $"uygulandi/2026-10/{ad}.sql"), $"uygulandi/2026-11/{VeriOnarimBetigi}.sql",
         .. YuklemeBetikleri.Select(ad => $"uygulandi/2026-11/{ad}.sql"), $"uygulandi/2026-11/{VeriOnarimBetigi35}.sql", $"uygulandi/2026-11/{VeriOnarimBetigi36}.sql",
         $"uygulandi/2026-11/{AracAileleriBetigi}.sql", $"uygulandi/2026-11/{IcSandikTipiBetigi}.sql",
-        $"bekleyen/{OzelIsAgirlikBetigi}.sql"];
+        $"bekleyen/{OzelIsAgirlikBetigi}.sql", $"bekleyen/{AracSoforBetigi}.sql"];
 
     /// <summary>Kayıt bloğu taşıyan betikler, ad sırasıyla (kayıt tablosu da ada göre okunur).</summary>
     private static readonly string[] KayitYazanlar =
         [.. YuklemeBetikleri.Append(VeriOnarimBetigi).Append(VeriOnarimBetigi35).Append(VeriOnarimBetigi36).Append(AracAileleriBetigi)
-            .Append(IcSandikTipiBetigi).Append(OzelIsAgirlikBetigi).Order(StringComparer.Ordinal)];
+            .Append(IcSandikTipiBetigi).Append(OzelIsAgirlikBetigi).Append(AracSoforBetigi).Order(StringComparer.Ordinal)];
 
     private static bool KayitYazar(string betik) => KayitYazanlar.Contains(betik);
 
@@ -81,6 +85,13 @@ public sealed class CanliyaAlimBetikleriTests
         (YetkiKodlari.YuklemePlanlama.EkipmanKitapligi, 5265, "/ekipman-kitapligi", 5263),
         (YetkiKodlari.YuklemePlanlama.EkipmanDogrulama, 5266, null, 5265),
         (YetkiKodlari.YuklemePlanlama.AracYukleme, 5268, "/arac-yukleme", 5263)
+    ];
+
+    /// <summary>40 numaralı betiğin izin düğümleri: kod, Id, rota, üst düğüm.</summary>
+    private static readonly (string Kod, int Id, string? Route, int? ParentId)[] GridNakliyeDugumleri =
+    [
+        (YetkiKodlari.GridNakliye.Modul, 5269, null, null),
+        (YetkiKodlari.GridNakliye.AracSoforTanimlari, 5270, "/arac-sofor", 5269)
     ];
 
     /// <summary>Önceki sürümün (master) şeması: bu sürümün eklediği tablo, kolon, kısıt ve indeksler yoktur.</summary>
@@ -112,6 +123,8 @@ public sealed class CanliyaAlimBetikleriTests
         DROP TABLE "LookupYukTurleri";
         ALTER TABLE "AmbalajIcSandikSablonlari" DROP COLUMN "Aktif";
         ALTER TABLE "FinansIsKayitlari" DROP COLUMN "NetKg", DROP COLUMN "GrossKg";
+        DROP TABLE "Araclar";
+        DROP TABLE "Soforler";
         """;
 
     /// <summary>
@@ -167,7 +180,7 @@ public sealed class CanliyaAlimBetikleriTests
                 await CalistirAsync(db, betik);
 
             Assert.All(await BetikDurumuAsync(db), x => Assert.Equal("uygulanmış", x.Value));
-            // Betik kaydı: 30–39 kendi satırını yazar (kaynak "kayıt"); kayıt bloğundan önceki 22–29 izden tanınır.
+            // Betik kaydı: 30–40 kendi satırını yazar (kaynak "kayıt"); kayıt bloğundan önceki 22–29 izden tanınır.
             var kayitlar = await BetikKayitlariAsync(db);
             Assert.Equal(KayitYazanlar, kayitlar.Keys);
             Assert.All(await BetikKaynagiAsync(db), x => Assert.Equal(KayitYazar(x.Key) ? "kayıt" : "iz", x.Value));
@@ -217,8 +230,9 @@ public sealed class CanliyaAlimBetikleriTests
             // 31 ve 33: modül düğümleri (araç yükleme dahil), yalnız Admin W; aile ve tip tohumları.
             var yukleme = await YuklemeDurumuAsync(db);
             Assert.Equal(YuklemeDugumleri.Select(d => (d.Id, d.Route, d.ParentId)), yukleme.Dugumler.Select(d => (d.Id, d.Route, d.ParentId)));
+            // 40 numaralı betiğin grubu (5269) yükleme planlamadan sonra eklenir.
             Assert.True(yukleme.Dugumler[0].Sira > (await db.MenuTanimlari.AsNoTracking()
-                .Where(m => m.ParentId == null && m.Id != 5263).MaxAsync(m => m.Sira)));
+                .Where(m => m.ParentId == null && m.Id != 5263 && m.Id != 5269).MaxAsync(m => m.Sira)));
             Assert.All(yukleme.Izinler, x => Assert.Equal([(SistemRolleri.AdminId, (int)YetkiTipi.W)], x));
             Assert.Equal((8, 37), yukleme.Tohumlar);
             // 36: lowbed ve ağır yük tipleri kendi ailesinde; tohum tiplerin sadelik sırası EF tohumuyla aynı.
@@ -228,6 +242,13 @@ public sealed class CanliyaAlimBetikleriTests
                 tipler.Select(t => (t.Id, t.AileId, t.OtomatikSecimSirasi)));
             Assert.Equal(EkipmanTohumu.Aileler.OrderBy(a => a.Id).Select(a => (a.Id, a.Ad, a.Sira)),
                 (await db.EkipmanAileleri.AsNoTracking().OrderBy(a => a.Id).Select(a => new { a.Id, a.Ad, a.Sira }).ToListAsync()).Select(a => (a.Id, a.Ad, a.Sira)));
+            // 40: Grid Nakliye grubu üst düzeyin sonunda ve rotasız; ekran onun altında; yalnız Admin W.
+            var nakliye = await GridNakliyeDurumuAsync(db);
+            Assert.Equal(GridNakliyeDugumleri.Select(d => (d.Id, d.Route, d.ParentId)), nakliye.Dugumler.Select(d => (d.Id, d.Route, d.ParentId)));
+            Assert.Equal(["MENU.GRID_NAKLIYE", "MENU.ARAC_SOFOR_TANIMLARI"], nakliye.Etiketler);
+            Assert.True(nakliye.Dugumler[0].Sira > (await db.MenuTanimlari.AsNoTracking()
+                .Where(m => m.ParentId == null && m.Id != 5269).MaxAsync(m => m.Sira)));
+            Assert.All(nakliye.Izinler, x => Assert.Equal([(SistemRolleri.AdminId, (int)YetkiTipi.W)], x));
             var sema = await SemaAsync(db);
             var fark = modelSemasi.Except(sema).Select(x => "eksik: " + x).Concat(sema.Except(modelSemasi).Select(x => "fazla: " + x)).ToList();
             Assert.True(fark.Count == 0, string.Join(Environment.NewLine, fark));
@@ -251,6 +272,11 @@ public sealed class CanliyaAlimBetikleriTests
             var kilit = new DateTime(2026, 10, 25, 9, 30, 0);
             await db.Database.ExecuteSqlAsync(
                 $"""UPDATE "Kullanicilar" SET "BasarisizGirisSayisi" = 3, "GirisKilitBitisTarihi" = {kilit} WHERE "Id" = {gecmis.KullaniciId}""");
+            // 40: betik sonrası yazılan araç ve şoför tekrar çalıştırmada korunur.
+            db.Araclar.Add(new Arac { Plaka = "34ABC123", AracTipi = AracTipi.Cekici });
+            db.Soforler.Add(new Sofor { AdSoyad = "Deneme Şoför", Aktif = false });
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
             foreach (var betik in Betikler)
                 await CalistirAsync(db, betik);
             Assert.Equal((3, (DateTime?)kilit), await GirisKilidiAsync(db, gecmis.KullaniciId));
@@ -280,6 +306,14 @@ public sealed class CanliyaAlimBetikleriTests
             Assert.Equal(yukleme.Izinler.SelectMany(x => x), yuklemeTekrar.Izinler.SelectMany(x => x));
             Assert.Equal(yukleme.Tohumlar, yuklemeTekrar.Tohumlar);
             Assert.Equal(3, await db.LookupYukTurleri.CountAsync());
+            // 40: tekrar çalıştırma düğüm ve izinleri değiştirmez; araç ve şoför kayıtları yerindedir (pasif şoför pasif kalır).
+            var nakliyeTekrar = await GridNakliyeDurumuAsync(db);
+            Assert.Equal(nakliye.Dugumler, nakliyeTekrar.Dugumler);
+            Assert.Equal(nakliye.Izinler.SelectMany(x => x), nakliyeTekrar.Izinler.SelectMany(x => x));
+            var arac = await db.Araclar.AsNoTracking().SingleAsync();
+            Assert.Equal(("34ABC123", AracTipi.Cekici, true), (arac.Plaka, arac.AracTipi, arac.Aktif));
+            var sofor = await db.Soforler.AsNoTracking().SingleAsync();
+            Assert.Equal(("Deneme Şoför", false, (string?)null), (sofor.AdSoyad, sofor.Aktif, sofor.TcKimlikNoSifreli));
             // Geçmiş ikinci kez aktarılmaz; dolu kapanma tarihi korunur, açık sandığınki boşalır.
             await GecmisAktarildiAsync(db, gecmis, elleTarih);
             var iz = await db.SahaTasimaKalemleri.AsNoTracking().SingleAsync();
@@ -429,6 +463,27 @@ public sealed class CanliyaAlimBetikleriTests
         }
         var tohumlar = (await db.EkipmanAileleri.CountAsync(), await db.EkipmanTipleri.CountAsync());
         return new YuklemeBetikDurumu(dugumler, izinler, tohumlar);
+    }
+
+    private sealed record GridNakliyeBetikDurumu(
+        List<(int Id, string? Route, int? ParentId, int Sira)> Dugumler,
+        List<string> Etiketler,
+        List<List<(int RolId, int YetkiTipiId)>> Izinler);
+
+    /// <summary>40 numaralı betiğin bıraktıkları: düğümler (betikteki sırayla), etiket anahtarları ve her düğümün izinleri.</summary>
+    private static async Task<GridNakliyeBetikDurumu> GridNakliyeDurumuAsync(AppDbContext db)
+    {
+        var dugumler = new List<(int Id, string? Route, int? ParentId, int Sira)>();
+        var etiketler = new List<string>();
+        var izinler = new List<List<(int RolId, int YetkiTipiId)>>();
+        foreach (var (kod, _, _, _) in GridNakliyeDugumleri)
+        {
+            var dugum = await db.MenuTanimlari.AsNoTracking().SingleAsync(m => m.Kod == kod);
+            dugumler.Add((dugum.Id, dugum.Route, dugum.ParentId, dugum.Sira));
+            etiketler.Add(dugum.LabelKey);
+            izinler.Add(await IzinlerAsync(db, kod));
+        }
+        return new GridNakliyeBetikDurumu(dugumler, etiketler, izinler);
     }
 
     private static async Task<List<(int RolId, int YetkiTipiId)>> IzinlerAsync(AppDbContext db, string kod) =>

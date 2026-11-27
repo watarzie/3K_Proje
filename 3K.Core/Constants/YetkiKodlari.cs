@@ -213,4 +213,19 @@ public static class YetkiKodlari
         /// </summary>
         public const string AracYukleme = "arac-yukleme";
     }
+
+    /// <summary>
+    /// Grid Nakliye modülü (kenar menüde grup; alt düğümler ekrandır): şirketin kendi araç ve şoför tanımları. Üst düğüm
+    /// alt düğümün tavanıdır.
+    /// </summary>
+    public static class GridNakliye
+    {
+        public const string Modul = "grid-nakliye";
+
+        /// <summary>
+        /// Araç ve şoför tanımları ekranı: R listeleri görür; W ekler, günceller, pasife alır ve pasif şoförün kimlik
+        /// bilgisini siler.
+        /// </summary>
+        public const string AracSoforTanimlari = "arac-sofor-tanimlari";
+    }
 }

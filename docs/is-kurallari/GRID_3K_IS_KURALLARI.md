@@ -13,6 +13,7 @@
 - [5. Normal proje–saha–yedek ilişkisi ve tamamlanma](#saha)
 - [6. Sandık kapatma, nihai sevkiyat, silme ve raporlar](#sandik)
 - [7. Grid kuralları](#grid)
+  - [7.19. Grid Nakliye: araç ve şoför tanımları](#grid-nakliye)
 - [8. 3K karşılama kuralları](#uck)
 - [9. Kaynak, tahsis, taşıma ve çeki güncelleme kuralları](#kaynak-tahsis)
 - [10. Kullanıcı senaryoları: sonuç nasıl okunmalı?](#ornekler)
@@ -30,6 +31,7 @@ Bu doküman, mevcut backend ve önyüzün **uyguladığı davranışların** yaz
 - **U-…:** 3K kuralları.
 - **K-…:** kaynak, tahsis ve revizyon kuralları.
 - **YK-…:** araç yükleme (saha) kuralları (bölüm 6.4).
+- **GN-…:** Grid Nakliye araç ve şoför tanımları (bölüm 7.19). Bu tanımlar kendi başına Grid/3K kuralı değildir. Grid sevkine bağlanacakları için aşağıdaki kapsam dışı notuna rağmen bu katalogda tutulur.
 - **“Mevcut uygulama farkı”** olarak belirtilen yerler, farklı işlem yollarının aynı kontrolü uygulamadığını gösterir. Bunlar tek bir ideal kurala dönüştürülerek gizlenmemiştir.
 - Kod referansları belge hazırlanırken incelenen sürüme aittir; ileride satır numaraları değişebilir.
 - Yerel veritabanı yapılandırmaları ayrıca tarihli bir anlık görüntü olarak verilmiştir. Kalıcı ürün politikası değildir.
@@ -986,6 +988,94 @@ Bu bölümde `[FARK]` olarak işaretlenen maddeler otomatik olarak hata veya de�
 Özellikle G-046 mevcut ve kabul edilmiş iş kuralıdır; alternatif kaynak açılması önerilmemiştir.
 Davranış değişikliği yapılacaksa önce ilgili G-numarası hedeflenmeli, tekil/toplu/UI/API etkisi birlikte kararlaştırılmalı ve sözleşme testiyle sabitlenmelidir.
 
+<a id="grid-nakliye"></a>
+
+### 7.19. Grid Nakliye: araç ve şoför tanımları (27.11.2026)
+
+Grid Nakliye modülünün ilk adımı şirketin kendi araç ve şoför kartlarıdır. Bu kartlar Grid ya da 3K miktarlarını, durumlarını ve sevk kayıtlarını değiştirmez; Grid sevkine bağlanacakları için bu katalogda tutulur (bağlantı henüz yoktur). Uçlar `api/araclar` ve `api/soforler`, ekran `/arac-sofor` rotasındadır. Şema ve izin `scripts/database/bekleyen/20261127_01_Arac_Sofor_Tanimlari.sql` (README sıra 40) ile kurulur.
+
+**GN-01 — Araç plakası normalize saklanır ve benzersizdir (27.11.2026).** `AracKurali.PlakaNormalize` önce Türkçe `ı`, `İ` ve `i` harflerini `I` yapar. Sonra `AracPlakaKurali.Normalize` boşluğu ve tireyi atar, harfleri büyütür.
+- "34 abc 123", "34-ABC-123" ve "34 abı 123" / "34 ABİ 123" aynı araçtır. Saklanan değer `34ABC123` biçimindedir. Yanıttaki `plakaGosterim` Türk plakası biçimindedir ("34 ABC 123"); plaka bu biçime uymuyorsa normalize hâli gösterilir.
+- **Geçerlilik:** Kırpılmış girdi en fazla 30 karakterdir. Normalize hâl yalnız ASCII A–Z ve 0–9 içerir. Noktalama, Türkçeye özgü diğer harfler (Ç, Ş, Ö…), başka alfabenin benzer harfi (Kiril А) ve Arap-Hint rakamı 400 alır.
+- **Benzersizlik:** Aynı normalize plakayla ikinci araç eklenemez ve başka aracın plakasına güncellenemez; ikisi de 409 alır. Pasif araç da sayılır. Aynı anda gelen iki eklemenin ön denetimi geçen ikincisi benzersiz indeksten (`IX_Araclar_Plaka`) döner ve yine 409 alır.
+- Sevkiyatın kullandığı `AracPlakaKurali` değişmedi; I harfi dönüşümü yalnız araç kartında yapılır.
+
+**GN-02 — Araç alanlarının sınırları (27.11.2026).**
+- **Araç tipi:** Zorunludur: 1 Kamyon, 2 Kamyonet, 3 Çekici, 4 Diğer. Sayılar API sözleşmesidir; veritabanında değer kısıtı (`CK_Araclar_AracTipi`) vardır.
+- **Marka/model:** En fazla 100 karakter. **Açıklama:** En fazla 500 karakter. İkisi de kırpılarak saklanır; boş metin `null` olur.
+- **Azami yük:** Boş bırakılabilir. Girilirse 0'dan büyük, en fazla 1.000.000 kg ve en çok 4 ondalıklıdır (`numeric(18,4)`; veritabanı sessizce yuvarlamasın).
+- Doğrulayıcı atlanıp servis doğrudan çağrılsa da aynı Core kuralları (`AracKurali`, `NakliyeTanimKurali`) geçersiz kaydı 400 ile durdurur.
+
+**GN-03 — Kayıt silinmez; güncelleme sürüm ister, aktif/pasif bilgisi zorunludur (27.11.2026).** Araç ve şoför için aynıdır. `PUT api/araclar/{id}`, `PUT api/soforler/{id}`.
+- Silme ucu yoktur. Kayıt güncellemede `aktif: false` ile pasife alınır ve aynı yolla yeniden aktif edilir. Yeni kayıt aktif başlar.
+- `aktif` gövdede zorunludur: gönderilmezse 400 döner, kayıt sessizce pasife alınmaz. Doğrulama atlansa da handler servisi çağırmadan 400 döner.
+- `version` ekranın okuduğu PostgreSQL `xmin` değeridir. Gönderilmezse (0) 400 döner. Kayıttaki sürümden farklıysa ya da okuma ile yazma arasında kayıt değiştiyse 409 döner ("Kayıt başka bir kullanıcı tarafından değiştirildi…") ve öteki isteğin yazdığı korunur.
+- Kayıt kimliği rotadan gelir, gövdedeki `id` okunmaz. Olmayan kayıt 404 alır.
+
+**GN-04 — Listeler sunucuda süzülür, sıralanır ve sayfalanır (27.11.2026).** `GET api/araclar`, `GET api/soforler`; parametreler `arama`, `pasifleriGoster`, `sayfa`, `boyut`.
+- Pasif kayıtlar yalnız `pasifleriGoster` doğruysa gelir.
+- Sayfa boyutu varsayılan 25, en fazla 100'dür. Son sayfadan büyük sayfa son sayfaya çekilir (`SayfaKurali`).
+- Arama en fazla 100 karakterdir, uzunu 400 alır. Joker karakterler (`%`, `_`, `\`) düz metin sayılır.
+- **Araçlar:** Plakaya göre sıralanır. Arama, GN-01 ile normalize edilmiş plakada ve marka/modelde harf duyarsız yapılır.
+- **Şoförler:** Ad soyada göre sıralanır. Arama yalnız ad soyadda yapılır. TC kimlik numarasıyla arama yoktur; numara ya da bir kısmı aranırsa sonuç gelmez.
+
+**GN-05 — Şoför ad soyadı ve TC kimlik numarası doğrulanır (27.11.2026).** `POST api/soforler`, `PUT api/soforler/{id}`.
+- **Ad soyad:** Kırpılmış hâliyle 3–150 karakter. **Açıklama:** En fazla 500 karakter.
+- **TC kimlik numarası** (`TcKimlikNoKurali`): Eklemede zorunludur. 11 ASCII rakamdır ve ilk hane 0 olamaz.
+  - 10. hane = ((1, 3, 5, 7, 9. hanelerin toplamı) × 7 − (2, 4, 6, 8. hanelerin toplamı)) mod 10.
+  - 11. hane = ilk 10 hanenin toplamı mod 10.
+  - Baştaki ve sondaki boşluk kırpılır. Aradaki boşluk, tire ya da Arap-Hint rakamı numarayı geçersiz kılar.
+- **Mesajlar:** Doğrulama ve çakışma mesajları sabit metindir; girilen numara mesaja, hata gövdesine ve istisna metnine yazılmaz.
+- Doğrulayıcı atlanıp servis doğrudan çağrılsa da geçersiz ya da boş numara (eklemede) 400 alır.
+
+**GN-06 — TC kimlik numarası yalnız şifreli saklanır; hiçbir yanıt tam numarayı döndürmez (27.11.2026).**
+- **Şifreleme:** Numara ASP.NET Core Data Protection ile şifrelenir (`SoforKimlikKoruyucu`, amaç `3K.Sofor.TcKimlikNo.v1`) ve `Soforler.TcKimlikNoSifreli` kolonuna yazılır. Düz metin numara hiçbir kolonda yoktur.
+- **Maske:** Maske için yalnız son iki hane ayrıca saklanır (`TcKimlikNoSonIki`). İki kolon birlikte dolar ve birlikte boşalır (veritabanı kısıtı).
+- **Yanıt:** Yanıtta yalnız `tcKimlikNoMaskeli` (dokuz yıldız + son iki hane, ör. `*********46`; kimlik yoksa `null`) ve `kimlikVar` vardır. Listeye şifreli değer okunmaz.
+- **Anahtar halkası:** 2FA sırlarıyla aynı halkadır (`TwoFactor:DataProtectionKeysPath`). Amaç metni ayrı olduğu için başka amaçla şifrelenmiş değer burada çözülmez. Halka kaybolursa saklanan numaralar çözülemez ve yeniden girilir. Çözülemeyen kayıt aynı numara denetiminde atlanır; istek çökmez, atlanan kayıt sayısı numarasız Warning olarak loglanır.
+- Ayrıntı: [Kişisel veri ve hata logu maskesi](../guvenlik/KISISEL_VERI_VE_LOG_MASKESI.md).
+
+**GN-07 — Aynı TC kimlik numarası tek şoförde bulunur (27.11.2026).**
+- Numara başka bir şoförde kayıtlıysa ekleme ve güncelleme 409 alır ("Bu TC kimlik numarasıyla kayıtlı bir şoför var."). Pasif şoför de sayılır; kimliği silinmiş şoför sayılmaz.
+- **Neden indeks yok:** Şifreleme belirlenimci değildir (aynı numara her seferinde farklı metne şifrelenir). Bu yüzden benzersiz indeks yoktur. Son iki hanesi aynı kayıtlar çözülür ve bellekte karşılaştırılır.
+- **Eşzamanlılık:** Denetim ve yazma, numaranın son iki hanesine göre alınan `pg_advisory_xact_lock` altında tek READ COMMITTED transaction'da yapılır. Aynı numarayı aynı anda yazan isteklerden yalnız biri başarılı olur, ötekiler 409 alır.
+
+**GN-08 — Güncellemede boş TC kimlik numarası "değişmesin" demektir (27.11.2026).**
+- `tcKimlikNo` boş, `null` ya da yalnız boşluksa kayıtlı kimlik aynen kalır (şifreli değer yeniden yazılmaz). Doluysa GN-05 ile doğrulanır ve GN-07 denetiminden geçer.
+- Kayıtlı numaranın aynısı yeniden gönderilirse şifreli değer yeniden üretilmez ve kimlik değişikliği sayılmaz.
+
+**GN-09 — Kimlik bilgisi yalnız pasif şoförde silinir (27.11.2026).** `POST api/soforler/{id}/kimlik-sil`; gövdede `version`.
+- Şoför aktifse 409 döner ("…önce şoförü pasife alın."). Eski sürüm 409, olmayan kayıt 404 alır.
+- Silme şifreli değeri ve son iki haneyi boşaltır; ad soyad, açıklama ve pasiflik kalır. Silinen numara başka şoföre verilebilir.
+- Kimlik zaten boşsa istek 200 döner, hiçbir şey yazılmaz (sürüm değişmez) ve iz bırakılmaz.
+- **Açık soru (kullanıcı kararı bekleniyor):** Kimliği silinmiş şoför, TC kimlik numarası girilmeden yeniden aktif edilebiliyor. Güncellemede boş numara "değişmesin" sayıldığı için (GN-08) şoför kimliksiz aktif kalır; numara sonradan girilebilir.
+
+**GN-10 — Kimliğin değiştirilmesi ve silinmesi numarasız iz bırakır (27.11.2026).**
+- TC kimlik numarası değişince ya da silinince servis loguna Warning yazılır: "Şoför {SoforId} kimlik bilgisi değiştirildi/silindi; işlemi yapan kullanıcı {KullaniciId}." Numara ve maske yazılmaz.
+- Kimlik değişikliğinin izi transaction commit edildikten sonra yazılır.
+- Kimliği değiştirmeyen güncelleme, reddedilen istek ve boş kimliğin silinmesi iz bırakmaz.
+- Hareket geçmişine (`HareketGecmisleri`) kayıt yazılmaz.
+
+**GN-11 — Başarısız isteğin log girdisinde TC kimlik numarası gizlenir (27.11.2026).** Kural bütün istekler için geçerlidir: `IsHatasiLoglamaBehavior` (iş hatası) ve `UnhandledExceptionBehavior` (beklenmeyen hata) girdiyi `IstekGirdisi` ile yazar.
+- **Alan adı:** Adında `kimlik` ya da `tckn` geçen alan, iç içe nesnelerde de, `***` yazılır (`tcKimlikNo`, `soforTcKimlikNo`). `FormKimligi` gibi "…Kimligi" adlı teknik alanlar eşleşmez.
+- **Metin değeri:** Alan adından bağımsız olarak, herhangi bir metin değerindeki 11 haneli dizi `***` olur; dizi harf ya da rakamla bitişik olmamalı ve GN-05 denetim hanelerini sağlamalıdır (açıklama, araç araması, liste öğesi). Denetim haneleri tutmayan 11 haneli sayı görünür kalır. Maske uzun metin kısaltmasından önce uygulanır; kesilen yerde yarım numara kalmaz.
+- **İşaretli alan:** `[LogdaRakamGizle]` ile işaretli alanın bütün rakamları `*` olur, harfler kalır ("ali 1000000" → "ali *******"). Yarım yazılmış numara da gizlenir. Şu an yalnız şoför araması (`SoforlerQuery.Arama`) işaretlidir; araç araması işaretli değildir, plaka rakamları görünür kalır.
+- Ayrıntı: [Kişisel veri ve hata logu maskesi](../guvenlik/KISISEL_VERI_VE_LOG_MASKESI.md).
+
+**GN-12 — Araç ve şoför tanımları ayrı izindir: `arac-sofor-tanimlari` R listeler, W yazar; onaya bağlanmaz (27.11.2026).**
+- **R:** İki liste. **W:** Araç ekleme/güncelleme, şoför ekleme/güncelleme ve kimlik silme. Yedi isteğin hepsi yalnız bu kodu ister (`YetkiKodlari.GridNakliye.AracSoforTanimlari`) ve proje tipinden bağımsızdır.
+- **Düğüm:** Id 5270, rota `/arac-sofor`, `MENU.ARAC_SOFOR_TANIMLARI`. Üst düğümü `grid-nakliye`dir (Id 5269, `MENU.GRID_NAKLIYE`; kenar menü grubu, rotasız, üst düzeyin sonunda). Üst düğüm tavandır (Y-03): role W verilmesi için `grid-nakliye` de W olmalıdır.
+- **Onay yok:** İstekler `IRequireApproval` / `IAlwaysRequireApproval` / `IApprovalOperation` uygulamaz, 202 dönmez. Böylece TC kimlik numarası taşıyan istek gövdesi onay kuyruğuna yazılmaz.
+- Betik (40) yalnız Admin rolüne W verir; diğer roller rol yönetiminden eklenir, verilmiş izin betiğin tekrarında değişmez.
+
+**GN-13 — Ön yüz TC kimlik numarasını göstermez ve göndermez (27.11.2026).** Ekran `/arac-sofor`, Araçlar ve Şoförler sekmeleri.
+- **Gösterim:** Listede ve düzenleme penceresinde yalnız sunucunun maskeli değeri görünür. Düzenlemede TC kutusu boş açılır; yer tutucu maskeli değerdir, kimlik yoksa "Kimlik yok" yazar. Kutu boş bırakılırsa istekte `tcKimlikNo` gönderilmez (GN-08).
+- **Girdi:** TC kutusu yalnız rakam alır ve 11 haneyle sınırlıdır. İstemci denetimi sunucu kuralının aynasıdır, ondan katı değildir. Ekrandaki hata ve bildirim metnindeki 11 haneli diziler yıldızlanır.
+- **Arama:** Şoför arama kutusu rakam kabul etmez. Yazılan rakamlar kutudan silinir, "TC ile aranmaz" ipucu çıkar; numara istek adresine gitmez.
+- **Kimlik silme:** Düğmesi yalnız pasif ve kimliği kayıtlı şoförde görünür.
+
+Kaynak: [AracSoforKurallari.cs](../../3K.Core/Models/AracSoforKurallari.cs), [TcKimlikNoKurali.cs](../../3K.Core/Models/TcKimlikNoKurali.cs), [AracSoforModelleri.cs](../../3K.Core/Models/AracSoforModelleri.cs), [GridNakliyeEntities.cs](../../3K.Core/Entities/GridNakliyeEntities.cs), [AracCommands.cs](../../3K.Application/Features/GridNakliyeIslemleri/Commands/AracCommands.cs), [SoforCommands.cs](../../3K.Application/Features/GridNakliyeIslemleri/Commands/SoforCommands.cs), [AracSoforQueries.cs](../../3K.Application/Features/GridNakliyeIslemleri/Queries/AracSoforQueries.cs), [AracSoforValidators.cs](../../3K.Application/Features/GridNakliyeIslemleri/Validators/AracSoforValidators.cs), [IstekGirdisi.cs](../../3K.Application/Behaviors/IstekGirdisi.cs), [LogdaRakamGizleAttribute.cs](../../3K.Application/Common/LogdaRakamGizleAttribute.cs), [AracService.cs](../../3K.Infrastructure/Services/GridNakliye/AracService.cs), [SoforService.cs](../../3K.Infrastructure/Services/GridNakliye/SoforService.cs), [SoforKimlikKoruyucu.cs](../../3K.Infrastructure/Services/GridNakliye/SoforKimlikKoruyucu.cs), [GridNakliyeModelBuilderExtensions.cs](../../3K.Infrastructure/Data/GridNakliyeModelBuilderExtensions.cs), [AraclarController.cs](../../3K_API/Controllers/AraclarController.cs), [SoforlerController.cs](../../3K_API/Controllers/SoforlerController.cs), [20261127_01_Arac_Sofor_Tanimlari.sql](../../scripts/database/bekleyen/20261127_01_Arac_Sofor_Tanimlari.sql); ön yüz `_onyuz/src/app/features/grid-nakliye/` (`ortak/tc-kimlik-no.ts`, `ortak/arac-sofor-formlari.ts`, `sofor-listesi`, `sofor-duzenle`).
+
 ---
 
 <a id="uck"></a>
@@ -1738,6 +1828,7 @@ Aşağıdaki test dosyaları kuralların bakımında kullanılabilecek mevcut re
 | Sevk sonrası düzeltme (L-12–L-17) | [SevkSonrasiDuzeltmeTests.cs](C:/Users/Watarzie/source/repos/3K_Proje/3K.Application.Tests/SevkSonrasiDuzeltmeTests.cs), [SevkSonrasiDuzeltmePostgresTests.cs](C:/Users/Watarzie/source/repos/3K_Proje/3K.Application.Tests/SevkSonrasiDuzeltmePostgresTests.cs), [ProjectLockCorrectionScopeTests.cs](C:/Users/Watarzie/source/repos/3K_Proje/3K.Application.Tests/ProjectLockCorrectionScopeTests.cs), [ServerAuthorizationRegressionTests.cs](C:/Users/Watarzie/source/repos/3K_Proje/3K.Application.Tests/ServerAuthorizationRegressionTests.cs), [SandikTasimaKatalogKurallariTests.cs](C:/Users/Watarzie/source/repos/3K_Proje/3K.Application.Tests/SandikTasimaKatalogKurallariTests.cs), [SandikTopluTasimaTests.cs](C:/Users/Watarzie/source/repos/3K_Proje/3K.Application.Tests/SandikTopluTasimaTests.cs) |
 | Sandık açılış/kapanış (C-11–C-15) | [SandikAcilisKapanisTests.cs](C:/Users/Watarzie/source/repos/3K_Proje/3K.Application.Tests/SandikAcilisKapanisTests.cs), [SandikAcilisKapanisPostgresTests.cs](C:/Users/Watarzie/source/repos/3K_Proje/3K.Application.Tests/SandikAcilisKapanisPostgresTests.cs), [CanliyaAlimBetikleriTests.cs](C:/Users/Watarzie/source/repos/3K_Proje/3K.Application.Tests/CanliyaAlimBetikleriTests.cs) |
 | Araç yükleme (YK-01–YK-11) | [AracYuklemeTests.cs](../../3K.Application.Tests/AracYuklemeTests.cs), [YuklemeSirasiKuraliTests.cs](../../3K.Application.Tests/YuklemeSirasiKuraliTests.cs), [YuklemePlanlamaPostgresTests.cs](../../3K.Application.Tests/YuklemePlanlamaPostgresTests.cs), [CanliyaAlimBetikleriTests.cs](../../3K.Application.Tests/CanliyaAlimBetikleriTests.cs) |
+| Grid Nakliye araç ve şoför tanımları (GN-01–GN-13) | [AracSoforTanimlariTests.cs](../../3K.Application.Tests/AracSoforTanimlariTests.cs), [TcKimlikNoKuraliTests.cs](../../3K.Application.Tests/TcKimlikNoKuraliTests.cs), [AracSoforTanimlariPostgresTests.cs](../../3K.Application.Tests/AracSoforTanimlariPostgresTests.cs), [IsHatasiLoglamaBehaviorTests.cs](../../3K.Application.Tests/IsHatasiLoglamaBehaviorTests.cs), [CanliyaAlimBetikleriTests.cs](../../3K.Application.Tests/CanliyaAlimBetikleriTests.cs); ön yüz `_onyuz/src/app/features/grid-nakliye/**/*.spec.ts` |
 
 ### 12.3 Belgenin güncel tutulması
 

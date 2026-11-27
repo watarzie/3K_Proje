@@ -77,6 +77,10 @@ namespace _3K.Infrastructure.Data
         public DbSet<YuklemeOturumu> YuklemeOturumlari { get; set; } = null!;
         public DbSet<YuklemeOturumYuku> YuklemeOturumYukleri { get; set; } = null!;
 
+        // ======= Grid Nakliye (araç ve şoför tanımları) DbSet'leri =======
+        public DbSet<Arac> Araclar { get; set; } = null!;
+        public DbSet<Sofor> Soforler { get; set; } = null!;
+
         // ======= RBAC (Rol Tabanlı Erişim Kontrolü) DbSet'leri =======
         public DbSet<Rol> Roller { get; set; } = null!;
         public DbSet<MenuTanimi> MenuTanimlari { get; set; } = null!;
@@ -128,6 +132,7 @@ namespace _3K.Infrastructure.Data
             modelBuilder.ConfigureBildirimModule();
             modelBuilder.ConfigureHareketGecmisiModule();
             modelBuilder.ConfigureYuklemePlanlamaModule();
+            modelBuilder.ConfigureGridNakliyeModule();
 
             modelBuilder.SeedLookupData();
             modelBuilder.SeedApprovalRules();

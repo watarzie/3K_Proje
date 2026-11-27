@@ -244,7 +244,10 @@ public static class ApiServiceCollectionExtensions
         return services;
     }
 
-    /// <summary>2FA secret'larını koruyan anahtar halkası; sunucu yeniden başlasa da kalıcı olmalıdır.</summary>
+    /// <summary>
+    /// 2FA secret'larını ve şoför TC kimlik numaralarını koruyan anahtar halkası; sunucu yeniden başlasa da kalıcı
+    /// olmalıdır. Halka kaybolursa ikisi de çözülemez.
+    /// </summary>
     public static IServiceCollection AddTwoFactorDataProtection(
         this IServiceCollection services, IConfiguration configuration, IWebHostEnvironment environment)
     {
@@ -257,7 +260,8 @@ public static class ApiServiceCollectionExtensions
         else if (!environment.IsDevelopment())
         {
             Log.Warning(
-                "TwoFactor:DataProtectionKeysPath yapılandırılmamış. Kalıcı ve yedekli key-ring hazırlanmadan production kullanıcılarında 2FA zorunluluğunu açmayın.");
+                "TwoFactor:DataProtectionKeysPath yapılandırılmamış. Kalıcı ve yedekli key-ring hazırlanmadan production kullanıcılarında 2FA zorunluluğunu açmayın. " +
+                "Şoför TC kimlik numaraları da bu key-ring ile şifrelenir; key-ring kaybolursa saklanan numaralar çözülemez ve yeniden girilmeleri gerekir.");
         }
 
         return services;
