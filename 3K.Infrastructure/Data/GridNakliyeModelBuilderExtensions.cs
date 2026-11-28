@@ -56,6 +56,11 @@ internal static class GridNakliyeModelBuilderExtensions
             {
                 // Değerler GridSeferDurum enum'uyla aynıdır.
                 table.HasCheckConstraint("CK_GridSeferleri_Durum", "\"Durum\" IN (1, 2, 3)");
+                // İrsaliye yalnız yola çıkışta kesilir: numara ve tarih birlikte dolar, numara ancak Yolda seferde vardır
+                // ve Yolda seferde her zaman vardır (betik 42 eski Yolda seferleri numaralandırdıktan sonra kurar).
+                table.HasCheckConstraint("CK_GridSeferleri_Irsaliye",
+                    "(\"IrsaliyeNo\" IS NULL) = (\"IrsaliyeTarihi\" IS NULL) AND (\"IrsaliyeNo\" IS NOT NULL) = (\"Durum\" = 2)");
+                table.HasCheckConstraint("CK_GridSeferleri_IrsaliyeRevizyonNo", "\"IrsaliyeRevizyonNo\" >= 0");
             });
             e.Property(p => p.SeferNo).HasMaxLength(GridSeferKurali.SeferNoEnFazla).IsRequired();
             e.Property(p => p.Durum).HasConversion<int>();
@@ -63,9 +68,13 @@ internal static class GridNakliyeModelBuilderExtensions
             e.Property(p => p.SoforAdSoyad).HasMaxLength(SoforKurali.AdSoyadEnFazla).IsRequired();
             e.Property(p => p.Aciklama).HasMaxLength(NakliyeTanimKurali.AciklamaEnFazla);
             e.Property(p => p.IptalGerekcesi).HasMaxLength(GridSeferKurali.GerekceEnFazla);
+            e.Property(p => p.IrsaliyeNo).HasMaxLength(GridIrsaliyeKurali.IrsaliyeNoEnFazla);
+            e.Property(p => p.IrsaliyeRevizyonNo).HasDefaultValue(0);
             e.Property(p => p.Version).IsRowVersion();
             // Aynı anda açılan iki sefer aynı numarayı alamaz; ikincisi 409 alır.
             e.HasIndex(p => p.SeferNo).IsUnique();
+            // Aynı anda yola çıkan iki sefer aynı irsaliye numarasını alamaz; ikincisi 409 alır. Yola çıkmamış seferde boştur.
+            e.HasIndex(p => p.IrsaliyeNo).IsUnique().HasFilter("\"IrsaliyeNo\" IS NOT NULL");
             e.HasIndex(p => p.Durum);
             // Araç ve şoför kartı silinmez; seferi olan kartın silinmesi veritabanında da engellenir.
             e.HasOne(p => p.Arac).WithMany().HasForeignKey(p => p.AracId).OnDelete(DeleteBehavior.Restrict);
@@ -82,6 +91,9 @@ internal static class GridNakliyeModelBuilderExtensions
                 table.HasCheckConstraint("CK_GridSevkKayitlari_PartiNo", "\"PartiNo\" > 0");
                 table.HasCheckConstraint(
                     "CK_GridSevkKayitlari_Miktar", "\"Miktar\" >= 0 AND \"TeslimAlinanMiktar\" >= 0 AND \"TeslimAlinanMiktar\" <= \"Miktar\"");
+                // İrsaliyeye sonradan eklenen kayıt bir sefere bağlıdır ve eklenme anını taşır.
+                table.HasCheckConstraint("CK_GridSevkKayitlari_IrsaliyeSonrasi",
+                    "NOT \"IrsaliyeSonrasiEklendi\" OR (\"GridSeferiId\" IS NOT NULL AND \"SefereEklenmeTarihi\" IS NOT NULL)");
             });
             e.Property(p => p.Durum).HasConversion<int>();
             e.Property(p => p.PartiTuru).HasConversion<int>();
@@ -89,6 +101,7 @@ internal static class GridNakliyeModelBuilderExtensions
             e.Property(p => p.TeslimAlinanMiktar).HasPrecision(18, 4);
             // Betik kolonu sonradan da ekleyebilsin diye varsayılan false (var olan satırlar açık parti sayılır).
             e.Property(p => p.PartiKapandi).HasDefaultValue(false);
+            e.Property(p => p.IrsaliyeSonrasiEklendi).HasDefaultValue(false);
             // Satırın aktif partisi (en büyük parti numarası) bu indeksle okunur.
             e.HasIndex(p => new { p.CekiSatiriId, p.PartiNo });
             // Seferi olan kayıt varken sefer silinemez; satır ya da proje silinirse bağ boşalır, kopyalar kalır.

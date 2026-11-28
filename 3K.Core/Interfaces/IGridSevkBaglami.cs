@@ -10,10 +10,13 @@ namespace _3K.Core.Interfaces;
 public interface IGridSevkBaglami
 {
     /// <summary>
-    /// Seferi seçer. Sefer yoksa 404, Yükleniyor değilse 409 (satırlara dokunmadan önce çağrılır). Sefer satırı işlem
-    /// sonuna kadar kilitlenir: aynı anda yola çıkarılan ya da iptal edilen sefere sevk eklenmez.
+    /// Seferi seçer. Sefer yoksa 404; iptal edilmiş ya da irsaliye ek süresini aşmış yola çıkmış seferse 409
+    /// (<see cref="Models.GridIrsaliyeKurali.EkDurumu"/>; satırlara dokunmadan önce çağrılır). Ek süresi içindeki yola çıkmış
+    /// sefere sevk kesilmiş irsaliyeye sonradan eklenir; bunun için <paramref name="irsaliyeyeEkOnayi"/> true olmalıdır
+    /// (değilse 409: kullanıcı istemeden kesilmiş irsaliyeye ek yapmasın). Yükleniyor seferde onay yok sayılır. Sefer satırı
+    /// işlem sonuna kadar kilitlenir: aynı anda iptal edilen ya da yola çıkarılan sefere sevk bu denetimi atlayamaz.
     /// </summary>
-    Task SeferSecAsync(int gridSeferiId, CancellationToken cancellationToken);
+    Task SeferSecAsync(int gridSeferiId, bool irsaliyeyeEkOnayi, CancellationToken cancellationToken);
 
     /// <summary>
     /// Sevk komutu bu satırın partisini gerçekten yazdı. Tür devam kararından gelir (<see cref="GridSevkPartiTuru.IlkSevk"/>

@@ -36,6 +36,8 @@
 -- birlikte arar.
 -- 41 numaralı betik GridSeferleri.SeferNo ve GridSevkKayitlari.PartiNo kolonlarını ve menü düğümünü (grid-seferleri)
 -- birlikte arar.
+-- 42 numaralı betik GridSeferleri.IrsaliyeNo ve GridSevkKayitlari.IrsaliyeSonrasiEklendi kolonlarını ve menü düğümünü
+-- (grid-sefer-irsaliye) birlikte arar.
 -- Yeni betik eklenince buraya satır eklenir (CanliyaAlimBetikleriTests dosya listesiyle karşılaştırır); betiğin sonunda
 -- README'deki "Betik kaydı" bloğu bulunur. İz satırı yine yazılır: kayıt bloğundan önce elle uygulanmış veritabanı için.
 -- =====================================================================================
@@ -166,7 +168,10 @@ FROM (VALUES
                                                     AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'arac-sofor-tanimlari')),
     (41, '20261127_02_Grid_Seferleri',              EXISTS (SELECT 1 FROM kolon WHERE tablo = 'GridSeferleri' AND ad = 'SeferNo')
                                                     AND EXISTS (SELECT 1 FROM kolon WHERE tablo = 'GridSevkKayitlari' AND ad = 'PartiNo')
-                                                    AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'grid-seferleri'))
+                                                    AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'grid-seferleri')),
+    (42, '20261128_01_Grid_Irsaliye',               EXISTS (SELECT 1 FROM kolon WHERE tablo = 'GridSeferleri' AND ad = 'IrsaliyeNo')
+                                                    AND EXISTS (SELECT 1 FROM kolon WHERE tablo = 'GridSevkKayitlari' AND ad = 'IrsaliyeSonrasiEklendi')
+                                                    AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'grid-sefer-irsaliye'))
 ) AS t(sira, betik, uygulandi)
 LEFT JOIN kayit k ON k.ad = t.betik
 ORDER BY t.sira;

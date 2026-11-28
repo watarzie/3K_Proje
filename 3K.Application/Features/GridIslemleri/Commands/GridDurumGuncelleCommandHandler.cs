@@ -55,11 +55,12 @@ namespace _3K.Application.Features.GridIslemleri.Commands
             if (!GecerliDurumlar.Contains(request.YeniDurumId))
                 return Result.Failure($"Geçersiz durum: {request.YeniDurumId}");
 
-            // Seçilen sefer yalnız gerçek sevkte işlenir; satıra dokunmadan önce doğrulanır (yoksa 404, yüklenmekte
-            // değilse 409) ve kilitlenir. Sevk olmayan istekte gönderilen sefer yok sayılır.
+            // Seçilen sefer yalnız gerçek sevkte işlenir; satıra dokunmadan önce doğrulanır (yoksa 404; iptal edilmiş,
+            // irsaliyesi 30 günden eski ya da onaysız seçilmiş yola çıkmış seferse 409) ve kilitlenir. Sevk olmayan istekte
+            // gönderilen sefer yok sayılır.
             var gercekSevk = request.GridSevkDurumuId == (int)GridSevkDurum.SevkEdildi && request.SevkMiktari > 0;
             if (gercekSevk && request.GridSeferiId is { } gridSeferiId)
-                await _sevkBaglami.SeferSecAsync(gridSeferiId, cancellationToken);
+                await _sevkBaglami.SeferSecAsync(gridSeferiId, request.IrsaliyeyeEkOnayi == true, cancellationToken);
 
             var repo = _unitOfWork.GetRepository<CekiSatiri>();
             var satir = await repo.GetByIdAsync(request.CekiSatiriId);

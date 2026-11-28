@@ -39,7 +39,12 @@ public sealed class GridSeferleriTests
             (new GridSeferYolaCiktiCommand(), YetkiTipi.W),
             (new GridSeferIptalCommand(), YetkiTipi.W),
             // Sefer penceresinin araç/şoför seçenekleri sefer açma izniyle gelir (tanım ekranı izni gerekmez).
-            (new GridSeferSecenekleriQuery(), YetkiTipi.W)
+            (new GridSeferSecenekleriQuery(), YetkiTipi.W),
+            // Faz 3: sefersiz kayıt bağlama W; sefer raporu ve dönem raporu (TC'siz) R.
+            (new GridSeferBaglanabilirKayitlarQuery(), YetkiTipi.W),
+            (new GridSeferKayitBaglaCommand(), YetkiTipi.W),
+            (new GridSeferRaporuQuery(), YetkiTipi.R),
+            (new GridSeferDonemRaporuQuery(), YetkiTipi.R)
         ];
         Assert.Equal("grid-seferleri", YetkiKodlari.GridNakliye.GridSeferleri);
         Assert.All(beklenen, b =>
@@ -64,7 +69,8 @@ public sealed class GridSeferleriTests
             .Where(t => t is { IsAbstract: false, IsInterface: false } && typeof(MediatR.IBaseRequest).IsAssignableFrom(t) &&
                         t.Namespace!.StartsWith("_3K.Application.Features.GridSeferIslemleri", StringComparison.Ordinal))
             .Select(t => t.Name).Order(StringComparer.Ordinal);
-        Assert.Equal(beklenen.Select(b => b.Istek.GetType().Name).Append(nameof(AcikGridSeferleriQuery)).Order(StringComparer.Ordinal), moduldekiler);
+        Assert.Equal(beklenen.Select(b => b.Istek.GetType().Name).Append(nameof(AcikGridSeferleriQuery))
+            .Append(nameof(GridSeferIrsaliyeQuery)).Order(StringComparer.Ordinal), moduldekiler);
     }
 
     [Fact]

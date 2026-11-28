@@ -75,6 +75,18 @@ public class GridSeferi : BaseEntity
 
     public string? IptalGerekcesi { get; set; }
 
+    /// <summary>
+    /// İrsaliye numarası "IRS-{yıl}-{sıra:D6}" (<see cref="Models.GridIrsaliyeKurali.IrsaliyeNo"/>): yola çıkışta verilir,
+    /// sonra değişmez; benzersizdir. Yola çıkmamış seferde boştur (veritabanı kısıtı: numara ⇔ Yolda).
+    /// </summary>
+    public string? IrsaliyeNo { get; set; }
+
+    /// <summary>İrsaliye tarihi: yola çıkış anı; numarayla birlikte dolar.</summary>
+    public DateTime? IrsaliyeTarihi { get; set; }
+
+    /// <summary>Kesilmiş irsaliyeye sonradan kalem eklendikçe bir artar (uzlaştırma ya da bağlama başına bir); ilk kesim 0.</summary>
+    public int IrsaliyeRevizyonNo { get; set; }
+
     /// <summary>PostgreSQL xmin ile iyimser eşzamanlılık: ekranın okuduğu sürümden sonra değişen sefer güncellenmez (409).</summary>
     public uint Version { get; set; }
 
@@ -121,6 +133,21 @@ public class GridSevkKaydi : BaseEntity
 
     /// <summary>Kaydı oluşturan işlemin kullanıcısı (yalnız iz; kullanıcı tablosuna bağ kurulmaz).</summary>
     public int? SevkEdenKullaniciId { get; set; }
+
+    /// <summary>
+    /// Kaydın Geri Alındı'ya geçtiği an (çıkarsa boşalır). İrsaliyenin "kesildikten sonra geri alınan kalemler" bölümü bu
+    /// anı kesimle karşılaştırır; sonraki başka yazımlar (parti kapanışı) bunu değiştirmez.
+    /// </summary>
+    public DateTime? GeriAlinmaTarihi { get; set; }
+
+    /// <summary>Kayıt, irsaliyesi kesilmiş (yola çıkmış) sefere sonradan eklendi; irsaliyede işaretlenir.</summary>
+    public bool IrsaliyeSonrasiEklendi { get; set; }
+
+    /// <summary>Kaydın sefere sonradan eklendiği ya da sefer ekranından bağlandığı an.</summary>
+    public DateTime? SefereEklenmeTarihi { get; set; }
+
+    /// <summary>Sefere sonradan ekleyen ya da bağlayan kullanıcı (yalnız iz; kullanıcı tablosuna bağ kurulmaz).</summary>
+    public int? SefereEkleyenKullaniciId { get; set; }
 
     public virtual GridSeferi? GridSeferi { get; set; }
     public virtual CekiSatiri? CekiSatiri { get; set; }

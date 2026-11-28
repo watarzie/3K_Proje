@@ -14,7 +14,11 @@ public interface IGridSeferService
     Task<SayfaliSonuc<GridSeferOzeti>> ListeleAsync(
         GridSeferFiltresi filtre, IReadOnlyCollection<int> gorunurProjeTipleri, CancellationToken cancellationToken);
 
-    /// <summary>Yüklenmekte olan seferler, en yeni önce, en çok <see cref="GridSeferKurali.AcikSeferEnFazla"/>.</summary>
+    /// <summary>
+    /// Sevk penceresinin seçenekleri: önce yüklenmekte olan seferler (en yeni önce, en çok
+    /// <see cref="GridSeferKurali.AcikSeferEnFazla"/>), sonra çıkışı ek süresi (<see cref="GridIrsaliyeKurali.EkSuresiGun"/>
+    /// gün) içindeki yola çıkmış seferler (en yeni çıkış önce, en çok <see cref="GridIrsaliyeKurali.AcikYoldaSeferEnFazla"/>).
+    /// </summary>
     Task<IReadOnlyList<GridSeferSecenegi>> AcikSeferlerAsync(CancellationToken cancellationToken);
 
     /// <summary>Aktif araçlar (plakaya göre) ve aktif, kimliği kayıtlı şoförler (ada göre).</summary>
@@ -37,7 +41,8 @@ public interface IGridSeferService
 
     /// <summary>
     /// Yalnız Yükleniyor iken ve en az bir Yolda kaydı varsa; ekranda görülen kalem sayısı ve toplam miktar seferinkiyle
-    /// aynı olmalıdır (değilse 409). Geri alınmaz.
+    /// aynı olmalıdır (değilse 409). İrsaliye numarası ve tarihi bu anda verilir (aynı anda verilen numara çakışırsa 409).
+    /// Geri alınmaz.
     /// </summary>
     Task<GridSeferDetayi> YolaCiktiAsync(
         int id, uint version, int kalemSayisi, decimal toplamMiktar, IReadOnlyCollection<int> gorunurProjeTipleri,
@@ -46,6 +51,65 @@ public interface IGridSeferService
     /// <summary>Yalnız Yükleniyor iken ve etkin kaydı yokken; gerekçe 5–500 karakter.</summary>
     Task<GridSeferDetayi> IptalAsync(
         int id, string gerekce, uint version, IReadOnlyCollection<int> gorunurProjeTipleri, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Sefere bağlanabilecek sevk kayıtları: sefersiz, geri alınmamış, yalnız görünür proje tiplerinden; en yeni sevk önce,
+    /// sayfalı. Arama proje no, barkod ve ürün açıklamasındadır. Sefer yoksa 404.
+    /// </summary>
+    Task<SayfaliSonuc<GridSevkKaydiModeli>> BaglanabilirKayitlarAsync(
+        int id, string? arama, int? sayfa, int? boyut, IReadOnlyCollection<int> gorunurProjeTipleri, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Sefersiz kayıtları sefere bağlar (hepsi ya da hiçbiri). Sefer Yükleniyor ya da ek süresi içinde Yolda olmalıdır
+    /// (değilse 409); kayıtlar sefersiz, geri alınmamış ve görünür tipte olmalıdır (görünmeyen ya da olmayan 400, bağlı ya
+    /// da geri alınmış 409); en çok <see cref="GridIrsaliyeKurali.BaglamaEnFazla"/> kayıt. Yalnız sefer bağı ve ek izi
+    /// yazılır; yola çıkmış sefere bağlanan kayıt irsaliyeye sonradan eklenmiş sayılır ve revizyon bir artar. Sürüm 409.
+    /// </summary>
+    Task<GridSeferDetayi> KayitBaglaAsync(
+        int id, IReadOnlyCollection<int> kayitIdler, uint version, IReadOnlyCollection<int> gorunurProjeTipleri,
+        CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Grid sefer belgelerinin verisi: irsaliye (şoförün tam TC kimlik numarasıyla; yalnız yola çıkmış sefer), sefer raporu
+/// (TC'siz, her durumda, görünürlük kuralıyla) ve dönem raporu (liste süzgeçleriyle). Okumalar durum değiştirmez.
+/// </summary>
+public interface IGridSeferRaporService
+{
+    /// <summary>
+    /// Yalnız Yolda sefer (değilse 409, yoksa 404). Kalemler aracın bütün etkin yüküdür (proje tipi sınırı uygulanmaz);
+    /// kesimden sonra geri alınan kalemler ayrı bölümdedir. Tek salt okunur REPEATABLE READ anlık görüntüsünden okunur.
+    /// TC kimlik numarası yalnız burada çözülür; her çağrı numarasız uyarı logu yazar.
+    /// </summary>
+    Task<GridSeferBelgesi> IrsaliyeAsync(int id, CancellationToken cancellationToken);
+
+    /// <summary>Her durumda; kalemler yalnız görünür tiplerden, görünmeyen etkin kayıtların yalnız sayısı. Sefer yoksa 404.</summary>
+    Task<GridSeferBelgesi> SeferRaporuAsync(int id, IReadOnlyCollection<int> gorunurProjeTipleri, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Liste süzgeçleriyle seçilen seferler (en yeni önce), en çok <see cref="GridIrsaliyeKurali.RaporEnFazlaSefer"/>
+    /// (aşarsa 400); hiç sefer yoksa 404. Sefer sayıları araç yükünün tamamıdır. Kalemler yalnız
+    /// <paramref name="kalemleriOku"/> ise (Excel) ve yalnız görünür tiplerden okunur, en çok
+    /// <see cref="GridIrsaliyeKurali.RaporEnFazlaKalem"/>.
+    /// </summary>
+    Task<GridSeferDonemRaporu> DonemRaporuAsync(
+        GridSeferFiltresi filtre, IReadOnlyCollection<int> gorunurProjeTipleri, bool kalemleriOku, CancellationToken cancellationToken);
+}
+
+/// <summary>Grid sefer belgelerinin dosyaları (QuestPDF / ClosedXML).</summary>
+public interface IGridSeferRaporDosyaService
+{
+    /// <summary>A4 dikey "SEVK İRSALİYESİ": şoförün TC kimlik numarasıyla.</summary>
+    byte[] IrsaliyePdf(GridSeferBelgesi belge, DateTime olusturmaTarihi);
+
+    /// <summary>Sefer raporu (TC'siz): kalemlerin teslim durumu, geri alınanlar ayrı bölümde.</summary>
+    byte[] SeferRaporuPdf(GridSeferBelgesi belge, DateTime olusturmaTarihi);
+
+    /// <summary>Dönem raporu PDF: özet kutuları, araç ve şoför özeti, sefer tablosu.</summary>
+    byte[] DonemPdf(GridSeferDonemRaporu rapor);
+
+    /// <summary>Dönem raporu Excel: Seferler, Araçlar, Şoförler, Kalemler sayfaları.</summary>
+    byte[] DonemExcel(GridSeferDonemRaporu rapor);
 }
 
 /// <summary>

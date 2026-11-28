@@ -27,9 +27,10 @@ public sealed class GridSeferleriQuery : IRequest<Result<SayfaliSonuc<GridSeferO
 }
 
 /// <summary>
-/// Sevk penceresindeki açık sefer seçenekleri (Yükleniyor, en yeni önce, en çok 100). Sevk eden Grid personeli sefer
-/// ekranını görmeyebilir: grid-modulu, saha-grid-modulu ya da yedek-grid-modulu W'lerinden (sevk izni) ya da
-/// grid-seferleri R'sinden biri yeterlidir.
+/// Sevk penceresindeki sefer seçenekleri: Yükleniyor seferler (en yeni önce, en çok 100), sonra çıkışı son 30 gün içindeki
+/// Yolda seferler (en yeni çıkış önce, en çok 100; seçilirse ürün kesilmiş irsaliyeye sonradan eklenir). Sevk eden Grid
+/// personeli sefer ekranını görmeyebilir: grid-modulu, saha-grid-modulu ya da yedek-grid-modulu W'lerinden (sevk izni) ya
+/// da grid-seferleri R'sinden biri yeterlidir.
 /// </summary>
 public sealed class AcikGridSeferleriQuery : IRequest<Result<IReadOnlyList<GridSeferSecenegi>>>, ISecuredRequest, IRequiresMenuPermissions
 {
@@ -66,13 +67,38 @@ public sealed class GridSeferDetayQuery : IRequest<Result<GridSeferDetayi>>, ISe
     public YetkiTipi RequiredYetkiTipi => YetkiTipi.R;
 }
 
+/// <summary>
+/// Sefere bağlanabilecek sevk kayıtları (grid-seferleri W; bağlama penceresi): sefersiz, geri alınmamış, yalnız kullanıcının
+/// Grid R'si olan proje tiplerinden; en yeni sevk önce, sayfalı. Arama proje no, barkod ve ürün açıklamasında (en çok 100).
+/// </summary>
+public sealed class GridSeferBaglanabilirKayitlarQuery :
+    IRequest<Result<SayfaliSonuc<GridSevkKaydiModeli>>>, ISecuredRequest, IRequiresMenuPermission
+{
+    /// <summary>Rotadan gelir.</summary>
+    public int Id { get; set; }
+
+    public string? Arama { get; set; }
+    public int? Sayfa { get; set; }
+    public int? Boyut { get; set; }
+
+    public string RequiredMenuKod => YetkiKodlari.GridNakliye.GridSeferleri;
+    public YetkiTipi RequiredYetkiTipi => YetkiTipi.W;
+}
+
 /// <summary>Sefer sorgularını servisten okur; süzme, sıralama ve sayfalama veritabanındadır. Sorgular durum değiştirmez.</summary>
 public sealed class GridSeferQueryHandlers(IGridSeferService service, IRolService rolService, ICurrentUserService currentUser) :
     IRequestHandler<GridSeferleriQuery, Result<SayfaliSonuc<GridSeferOzeti>>>,
     IRequestHandler<AcikGridSeferleriQuery, Result<IReadOnlyList<GridSeferSecenegi>>>,
     IRequestHandler<GridSeferSecenekleriQuery, Result<GridSeferSecenekleri>>,
-    IRequestHandler<GridSeferDetayQuery, Result<GridSeferDetayi>>
+    IRequestHandler<GridSeferDetayQuery, Result<GridSeferDetayi>>,
+    IRequestHandler<GridSeferBaglanabilirKayitlarQuery, Result<SayfaliSonuc<GridSevkKaydiModeli>>>
 {
+    public async Task<Result<SayfaliSonuc<GridSevkKaydiModeli>>> Handle(
+        GridSeferBaglanabilirKayitlarQuery request, CancellationToken cancellationToken) =>
+        Result<SayfaliSonuc<GridSevkKaydiModeli>>.Success(await service.BaglanabilirKayitlarAsync(
+            request.Id, request.Arama, request.Sayfa, request.Boyut,
+            await GridSeferGorunurlugu.ProjeTipleriAsync(rolService, currentUser, cancellationToken), cancellationToken));
+
     public async Task<Result<SayfaliSonuc<GridSeferOzeti>>> Handle(GridSeferleriQuery request, CancellationToken cancellationToken) =>
         Result<SayfaliSonuc<GridSeferOzeti>>.Success(await service.ListeleAsync(
             request.Filtre(), await GridSeferGorunurlugu.ProjeTipleriAsync(rolService, currentUser, cancellationToken), cancellationToken));

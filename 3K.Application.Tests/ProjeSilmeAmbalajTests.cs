@@ -121,7 +121,8 @@ public sealed class ProjeSilmeAmbalajTests
         new SahaTamamlamaService(db),
         new SahaAktarimSilmeKorumaService(db),
         new SahteSse(),
-        NullLogger<ProjeSilmeService>.Instance);
+        NullLogger<ProjeSilmeService>.Instance,
+        new OrtakUser());
 
     private static Proje Proje(string no, ProjeTipi tip) =>
         new() { ProjeNo = no, Musteri = "QA", ProjeTipiId = (int)tip };

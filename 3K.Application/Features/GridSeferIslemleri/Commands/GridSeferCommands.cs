@@ -43,8 +43,9 @@ public sealed class GridSeferGuncelleCommand : IRequest<Result<GridSeferDetayi>>
 
 /// <summary>
 /// Sefer yola çıktı (grid-seferleri W): yalnız Yükleniyor iken ve en az bir Yolda kaydı varsa. <see cref="KalemSayisi"/>
-/// ve <see cref="ToplamMiktar"/> ekranda görülen yüktür; seferinkiyle aynı değilse 409. Çıkış tarihi ve çıkaran
-/// kullanıcı yazılır. Geri alınmaz; sonrasında sefere sevk eklenmez.
+/// ve <see cref="ToplamMiktar"/> ekranda görülen yüktür; seferinkiyle aynı değilse 409. Çıkış tarihi, çıkaran kullanıcı ve
+/// irsaliye numarası/tarihi yazılır. Geri alınmaz; sonrasında sefere yalnız ek süresi içinde irsaliyeye ek olarak sevk
+/// eklenir.
 /// </summary>
 public sealed class GridSeferYolaCiktiCommand : IRequest<Result<GridSeferDetayi>>, ISecuredRequest, IRequiresMenuPermission
 {
@@ -75,6 +76,25 @@ public sealed class GridSeferIptalCommand : IRequest<Result<GridSeferDetayi>>, I
 }
 
 /// <summary>
+/// Sefersiz sevk kayıtlarını sefere bağlama (grid-seferleri W): sevki sefer seçilmeden yapılmış ürünün sonradan araca
+/// bağlanması. Sefer Yükleniyor ya da çıkışı ek süresi içindeki Yolda olmalıdır; hepsi ya da hiçbiri; en çok 200 kayıt.
+/// Yola çıkmış sefere bağlanan kayıt kesilmiş irsaliyeye sonradan eklenir (irsaliye no değişmez, revizyon bir artar).
+/// <see cref="Version"/> ekranın okuduğu sefer sürümüdür; arada değiştiyse 409. Seferden kayıt çıkarma yoktur.
+/// </summary>
+public sealed class GridSeferKayitBaglaCommand : IRequest<Result<GridSeferDetayi>>, ISecuredRequest, IRequiresMenuPermission
+{
+    /// <summary>Rotadan gelir.</summary>
+    [JsonIgnore]
+    public int Id { get; set; }
+
+    public List<int> KayitIdler { get; set; } = [];
+    public uint Version { get; set; }
+
+    public string RequiredMenuKod => YetkiKodlari.GridNakliye.GridSeferleri;
+    public YetkiTipi RequiredYetkiTipi => YetkiTipi.W;
+}
+
+/// <summary>
 /// Sefer komutlarını <see cref="IGridSeferService"/> servisine aktarır; kural ve yazma servistedir. Dönen detaydaki
 /// kayıtlar kullanıcının Grid R'si olan proje tipleriyle sınırlıdır (<see cref="GridSeferGorunurlugu"/>).
 /// </summary>
@@ -82,8 +102,13 @@ public sealed class GridSeferCommandHandlers(IGridSeferService service, IRolServ
     IRequestHandler<GridSeferOlusturCommand, Result<GridSeferDetayi>>,
     IRequestHandler<GridSeferGuncelleCommand, Result<GridSeferDetayi>>,
     IRequestHandler<GridSeferYolaCiktiCommand, Result<GridSeferDetayi>>,
-    IRequestHandler<GridSeferIptalCommand, Result<GridSeferDetayi>>
+    IRequestHandler<GridSeferIptalCommand, Result<GridSeferDetayi>>,
+    IRequestHandler<GridSeferKayitBaglaCommand, Result<GridSeferDetayi>>
 {
+    public async Task<Result<GridSeferDetayi>> Handle(GridSeferKayitBaglaCommand request, CancellationToken cancellationToken) =>
+        Result<GridSeferDetayi>.Success(await service.KayitBaglaAsync(
+            request.Id, request.KayitIdler, request.Version, await TiplerAsync(cancellationToken), cancellationToken));
+
     public async Task<Result<GridSeferDetayi>> Handle(GridSeferOlusturCommand request, CancellationToken cancellationToken) =>
         Result<GridSeferDetayi>.Success(await service.OlusturAsync(
             request.AracId, request.SoforId, request.Aciklama, await TiplerAsync(cancellationToken), cancellationToken));

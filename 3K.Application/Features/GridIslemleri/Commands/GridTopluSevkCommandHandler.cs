@@ -51,9 +51,10 @@ namespace _3K.Application.Features.GridIslemleri.Commands
             if (request.CekiSatiriIdler == null || request.CekiSatiriIdler.Count == 0)
                 return Result.Failure("En az bir ürün seçilmelidir.", 400);
 
-            // Seçilen sefer satırlara dokunmadan önce doğrulanır (yoksa 404, yüklenmekte değilse 409) ve kilitlenir.
+            // Seçilen sefer satırlara dokunmadan önce doğrulanır (yoksa 404; iptal edilmiş, irsaliyesi 30 günden eski ya da
+            // onaysız seçilmiş yola çıkmış seferse 409) ve kilitlenir.
             if (request.GridSeferiId is { } gridSeferiId)
-                await _sevkBaglami.SeferSecAsync(gridSeferiId, cancellationToken);
+                await _sevkBaglami.SeferSecAsync(gridSeferiId, request.IrsaliyeyeEkOnayi == true, cancellationToken);
 
             var repo = _unitOfWork.GetRepository<CekiSatiri>();
             var satirlar = (await repo.FindAsync(cs =>

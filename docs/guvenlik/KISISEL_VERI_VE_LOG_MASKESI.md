@@ -74,6 +74,30 @@ Başarılı istek girdisiyle loglanmaz. Maske kuralları (iç içe nesnelerde ve
 - Sevk kaydında ve sefer detayında kullanıcı bilgisi olarak sevk eden, açan ve çıkaran kullanıcının ad soyadı
   döner (sefer ekranı izniyle).
 
+## Grid sefer irsaliyesi (Faz 3, 28 Kasım 2026)
+
+- **Tam TC yalnız irsaliye PDF'inde:** `GET api/grid-seferleri/{id}/irsaliye` şoförün TC kimlik numarasını
+  `ISoforKimlikKoruyucu` ile çözer ve yalnız PDF'e yazar (`GridSeferRaporService.IrsaliyeAsync`). Uç ayrı izin ister:
+  `grid-sefer-irsaliye` R ve `grid-seferleri` R birlikte (Id 5272; betik 42 yalnız Admin'e verir). Numara hiçbir JSON
+  yanıtına, log satırına, hata mesajına ya da hareket kaydına girmez. Kimliği silinmiş şoförde "Kayıtlı değil",
+  çözülemeyen değerde (anahtar halkası değişmiş) "Okunamadı" yazılır. Numara seferde saklanmaz: belge indirme anındaki
+  şoför kartından okunur (ad soyad ise seferdeki kopyadır; kart sonradan değiştiyse eski seferin irsaliyesi kartın
+  güncel numarasını yazar).
+- **Görünürlük:** İrsaliye izni Grid R görünürlüğünü aşar: belge aracın tamamıdır, kullanıcının Grid R’si olmayan proje
+  tiplerinin kalemleri (proje no, müşteri, barkod, ürün) de yazılır. Yanıt `Cache-Control: no-store` taşır.
+- **İz:** Her irsaliye hazırlanışı servis loguna numarasız bir Warning yazar (sefer Id, kullanıcı Id). İrsaliye revize
+  olunca (sonradan ek, bağlama, azalış, geri alma, satır/proje silme) numarasız bir Information yazılır: sefer Id, kayıt
+  sayısı, yeni revizyon, kullanıcı Id (proje silmede silen kullanıcı).
+- **Sefer raporu ve dönem raporu TC içermez** (`GET api/grid-seferleri/{id}/rapor`, `GET api/grid-seferleri/rapor/{format}`;
+  `grid-seferleri` R). Dönem raporunun süzgeç satırına kullanıcının yazdığı arama metni basılır.
+- **Log maskesi:** Yeni istekler (`GridSeferIrsaliyeQuery`, `GridSeferRaporuQuery`, `GridSeferDonemRaporuQuery`,
+  `GridSeferBaglanabilirKayitlarQuery`, `GridSeferKayitBaglaCommand`) gizli alan taşımaz; arama alanları liste aramasıyla
+  aynı kuraldadır (geçerli TC biçimli dizi değer maskesiyle `***`). `IstekGirdisi` değişmedi.
+- **Kullanıcı adı:** Sevk kaydı yanıtları (sefer detayı, bağlanabilir kayıtlar) Faz 3'ten beri sefere sonradan ekleyen ya da
+  bağlayan kullanıcının ad soyadını da döndürür (`sefereEkleyen`; sefer ekranı izniyle).
+- **Ön yüz:** İrsaliye, sefer raporu ve dönem raporu indirme hatalarında sunucu mesajındaki 11 haneli diziler ekrana
+  yazılmadan maskelenir (`tcMaskele`).
+
 ## Data Protection anahtar halkası (2FA ile ortak)
 
 - `AddTwoFactorDataProtection` (`3K_API/Extensions/ApiServiceCollectionExtensions.cs`) tek bir halka kurar

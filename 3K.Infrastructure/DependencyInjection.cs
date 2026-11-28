@@ -175,6 +175,8 @@ public static class DependencyInjection
         services.AddScoped<IAracService, AracService>();
         services.AddScoped<ISoforService, SoforService>();
         services.AddScoped<IGridSeferService, GridSeferService>();
+        services.AddScoped<IGridSeferRaporService, GridSeferRaporService>();
+        services.AddScoped<IGridSeferRaporDosyaService, GridSeferRaporDosyaService>();
         services.AddScoped<IGridSatirSeferOkuyucu, GridSatirSeferOkuyucu>();
         services.AddScoped<IGridSevkKaydiKapatici, GridSevkKaydiKapatici>();
         // Sevk bağlamının durumu ayrı kayıttır: kayıt interceptor'ı DbContext'e bağımlı bağlam servisini almadan okur.

@@ -8,6 +8,7 @@ using _3K.Application.Common;
 using _3K.Application.Features.AuthIslemleri.Commands;
 using _3K.Application.Features.GridIslemleri.Commands;
 using _3K.Application.Features.GridIslemleri.Queries;
+using _3K.Application.Features.GridSeferIslemleri.Queries;
 using _3K.Application.Features.PdfIslemleri.Queries;
 using _3K.Application.Features.ProjeIslemleri.Commands;
 using _3K.Application.Features.RolIslemleri.Commands;
@@ -105,6 +106,21 @@ public class ServerAuthorizationRegressionTests
         var result = await fixture.Run(new GridDurumGuncelleCommand { ProjeId = 10, CekiSatiriId = 30 });
         Assert.True(result.IsSuccess);
         Assert.Equal([(expectedMenu, YetkiTipi.W)], fixture.Roles.Calls);
+    }
+
+    /// <summary>
+    /// Grid sefer irsaliyesi şoförün tam TC kimlik numarasını içerir: sefer ekranı R'si (hatta W'si) tek başına yetmez,
+    /// irsaliye izni tek başına da yetmez; ikisi birlikte gerekir. Reddedilen istekte handler çalışmaz (403).
+    /// </summary>
+    [Theory]
+    [InlineData("grid-seferleri", YetkiTipi.W, null, false)]
+    [InlineData("grid-sefer-irsaliye", YetkiTipi.R, null, false)]
+    [InlineData("grid-seferleri", YetkiTipi.R, "grid-sefer-irsaliye", true)]
+    public async Task GridSeferIrsaliyesi_SeferEkraniVeIrsaliyeIzniBirlikteGerekir(string menu, YetkiTipi tip, string? ekMenu, bool izinli)
+    {
+        var fixture = new Fixture(menu, tip, ekMenu: ekMenu);
+        var sonuc = await fixture.Run(new GridSeferIrsaliyeQuery { Id = 1 });
+        Assert.Equal((izinli, izinli ? 200 : 403, izinli ? 1 : 0), (sonuc.IsSuccess, sonuc.IsSuccess ? 200 : sonuc.StatusCode, fixture.Executed));
     }
 
     [Theory]

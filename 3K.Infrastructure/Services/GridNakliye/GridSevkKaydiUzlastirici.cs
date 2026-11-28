@@ -38,16 +38,19 @@ internal static class GridSevkKaydiUzlastirici
             .UseNpgsql(baglanti)
             .AddInterceptors(new AuditInterceptor(currentUser))
             .Options;
+        // İrsaliyeye sonradan ek bu uzlaştırmada seferin revizyonunu bir kez artırır; parçalar ayrı transaction olduğu için
+        // artan seferler parçalar boyunca izlenir.
+        var revizyonuArtanlar = new HashSet<int>();
         foreach (var parca in satirlar.Keys.Order().Chunk(ParcaBoyutu))
         {
             await using var db = new AppDbContext(options);
-            await ParcayiUzlastirAsync(db, parca, satirlar, currentUser, logger, cancellationToken);
+            await ParcayiUzlastirAsync(db, parca, satirlar, currentUser, revizyonuArtanlar, logger, cancellationToken);
         }
     }
 
     private static async Task ParcayiUzlastirAsync(
         AppDbContext db, int[] idler, IReadOnlyDictionary<int, GridSevkIpucu> ipuclari, ICurrentUserService currentUser,
-        ILogger logger, CancellationToken cancellationToken)
+        HashSet<int> revizyonuArtanlar, ILogger logger, CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
         await SatirKilidiAlAsync(db, idler, cancellationToken);
@@ -90,7 +93,20 @@ internal static class GridSevkKaydiUzlastirici
             }
         }
 
-        await SeferleriDenetleAsync(db, yeniKayitlar, simdi, logger, cancellationToken);
+        // Geri alma anı: Geri Alındı'ya geçen kayda şimdiki an, çıkan kayda boş (irsaliyenin geri alınanlar bölümü okur).
+        foreach (var giris in db.ChangeTracker.Entries<GridSevkKaydi>().Where(e => e.State != EntityState.Added))
+            giris.Entity.GeriAlinmaTarihi = GridIrsaliyeKurali.GeriAlinmaTarihi(
+                giris.Property(k => k.Durum).OriginalValue, giris.Entity.Durum, giris.Entity.GeriAlinmaTarihi, simdi);
+
+        // Var olan kayıtlarda irsaliye içeriği değişimi (miktar azaldı, geri alındı): yola çıkmış seferin revizyonu artar.
+        var icerikDegisimleri = db.ChangeTracker.Entries<GridSevkKaydi>()
+            .Where(e => e.State != EntityState.Added && e.Entity.GridSeferiId.HasValue &&
+                        GridIrsaliyeKurali.IcerikDegisti(e.Property(k => k.Miktar).OriginalValue, e.Property(k => k.Durum).OriginalValue,
+                            e.Entity.Miktar, e.Entity.Durum))
+            .GroupBy(e => e.Entity.GridSeferiId!.Value)
+            .ToDictionary(g => g.Key, g => g.Count());
+        await SeferleriDenetleAsync(db, yeniKayitlar, icerikDegisimleri, simdi, currentUser.IslemKullaniciId, revizyonuArtanlar, logger,
+            cancellationToken);
         db.GridSevkKayitlari.AddRange(yeniKayitlar);
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -106,35 +122,80 @@ internal static class GridSevkKaydiUzlastirici
     }
 
     /// <summary>
-    /// Sevk commit'i ile bu uzlaştırma arasında sefer iptal edilmiş ya da yola çıkmış olabilir. Seferli yeni kayıtların
-    /// seferleri <c>FOR UPDATE</c> ile okunur: Yükleniyor değilse kayıt sefersiz yazılır ve uyarı loglanır; Yükleniyor ise
-    /// sefer satırına dokunulur (güncelleme tarihi) ki aynı anda iptal / yola çıkış yapan Serializable işlem eşzamanlılık
-    /// hatasıyla (409) dursun ve kalem sayısı karşılaştırmasını güncel yükle yeniden yapsın.
+    /// Seferli yeni kayıtların ve içeriği değişen kayıtların seferleri <c>FOR UPDATE</c> ile okunur; yeni kayıt seferin GÜNCEL
+    /// durumuna göre yazılır (<see cref="GridIrsaliyeKurali.EkDurumu"/>; sevk commit'i ile bu uzlaştırma arasında sefer
+    /// iptal edilmiş, yola çıkmış ya da ek süresini aşmış olabilir):
+    /// <list type="bullet">
+    /// <item>Yükleniyor: kayıt seferle yazılır.</item>
+    /// <item>Yola çıkmış, ek süresi içinde: kayıt seferle yazılır ve kesilmiş irsaliyeye sonradan eklenmiş işaretlenir
+    /// (eklenme anı ve kullanıcı).</item>
+    /// <item>İptal ya da ek süresi geçmiş: kayıt sefersiz yazılır ve uyarı loglanır.</item>
+    /// </list>
+    /// Yola çıkmış seferin irsaliyesi ek ya da içerik değişikliği (azalış, geri alma) aldıysa revizyonu bu uzlaştırmada bir
+    /// kez artar ve numarasız bilgi logu yazılır. Kayıt alan ya da revize olan seferin satırına dokunulur (güncelleme
+    /// tarihi): aynı anda o seferi okumuş Serializable işlem eşzamanlılık hatasıyla (409) durur.
     /// </summary>
     private static async Task SeferleriDenetleAsync(
-        AppDbContext db, List<GridSevkKaydi> yeniKayitlar, DateTime simdi, ILogger logger, CancellationToken cancellationToken)
+        AppDbContext db, List<GridSevkKaydi> yeniKayitlar, IReadOnlyDictionary<int, int> icerikDegisimleri, DateTime simdi,
+        int? kullaniciId, HashSet<int> revizyonuArtanlar, ILogger logger, CancellationToken cancellationToken)
     {
-        var seferIdler = yeniKayitlar.Where(k => k.GridSeferiId.HasValue).Select(k => k.GridSeferiId!.Value).Distinct().Order().ToArray();
+        var seferIdler = yeniKayitlar.Where(k => k.GridSeferiId.HasValue).Select(k => k.GridSeferiId!.Value)
+            .Concat(icerikDegisimleri.Keys).Distinct().Order().ToArray();
         if (seferIdler.Length == 0)
             return;
 
         var seferler = await db.GridSeferleri
             .FromSql($"SELECT *, xmin FROM \"GridSeferleri\" WHERE \"Id\" = ANY({seferIdler}) ORDER BY \"Id\" FOR UPDATE")
             .ToListAsync(cancellationToken);
-        var yukleniyor = seferler.Where(s => s.Durum == GridSeferDurum.Yukleniyor).Select(s => s.Id).ToHashSet();
+        var durumlar = seferler.ToDictionary(s => s.Id, s => GridIrsaliyeKurali.EkDurumu(s.Durum, s.CikisTarihi, simdi));
         var sefersizKalan = 0;
-        foreach (var kayit in yeniKayitlar.Where(k => k.GridSeferiId.HasValue && !yukleniyor.Contains(k.GridSeferiId.Value)))
+        var degisimler = icerikDegisimleri.ToDictionary(x => x.Key, x => x.Value);
+        var kayitAlan = new HashSet<int>();
+        foreach (var kayit in yeniKayitlar.Where(k => k.GridSeferiId.HasValue))
         {
-            kayit.GridSeferiId = null;
-            sefersizKalan++;
+            var seferId = kayit.GridSeferiId!.Value;
+            switch (durumlar.GetValueOrDefault(seferId, GridSeferEkDurumu.Iptal))
+            {
+                case GridSeferEkDurumu.Yukleniyor:
+                    kayitAlan.Add(seferId);
+                    break;
+                case GridSeferEkDurumu.IrsaliyeyeEk:
+                    kayit.IrsaliyeSonrasiEklendi = true;
+                    kayit.SefereEklenmeTarihi = simdi;
+                    kayit.SefereEkleyenKullaniciId = kullaniciId;
+                    kayitAlan.Add(seferId);
+                    degisimler[seferId] = degisimler.GetValueOrDefault(seferId) + 1;
+                    break;
+                default:
+                    kayit.GridSeferiId = null;
+                    sefersizKalan++;
+                    break;
+            }
         }
         if (sefersizKalan > 0)
             logger.LogWarning(
-                "Grid sevk kaydının seferi sevk ile kayıt arasında iptal edildi ya da yola çıktı; {KayitSayisi} kayıt sefersiz yazıldı.",
+                "Grid sevk kaydının seferi sevk ile kayıt arasında iptal edildi ya da irsaliye ek süresini aştı; {KayitSayisi} kayıt sefersiz yazıldı.",
                 sefersizKalan);
-        foreach (var sefer in seferler.Where(s => yukleniyor.Contains(s.Id)))
+        foreach (var sefer in seferler)
+        {
+            // Kesilmiş irsaliye (yola çıkmış sefer, ek süresinden bağımsız) her içerik değişikliğinde revizyon alır.
+            var revize = sefer.Durum == GridSeferDurum.Yolda && degisimler.TryGetValue(sefer.Id, out var sayi) && sayi > 0 &&
+                         revizyonuArtanlar.Add(sefer.Id);
+            if (!revize && !kayitAlan.Contains(sefer.Id))
+                continue;
             sefer.UpdatedDate = simdi;
+            if (!revize)
+                continue;
+            sefer.IrsaliyeRevizyonNo = GridIrsaliyeKurali.YeniRevizyonNo(sefer.IrsaliyeRevizyonNo, degisimler[sefer.Id]);
+            IrsaliyeRevizyonLogu(logger, sefer.Id, degisimler[sefer.Id], sefer.IrsaliyeRevizyonNo, kullaniciId);
+        }
     }
+
+    /// <summary>İrsaliye revizyonunun numarasız izi: sefer, değişen kayıt sayısı, yeni revizyon ve kullanıcı.</summary>
+    internal static void IrsaliyeRevizyonLogu(ILogger logger, int seferId, int kayitSayisi, int revizyonNo, int? kullaniciId) =>
+        logger.LogInformation(
+            "Grid sefer irsaliyesi revize edildi: sefer {SeferId}, {KayitSayisi} kayıt, yeni revizyon {RevizyonNo}, kullanıcı {KullaniciId}.",
+            seferId, kayitSayisi, revizyonNo, kullaniciId);
 
     private sealed record GuncelSatir(
         int Id, decimal? GridSevkMiktari, decimal? Karsilanan, bool? Erken, int UcKDurumuId, decimal GelenMiktar,

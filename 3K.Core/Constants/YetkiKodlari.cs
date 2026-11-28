@@ -233,5 +233,11 @@ public static class YetkiKodlari
         /// sefer seçmek bu izni istemez (sevk komutunun izni projenin Grid W'sidir).
         /// </summary>
         public const string GridSeferleri = "grid-seferleri";
+
+        /// <summary>
+        /// Grid sefer irsaliyesi (grid-seferleri altında, rotasız): R irsaliye PDF'ini indirir. Belge şoförün tam TC kimlik
+        /// numarasını içerdiği için sefer ekranı izninden ayrıdır; ayrıca grid-seferleri R gerekir.
+        /// </summary>
+        public const string GridSeferIrsaliye = "grid-sefer-irsaliye";
     }
 }

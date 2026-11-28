@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Npgsql;
 using _3K.Core.Entities;
 using _3K.Core.Enums;
+using _3K.Core.Helpers;
 using _3K.Core.Interfaces;
 using _3K.Core.Models;
 using _3K.Infrastructure.Data;
@@ -75,7 +76,8 @@ internal sealed class GridSatirSeferOkuyucu(AppDbContext context, ILogger<GridSa
 /// alınmamış Geri Alındı, kısmen alınmış Eksik Teslim; <see cref="GridSevkKaydiKurali.SilinenSatirDurumu"/>). Kayıtlar
 /// izlenen nesne olarak değiştirilir ve satır bağı boşaltılır (veritabanındaki SET NULL ile aynı), kopyalar kalır.
 /// </summary>
-internal sealed class GridSevkKaydiKapatici(AppDbContext context) : IGridSevkKaydiKapatici
+internal sealed class GridSevkKaydiKapatici(
+    AppDbContext context, ICurrentUserService currentUser, ILogger<GridSevkKaydiKapatici> logger) : IGridSevkKaydiKapatici
 {
     public async Task SatirKayitlariniKapatAsync(IReadOnlyCollection<int> cekiSatiriIdler, CancellationToken cancellationToken)
     {
@@ -88,14 +90,24 @@ internal sealed class GridSevkKaydiKapatici(AppDbContext context) : IGridSevkKay
         var kayitlar = await context.GridSevkKayitlari
             .Where(k => k.CekiSatiriId.HasValue && idler.Contains(k.CekiSatiriId.Value) && !k.PartiKapandi)
             .ToListAsync(cancellationToken);
+        var geriAlinanlar = new Dictionary<int, int>();
         foreach (var kayit in kayitlar)
         {
             if (kayit.Durum is GridSevkKaydiDurum.Yolda or GridSevkKaydiDurum.TeslimAlinmadi)
+            {
                 kayit.Durum = GridSevkKaydiKurali.SilinenSatirDurumu(kayit.Miktar, kayit.TeslimAlinanMiktar);
+                if (kayit.Durum == GridSevkKaydiDurum.GeriAlindi)
+                {
+                    kayit.GeriAlinmaTarihi = TurkeyTime.Now;
+                    if (kayit.GridSeferiId is { } seferId)
+                        geriAlinanlar[seferId] = geriAlinanlar.GetValueOrDefault(seferId) + 1;
+                }
+            }
             kayit.PartiKapandi = true;
             // Bağ burada boşaltılır: EF, satırla ilişkisi izlenmeyen kayıtların FK'sini silmeden önce kendisi boşaltmaz.
             kayit.CekiSatiriId = null;
         }
+        await GridSevkKaydiTablosu.IrsaliyeleriRevizeEtAsync(context, geriAlinanlar, logger, currentUser.IslemKullaniciId, cancellationToken);
     }
 }
 
@@ -129,16 +141,67 @@ internal static class GridSevkKaydiTablosu
     }
 
     /// <summary>
+    /// Satır/proje silmede geri alınan seferli kayıtların yola çıkmış seferlerinde irsaliye revizyonu bir artar (sefer
+    /// başına, kapatma başına bir) ve numarasız bilgi logu yazılır. Seferler silme transaction'ında kilitlenir. Satır silme
+    /// izlenen nesneyle (çağıranın kaydetmesi yazar), proje silme <paramref name="hemenYaz"/> ile doğrudan (ExecuteUpdate) günceller.
+    /// </summary>
+    public static async Task IrsaliyeleriRevizeEtAsync(
+        AppDbContext context, IReadOnlyDictionary<int, int> geriAlinanlar, ILogger logger, int? kullaniciId,
+        CancellationToken cancellationToken, bool hemenYaz = false)
+    {
+        if (geriAlinanlar.Count == 0)
+            return;
+        var idler = geriAlinanlar.Keys.Order().ToArray();
+        if (hemenYaz)
+        {
+            // Proje silme izlenen nesne kaydetmez (ExecuteDelete akışı): sefer satırı doğrudan güncellenir; geri alınan
+            // kaydı olan her seferde artış birdir (GridIrsaliyeKurali.YeniRevizyonNo ile aynı).
+            var simdi = TurkeyTime.Now;
+            await context.GridSeferleri.Where(s => idler.Contains(s.Id) && s.Durum == GridSeferDurum.Yolda)
+                .ExecuteUpdateAsync(set => set
+                    .SetProperty(s => s.IrsaliyeRevizyonNo, s => s.IrsaliyeRevizyonNo + 1)
+                    .SetProperty(s => s.UpdatedDate, simdi), cancellationToken);
+            var revizeler = await context.GridSeferleri.AsNoTracking()
+                .Where(s => idler.Contains(s.Id) && s.Durum == GridSeferDurum.Yolda)
+                .Select(s => new { s.Id, s.IrsaliyeRevizyonNo })
+                .ToListAsync(cancellationToken);
+            foreach (var r in revizeler)
+                GridSevkKaydiUzlastirici.IrsaliyeRevizyonLogu(logger, r.Id, geriAlinanlar[r.Id], r.IrsaliyeRevizyonNo, kullaniciId);
+            return;
+        }
+        var seferler = await context.GridSeferleri
+            .FromSql($"SELECT *, xmin FROM \"GridSeferleri\" WHERE \"Id\" = ANY({idler}) AND \"Durum\" = 2 ORDER BY \"Id\" FOR UPDATE")
+            .ToListAsync(cancellationToken);
+        foreach (var sefer in seferler)
+        {
+            sefer.IrsaliyeRevizyonNo = GridIrsaliyeKurali.YeniRevizyonNo(sefer.IrsaliyeRevizyonNo, geriAlinanlar[sefer.Id]);
+            sefer.UpdatedDate = TurkeyTime.Now;
+            GridSevkKaydiUzlastirici.IrsaliyeRevizyonLogu(logger, sefer.Id, geriAlinanlar[sefer.Id], sefer.IrsaliyeRevizyonNo, kullaniciId);
+        }
+    }
+
+    /// <summary>
     /// Projenin açık kayıtlarını toplu kapatır (proje silme, satırlar <c>ExecuteDelete</c> ile silindiği için interceptor
     /// ve EF bağı atlanır). Silme transaction'ı içinde, satırlar silinmeden önce çağrılır.
     /// </summary>
-    public static async Task ProjeKayitlariniKapatAsync(AppDbContext context, int projeId, CancellationToken cancellationToken)
+    public static async Task ProjeKayitlariniKapatAsync(
+        AppDbContext context, int projeId, ILogger logger, int? kullaniciId, CancellationToken cancellationToken)
     {
         if (!await VarMiAsync(context, cancellationToken))
             return;
         var projeKayitlari = context.GridSevkKayitlari
             .Where(k => k.ProjeId == projeId || (k.CekiSatiri != null && k.CekiSatiri.Ceki.ProjeId == projeId));
         await AcikKayitliSatirlariKilitleAsync(context, projeKayitlari, cancellationToken);
+        // Kapanışta geri alınacak (teslimsiz) seferli kayıtlar: yola çıkmış seferin irsaliyesi revize olur.
+        var geriAlinanlar = (await projeKayitlari
+                .Where(k => !k.PartiKapandi && k.GridSeferiId.HasValue && k.TeslimAlinanMiktar <= 0 &&
+                            (k.Durum == GridSevkKaydiDurum.Yolda || k.Durum == GridSevkKaydiDurum.TeslimAlinmadi))
+                .GroupBy(k => k.GridSeferiId!.Value)
+                .Select(g => new { SeferId = g.Key, Sayi = g.Count() })
+                .ToListAsync(cancellationToken))
+            .ToDictionary(x => x.SeferId, x => x.Sayi);
+        await IrsaliyeleriRevizeEtAsync(context, geriAlinanlar, logger, kullaniciId, cancellationToken, hemenYaz: true);
+        var simdi = TurkeyTime.Now;
         await projeKayitlari
             .Where(k => !k.PartiKapandi)
             .ExecuteUpdateAsync(set => set
@@ -147,7 +210,14 @@ internal static class GridSevkKaydiTablosu
                     : k.TeslimAlinanMiktar <= 0 ? GridSevkKaydiDurum.GeriAlindi
                     : k.TeslimAlinanMiktar < k.Miktar ? GridSevkKaydiDurum.EksikTeslim
                     : GridSevkKaydiDurum.TeslimAlindi)
+                // Bu kapanışta geri alınan (teslimsiz açık) kayda geri alma anı; diğerlerininki değişmez.
+                .SetProperty(k => k.GeriAlinmaTarihi, k =>
+                    (k.Durum == GridSevkKaydiDurum.Yolda || k.Durum == GridSevkKaydiDurum.TeslimAlinmadi) && k.TeslimAlinanMiktar <= 0
+                        ? simdi
+                        : k.GeriAlinmaTarihi)
                 .SetProperty(k => k.PartiKapandi, true)
+                // ExecuteUpdate denetim alanını yazmaz; irsaliyenin "kesimden sonra geri alınan" bölümü bu tarihi okur.
+                .SetProperty(k => k.UpdatedDate, simdi)
                 // Bağlar burada boşaltılır (veritabanındaki SET NULL ile aynı): bu transaction'da güncellenmiş satırın
                 // FK'si sonraki cascade adımında yeniden denetlenir ve silinmekte olan satıra işaret ederse ihlal olur.
                 .SetProperty(k => k.CekiSatiriId, (int?)null)
