@@ -73,6 +73,12 @@ public static class YetkiKodlari
         /// üretir; veri değiştirmez. Proje tipinden bağımsız tek izin.
         /// </summary>
         public const string BarkodEtiket = "barkod-etiket";
+        /// <summary>
+        /// Sandık kalite onayı (W): kalite kontrol personeli kapalı sandığı onaylar, toplu onaylar ve onayı gerekçeyle
+        /// kaldırır. Bilgi amaçlıdır, sevki engellemez. Proje tipinden bağımsız tek izin; tipin 3K/sandık okuma izniyle
+        /// birlikte istenir (kenar menüde görünmeyen kök düğüm).
+        /// </summary>
+        public const string KaliteOnayi = "sandik-kalite-onayi";
     }
 
     public static class Stok

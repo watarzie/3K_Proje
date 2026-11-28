@@ -176,6 +176,30 @@ namespace _3K_API.Controllers
             return result.ToActionResult();
         }
 
+        /// <summary>Kapalı sandığa kalite onayı verir (bilgi amaçlı; sevki engellemez, onay kuyruğuna alınmaz).</summary>
+        [HttpPost("kalite-onayla")]
+        public async Task<ActionResult> KaliteOnayla([FromBody] SandikKaliteOnaylaCommand command, CancellationToken cancellationToken)
+        {
+            var result = await _mediator.Send(command, cancellationToken);
+            return result.ToActionResult();
+        }
+
+        /// <summary>Projenin seçili kapalı sandıklarını ya hep ya hiç onaylar; zaten onaylı olanlar atlanır.</summary>
+        [HttpPost("toplu-kalite-onayla")]
+        public async Task<ActionResult> TopluKaliteOnayla([FromBody] TopluSandikKaliteOnaylaCommand command, CancellationToken cancellationToken)
+        {
+            var result = await _mediator.Send(command, cancellationToken);
+            return result.ToActionResult();
+        }
+
+        /// <summary>Sandığın geçerli kalite onayını gerekçeyle kaldırır.</summary>
+        [HttpPost("kalite-onayi-kaldir")]
+        public async Task<ActionResult> KaliteOnayiKaldir([FromBody] SandikKaliteOnayiKaldirCommand command, CancellationToken cancellationToken)
+        {
+            var result = await _mediator.Send(command, cancellationToken);
+            return result.ToActionResult();
+        }
+
         /// <summary>Sandığın açılış/kapanış zaman çizelgesi (en yeniden eskiye).</summary>
         [HttpGet("{sandikId}/durum-gecmisi")]
         public async Task<ActionResult> GetDurumGecmisi(int sandikId, CancellationToken cancellationToken)

@@ -8,6 +8,42 @@ koşum sayıları tarihsel kayıttır; depo dışında yönetilen 02–04 SQL'le
 bugünkü halini veya canlıda elle uygulanmasını doğrulamaz. Bu geçiş için
 ayrı staging provası ve DBA doğrulaması gerekir.
 
+## Sandık kalite onayı (C-17) — 28 Kasım 2026
+
+Değişiklik henüz commit edilmedi: arka uç `master` (`d7d8c65` üzerinde), ön yüz `main` (`3f766bd` üzerinde).
+
+**Davranış.**
+- **Onay:** 3K sandık listesinde kalite kontrol personeli yalnız Kapandı sandığı onaylar. Yeni uçlar `POST api/sandik/kalite-onayla`, `POST api/sandik/toplu-kalite-onayla` ve `POST api/sandik/kalite-onayi-kaldir`'dır. Onay bilgi amaçlıdır: sevki engellemez, raporlara girmez, onay kuyruğuna alınmaz. Toplu onay ya hep ya hiçtir (1–250 sandık); zaten onaylı olanlar atlanır. Tekrar onay yeni kayıt yazmaz; eşzamanlı ikinci onay 409 alır.
+- **Geçerlilik ve düşme:** Onay üç koşulla geçerlidir: kayıt açık, sandık Kapandı ya da Sevk Edildi ve onaydaki kapanma tarihi sandığınkiyle aynı. Sevkte ve sevkiyat geri alınarak açmada korunur. Sandık geri açılınca kendiliğinden düşer. Sandık açılmadan fiziksel içerik değişince commit sonrası "içerik değişti" ile düşer: iş transaction'ı onay tablosuna dokunmaz ve ikinci bağlantı almaz; kapatma commit anından önce verilmiş onaylara uygulanır. Sevkiyat kaydı korunarak düzeltmeye açılınca ve sandık silinince aynı transaction'da düşer. Elle kaldırma gerekçe ister (en fazla 500 karakter); kayıt silinmez.
+- **Yetki ve liste:** Yeni izin `sandik-kalite-onayi` (Id 5273, kök düzeyde, rotasız; yalnız Admin W). Bu izin W olarak, sandığın gerçek proje tipinin 3K/sandık R izniyle birlikte istenir. `SandikDto`'ya `KaliteOnayliMi`, `KaliteOnayTarihi` ve `KaliteOnaylayanAdi` eklendi.
+
+Mevcut kurallar değişmedi: C-11 (kapanma tarihi), C-14 (olaylar), L-12–L-17 (sevk sonrası düzeltme) ve satır kalite durumu (L-09–L-11) aynıdır. Kilit açma handler'ları (`SandikKilidiAcCommand`, `ProjeKilidiAcCommand`) korunarak açmada onay tablosunu okur. Bu yüzden `SevkiyatKilidiAcRegresyonTests` sahte okuyucusuna `SandikKaliteOnaylari` eşlemesi eklendi; beklentileri değişmedi.
+
+**Kapsam sınırı.** Şema ve izin `scripts/database/bekleyen/20261128_02_Sandik_Kalite_Onayi.sql` ile kurulur (README sıra 43). Betik geçmiş için onay üretmez. Kural katalog bölüm 6.1.3'tedir (C-17). Eşleme satırı [coverage/ORTAK_SAHA_YETKI_TEST_ESLESMESI.md](coverage/ORTAK_SAHA_YETKI_TEST_ESLESMESI.md) dosyasındadır; kapsamı Entegrasyon'dur, çünkü içerik değişince düşme yalnız PostgreSQL testiyle sınanır. İzinler: [Sunucu yetki eşlemesi](../guvenlik/SUNUCU_YETKI_ESLEMESI.md). Ambalaj ve Finans'ta yeni kural yoktur.
+
+- [SandikKaliteOnayKuraliTests](../../3K.Application.Tests/SandikKaliteOnayKuraliTests.cs) (yeni, saf kural ve doğrulayıcılar, 12 test metodu): `GecerliMi_YalnizKapaliVeSevkliSandiktaAyniKapanistaGecerlidir`, `GecerliMi_FarkliKapanisVeKapatilmisKayitGecersizdir`, `GecerliMi_EskiKayittaIkiKapanmaTarihiDeBossaGecerlidir`, `YasamDongusu_SevkteVeKilitAcmadaKorunurGeriAcmadaDuserYenidenKapanmadaDonmez`, `VerilebilirlikHatasi_YalnizKapandiSandigaVerilir`, `KaldirmaGerekcesiHatasi_GerekceZorunlu`, `KaldirmaGerekcesiHatasi_SinirKirpildiktanSonraSayilir`, `Kapat_KaldiraniTarihiTuruYazarGerekceyiYalnizElleKaldirmadaSaklar`, `IcerikOzeti_UrunVeMiktarDegisirseFarkliUrunBilgisiVeKirilimlarDegisirseAyni`, `Validatorler_AyniKuraliKullanir`, `TopluValidator_BirIle250ArasiSandik`, `TopluValidator_TekrarVeGecersizKimlikReddedilir`.
+- [SandikKaliteOnayHandlerTests](../../3K.Application.Tests/SandikKaliteOnayHandlerTests.cs) (yeni, bellek içi UoW, 17 test metodu):
+  - Tekil onay: `Onayla_KapaliSandik_KayitVeHareketYazar`, `Onayla_KapaliOlmayanSandik_400VeVeriDegismez`, `Onayla_SandikYoksa404OturumYoksa401`, `Onayla_Tekrar_YeniKayitVeHareketYazmaz`, `Onayla_BayatAcikKayit_GecersizlestiIleKapanirYeniKayitEklenir`, `Onayla_EszamanliBenzersizIhlal_409`, `Onayla_SerilestirmeCakismasi_AyniOzel409`.
+  - Toplu onay: `Toplu_KapaliOlmayanVarsa_HicbiriOnaylanmazNumaralarDogalSirayla`, `Toplu_ZatenOnayliAtlanirDigerleriOnaylanir`, `Toplu_BaskaProjeninVeyaOlmayanSandik_404`.
+  - Kaldırma: `Kaldir_GerekceYoksa400VeOnayDegismez`, `Kaldir_GecerliOnayYoksa400BayatKayitDokunulmaz`, `Kaldir_GecerliOnay_ElleKapanirGerekceKirpilirKayitSilinmez`.
+  - Kilit açma: `DuzeltmeyeAcma_GecerliOnayiDuzeltmeyeAcildiIleDusurur`, `ProjeKilidiKorunarakAcma_BirdenFazlaSandiginOnayiniTekSorguylaDusurur`, `SevkiyatGeriAlinarakAcma_OnayKorunur`.
+  - Sandık silme: `SandikSil_AcikOnayAyniTransactiondaIcerikDegistiIleKapanir`.
+- [SandikKaliteOnayPostgresTests](../../3K.Application.Tests/SandikKaliteOnayPostgresTests.cs) (yeni, izole PostgreSQL, 11 test; bağlamlar üretimdeki interceptor zinciriyle, onay komutları sandık kilidiyle): `Postgres_OnayYasamDongusu_IcerikVeGeriAcmaIleDuserSevkteKorunur`, `Postgres_TransactionIcindeIcerikDegisimi_CommitteDuserGeriAlmadaDusmez`, `Postgres_SerializableUcKIsiAcikkenBaskaSandigaOnay_IkisiDeCommitEdilir`, `Postgres_KararSonrasiCommitOncesiVerilenOnayDuserCommitSonrasiKalir`, `Postgres_IzlenenSatirBaskaSandigaTasininca_IkiSandiginOnayiDuser`, `Postgres_OnayTablosuYokken_IcerikKaydetmesiBozulmazHataLoglanir`, `Postgres_TekBaglantiliHavuzda_IsSirasindaIkinciBaglantiAlinmaz`, `Postgres_IzlenmeyenSatirYeniAcilanSandigaTasininca_EskiSandiginOnayiDuser`, `Postgres_CommitEdilmemisOnayiUzlastirmaBekler_SonraKapatir`, `Postgres_UzlastirmaKilidiTutarkenGelenOnay_SonraVerilirVeKalir`, `Postgres_AcikOnayBenzersiz_EszamanliIkinciOnayDurur`.
+- [ServerAuthorizationRegressionTests](../../3K.Application.Tests/ServerAuthorizationRegressionTests.cs) (iki yeni test):
+  - `SandikKaliteOnayi_TipinOkumaIzniVeKaliteOnayiIzniBirlikteGerekir` (Theory, 16 vaka; Normal/Saha/Yedek, üç istek; tipin R'si ile kalite W izinli, tipin W'si ile kalite R ret).
+  - `TopluSandikKaliteOnayi_GovdedekiProjeBaskaProjeninSandiginiYetkilendiremez`.
+- [CanliyaAlimBetikleriTests](../../3K.Application.Tests/CanliyaAlimBetikleriTests.cs) `Postgres_Betik_SemayiModeleGetirir_TekrarindaTasimaIziniKorur`: 43 numaralı betik sıraya eklendi. Tablo EF modeliyle aynıdır. 5273 düğümü kök düzeyin sonundadır, rotasızdır, `MENU.SANDIK_KALITE_ONAYI`'dır, yalnız Admin W alır; tekrar çalıştırma değiştirmez.
+- [SevkiyatKilidiAcRegresyonTests](../../3K.Application.Tests/SevkiyatKilidiAcRegresyonTests.cs) (değişti): yalnız sahte okuyucuya `SandikKaliteOnaylari` tablosu eklendi.
+- Ön yüz (`C:/Users/Watarzie/Desktop/3k_onyuz`): `src/app/features/uck/uck-sandiklar/uck-sandiklar-kalite-onayi.spec.ts` (yeni). Bu dokümantasyon turunda koşulmadı.
+
+**Koşum.**
+- Arka uç, PostgreSQL'siz, Release (bu dokümantasyon turunda koşuldu): filtre `FullyQualifiedName~SandikKaliteOnay|FullyQualifiedName~ServerAuthorizationRegressionTests|FullyQualifiedName~SevkiyatKilidiAcRegresyonTests`. Sonuç: 162 testten 158 başarılı, 0 başarısız, 4 atlanan. Atlanan dördü `SandikKaliteOnayPostgresTests`'tir; `THREEK_TEST_POSTGRES` tanımlı değildi.
+- Gözden geçirme düzeltmelerinden sonra (commit sonrası tek adımlı kapatma, sandık silme, ayrı seviyeli yetki vakaları), PostgreSQL'siz, Release: filtre `FullyQualifiedName~SandikKaliteOnay|FullyQualifiedName~CanliyaAlimBetikleri|FullyQualifiedName~ServerAuthorizationRegression|FullyQualifiedName~SevkiyatKilidiAcRegresyon|FullyQualifiedName~SandikAcilisKapanis|FullyQualifiedName~SevkSonrasiDuzeltme|FullyQualifiedName~ManuelUrun|FullyQualifiedName~GridSeferleriTests|FullyQualifiedName~KilidiAc|FullyQualifiedName~ProjectLock|FullyQualifiedName~SandikSil`. Sonuç: 279 testten 262 başarılı, 0 başarısız, 17 atlanan (PostgreSQL testleri). Odaklı inceleme düzeltmelerinden sonra (sandık kilidi, bütün belirsiz satırların okunması) aynı filtre: 282 testten 262 başarılı, 0 başarısız, 20 atlanan.
+- `SandikKaliteOnayPostgresTests` ve `CanliyaAlimBetikleriTests` izole PostgreSQL'de bu turda **koşulmadı**. Ana oturumdaki koşumun sayıları bu kayda iletilmedi.
+- Ön yüz spec'leri ve `npm run build` bu turda **koşulmadı**.
+- **Tam paketler koşulmadı** (arka uç ve ön yüz).
+- `Test-IsKuraliEslemesi.ps1` (bu dokümantasyon turunda koşuldu): "600 kuralin eslemesi ve isimlendirilmis test referanslari dogrulandi." (599 + C-17). TRX denetimi (`-TrxPath`) yapılmadı.
+
 ## Grid Nakliye, Faz 3 — 28 Kasım 2026: sefer irsaliyesi, sonradan ek ve raporlar (GN-29–GN-39)
 
 Değişiklik henüz commit edilmedi: arka uç `master` (`f9184ae` üzerinde), ön yüz `main` (`e41b943` üzerinde).

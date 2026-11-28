@@ -164,6 +164,13 @@ public sealed class RequestMenuPermissionResolver(IUnitOfWork unitOfWork, IReadQ
         SandikKilidiAcCommand x => new(ProjectMenuOperation.CrateWrite, YetkiTipi.W, x.ProjeId, [x.SandikId],
             SevkSonrasiDuzeltme: x.KilitAcmaTipiId == (int)SevkiyatKilitAcmaTipi.SevkiyatKaydiKorunarakAc),
         SandikSevkiyatDuzeltmeTamamlaCommand x => new(ProjectMenuOperation.CrateWrite, YetkiTipi.W, x.ProjeId, [x.SandikId]),
+        // Kalite onayı: sandığı gören (tipin 3K/sandık R) kullanıcıda ayrıca sandik-kalite-onayi W; proje tipi DB'den.
+        SandikKaliteOnaylaCommand x => new(ProjectMenuOperation.CrateQualityApproval, YetkiTipi.R, SandikIds: [x.SandikId],
+            KaliteOnayi: true),
+        TopluSandikKaliteOnaylaCommand x => new(ProjectMenuOperation.CrateQualityApproval, YetkiTipi.R, x.ProjeId, x.SandikIds,
+            KaliteOnayi: true),
+        SandikKaliteOnayiKaldirCommand x => new(ProjectMenuOperation.CrateQualityApproval, YetkiTipi.R, SandikIds: [x.SandikId],
+            KaliteOnayi: true),
         SandikSevkiyatDuzeltmeTopluTamamlaCommand x => new(ProjectMenuOperation.CrateWrite, YetkiTipi.W, x.ProjeId),
         SandikUrunTasiCommand x => new(ProjectMenuOperation.CrateWrite, YetkiTipi.W, x.ProjeId,
             [x.HedefSandikId], IcerikIds: [x.KaynakSandikIcerikId]),
@@ -234,6 +241,9 @@ public sealed class RequestMenuPermissionResolver(IUnitOfWork unitOfWork, IReadQ
         // iznini de ister.
         if (spec.SevkSonrasiDuzeltme)
             groups.AddRange(One(K.Sandik.SevkSonrasiDuzeltme, YetkiTipi.W).Groups);
+        // Sandık kalite onayı proje tipinden bağımsız tek koddur; tipin okuma iznine AND grubu olarak eklenir.
+        if (spec.KaliteOnayi)
+            groups.AddRange(One(K.Sandik.KaliteOnayi, YetkiTipi.W).Groups);
         return new(groups);
     }
 
@@ -290,6 +300,7 @@ public sealed class RequestMenuPermissionResolver(IUnitOfWork unitOfWork, IReadQ
                 ? One(rapor, yetki)
                 : Any(yetki, K.Sandik.Yonetimi, K.Proje.AktifProjeler),
             ProjectMenuOperation.MissingItemsReport => One(p.EksikRaporu, yetki),
+            ProjectMenuOperation.CrateQualityApproval => Any(yetki, p.UcKModulu, p.Sandiklar),
             _ => RequestMenuPermissions.Denied
         };
     }
@@ -309,5 +320,5 @@ public sealed class RequestMenuPermissionResolver(IUnitOfWork unitOfWork, IReadQ
     private sealed record ProjectAccess(ProjectMenuOperation Operation, YetkiTipi Yetki, int? ProjectId = null,
         IReadOnlyCollection<int>? SandikIds = null, IReadOnlyCollection<int>? CekiSatiriIds = null,
         IReadOnlyCollection<int>? IcerikIds = null, IReadOnlyCollection<int>? ProjectIds = null,
-        bool SevkSonrasiDuzeltme = false);
+        bool SevkSonrasiDuzeltme = false, bool KaliteOnayi = false);
 }

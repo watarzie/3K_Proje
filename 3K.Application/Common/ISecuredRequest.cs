@@ -60,7 +60,9 @@ namespace _3K.Application.Common
     {
         ProjectRead, CrateRead, CrateWrite, Grid, UcK, Shipment, RevisionHistory,
         ProjectDelete, PlannedShipmentDate, CrateReport, ActualPackingReport, UcKCrateReport, ProjectUnlock, ProjectCreate,
-        MissingItemsReport, ProductInfoWrite
+        MissingItemsReport, ProductInfoWrite,
+        /// <summary>Sandık kalite onayı: tipin 3K/sandık izni (okuma seviyesiyle); kalite onayı izni ayrıca AND'lenir.</summary>
+        CrateQualityApproval
     }
 
     public sealed record MenuPermissionGroup(

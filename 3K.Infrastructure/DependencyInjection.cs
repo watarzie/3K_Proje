@@ -43,6 +43,7 @@ public static class DependencyInjection
     private static void AddPersistence(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddScoped<SandikDurumOlayInterceptor>();
+        services.AddScoped<SandikKaliteOnayInterceptor>();
         services.AddScoped<GridSevkKaydiInterceptor>();
         services.AddScoped<AuditInterceptor>();
         services.AddScoped<ProjectLockInterceptor>();
@@ -52,6 +53,8 @@ public static class DependencyInjection
                    .AddInterceptors(
                        // Olay interceptor'ı önce çalışır: eklediği olay kaydı denetim alanlarını da alır.
                        sp.GetRequiredService<SandikDurumOlayInterceptor>(),
+                       // İçeriği değişen sandıkları yakalar; onaylarını commit sonrası ayrı bağlantıda kapatır (iş transaction'ı onay tablosuna dokunmaz).
+                       sp.GetRequiredService<SandikKaliteOnayInterceptor>(),
                        // Sevk kaydı ipuçlarını yakalar; kayıtlar commit sonrası ayrı bağlantıda uzlaştırılır.
                        sp.GetRequiredService<GridSevkKaydiInterceptor>(),
                        sp.GetRequiredService<AuditInterceptor>(),
@@ -85,6 +88,7 @@ public static class DependencyInjection
         services.AddScoped<ILookupService, LookupService>();
         services.AddScoped<IRolService, RolService>();
         services.AddScoped<IAmbalajFormIslemKilidi, AmbalajFormIslemKilidi>();
+        services.AddScoped<ISandikKaliteOnayKilidi, SandikKaliteOnayKilidi>();
         services.AddScoped<IRolAtamaService, RolAtamaService>();
         services.AddScoped<IOnayYetkiService, OnayYetkiService>();
         services.AddScoped<IProjectLockService, ProjectLockService>();

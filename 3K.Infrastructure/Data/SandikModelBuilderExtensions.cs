@@ -284,6 +284,42 @@ internal static class SandikModelBuilderExtensions
                 .OnDelete(DeleteBehavior.Restrict);
         });
 
+        modelBuilder.Entity<SandikKaliteOnayi>(e =>
+        {
+            e.ToTable("SandikKaliteOnaylari", table =>
+            {
+                table.HasCheckConstraint("CK_SandikKaliteOnaylari_KaldirmaTuruId", "\"KaldirmaTuruId\" IN (1, 2, 3, 4)");
+                // Kapalı kayıt türünü, açık kayıt hiçbir kaldırma bilgisini taşımaz.
+                table.HasCheckConstraint("CK_SandikKaliteOnaylari_Kaldirma_Birlikte",
+                    "(\"KaldirmaTarihi\" IS NULL) = (\"KaldirmaTuruId\" IS NULL)");
+            });
+            e.Property(p => p.SandikNo).IsRequired();
+            e.Property(p => p.KaldirmaGerekcesi).HasMaxLength(SandikKaliteOnayKurali.GerekceEnFazlaUzunluk);
+            e.HasIndex(p => p.ProjeId);
+            // Bir sandıkta aynı anda tek açık onay olur; eşzamanlı ikinci onay benzersiz indekse takılır. Aynı kolonda iki
+            // indeks olduğu için ikisi de adla tanımlanır.
+            e.HasIndex(p => p.SandikId, "IX_SandikKaliteOnaylari_SandikId_Aktif")
+                .IsUnique()
+                .HasFilter("\"KaldirmaTarihi\" IS NULL");
+            // Filtresiz: sandık silinince SET NULL bütün (kapalı dahil) kayıtları bu indeksle bulur.
+            e.HasIndex(p => p.SandikId, "IX_SandikKaliteOnaylari_SandikId");
+
+            e.HasOne(p => p.Proje)
+                .WithMany()
+                .HasForeignKey(p => p.ProjeId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            e.HasOne(p => p.Sandik)
+                .WithMany()
+                .HasForeignKey(p => p.SandikId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            e.HasOne(p => p.OnaylayanKullanici)
+                .WithMany()
+                .HasForeignKey(p => p.OnaylayanKullaniciId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
         // Sandik (1) - SandikIcerik (1..*)
         modelBuilder.Entity<Sandik>()
             .HasMany(s => s.SandikIcerikleri)

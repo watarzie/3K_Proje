@@ -428,6 +428,65 @@ public class ServerAuthorizationRegressionTests
         Assert.DoesNotContain(fixture.Roles.Calls, c => c.Menu == YetkiKodlari.Sandik.SevkSonrasiDuzeltme);
     }
 
+    /// <summary>
+    /// Sandık kalite onayı (tekil, toplu, kaldırma): sandığın gerçek proje tipinin 3K/sandık okuma izni ve ayrı
+    /// sandik-kalite-onayi W birlikte gerekir. Tipin R'si yeter; kalite onayı R yetmez; başka tipin izni ya da yalnız kalite izni açmaz.
+    /// Proje tipi istemciden değil kayıttan okunur; izin her istekte rolden sorulur (Admin dahil bypass yok).
+    /// </summary>
+    [Theory]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.UcKModulu, YetkiTipi.W, YetkiTipi.W, true)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.Yonetimi, YetkiTipi.W, YetkiTipi.W, true)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.UcKModulu, YetkiTipi.R, YetkiTipi.R, false)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.UcKModulu, YetkiTipi.W, null, false)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.KaliteOnayi, YetkiTipi.W, null, false)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.GridModulu, YetkiTipi.W, YetkiTipi.W, false)]
+    [InlineData(ProjeTipi.Saha, YetkiKodlari.Saha.UcKModulu, YetkiTipi.W, YetkiTipi.W, true)]
+    [InlineData(ProjeTipi.Saha, YetkiKodlari.Sandik.UcKModulu, YetkiTipi.W, YetkiTipi.W, false)]
+    [InlineData(ProjeTipi.Yedek, YetkiKodlari.Yedek.Sandiklar, YetkiTipi.W, YetkiTipi.W, true)]
+    [InlineData(ProjeTipi.Yedek, YetkiKodlari.Saha.Sandiklar, YetkiTipi.W, YetkiTipi.W, false)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.UcKModulu, YetkiTipi.R, YetkiTipi.W, true)]
+    [InlineData(ProjeTipi.Saha, YetkiKodlari.Saha.UcKModulu, YetkiTipi.R, YetkiTipi.W, true)]
+    [InlineData(ProjeTipi.Saha, YetkiKodlari.Saha.Sandiklar, YetkiTipi.R, YetkiTipi.W, true)]
+    [InlineData(ProjeTipi.Yedek, YetkiKodlari.Yedek.Sandiklar, YetkiTipi.R, YetkiTipi.W, true)]
+    [InlineData(ProjeTipi.Yedek, YetkiKodlari.Yedek.UcKModulu, YetkiTipi.R, YetkiTipi.W, true)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.UcKModulu, YetkiTipi.W, YetkiTipi.R, false)]
+    public async Task SandikKaliteOnayi_TipinOkumaIzniVeKaliteOnayiIzniBirlikteGerekir(
+        ProjeTipi tip, string menu, YetkiTipi seviye, YetkiTipi? kaliteSeviyesi, bool izinli)
+    {
+        var fixture = new Fixture(menu, seviye, ekMenu: kaliteSeviyesi.HasValue ? YetkiKodlari.Sandik.KaliteOnayi : null,
+            ekSeviye: kaliteSeviyesi);
+        fixture.Seed(tip);
+
+        var sonuclar = new[]
+        {
+            await fixture.Run(new SandikKaliteOnaylaCommand { SandikId = 40 }),
+            await fixture.Run(new TopluSandikKaliteOnaylaCommand { ProjeId = 10, SandikIds = [40] }),
+            await fixture.Run(new SandikKaliteOnayiKaldirCommand { SandikId = 40, Gerekce = "Kapak hasarlı" })
+        };
+
+        Assert.All(sonuclar, s =>
+        {
+            if (izinli) Assert.True(s.IsSuccess, s.Error?.Message);
+            else Assert.Equal(403, s.StatusCode);
+        });
+        Assert.Equal(izinli ? 3 : 0, fixture.Executed);
+        if (izinli)
+            Assert.Contains(fixture.Roles.Calls, c => c == (YetkiKodlari.Sandik.KaliteOnayi, YetkiTipi.W));
+    }
+
+    [Fact]
+    public async Task TopluSandikKaliteOnayi_GovdedekiProjeBaskaProjeninSandiginiYetkilendiremez()
+    {
+        var fixture = new Fixture(YetkiKodlari.Sandik.UcKModulu, YetkiTipi.W, ekMenu: YetkiKodlari.Sandik.KaliteOnayi);
+        fixture.Seed(ProjeTipi.Normal);
+        fixture.Uow.Repo<Proje>().Rows.Add(new() { Id = 11, ProjeTipiId = (int)ProjeTipi.Normal });
+
+        var sonuc = await fixture.Run(new TopluSandikKaliteOnaylaCommand { ProjeId = 11, SandikIds = [40] });
+
+        Assert.Equal(403, sonuc.StatusCode);
+        Assert.Equal(0, fixture.Executed);
+    }
+
     [Fact]
     public async Task OnayBaglami_YalnizOnayOperasyonunuYurutur_RolGuncellemeyiAtlatamaz()
     {
@@ -514,9 +573,9 @@ public class ServerAuthorizationRegressionTests
         private readonly CurrentUserService _user;
         public int Executed { get; private set; }
         public Fixture(string menu, YetkiTipi permission, string? header = "grid-modulu", bool authenticated = true,
-            string? ekMenu = null)
+            string? ekMenu = null, YetkiTipi? ekSeviye = null)
         {
-            Roles = new(menu, permission, ekMenu);
+            Roles = new(menu, permission, ekMenu, ekSeviye ?? permission);
             var context = new DefaultHttpContext();
             context.Request.Headers["X-Menu-Kod"] = header;
             context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "7")], authenticated ? "test" : null));
@@ -552,12 +611,17 @@ public class ServerAuthorizationRegressionTests
         public IReadOnlyCollection<MenuPermissionRequirement> RequiredMenuPermissions => [new("ilk", YetkiTipi.R), new("ikinci", YetkiTipi.W)];
         public MenuPermissionMatch PermissionMatch => Any ? MenuPermissionMatch.Any : MenuPermissionMatch.All;
     }
-    private sealed class Roles(string grantedMenu, YetkiTipi granted, string? ekMenu = null) : IRolService
+    private sealed class Roles(string grantedMenu, YetkiTipi granted, string? ekMenu = null, YetkiTipi? ekGranted = null) : IRolService
     {
         public List<(string Menu, YetkiTipi Yetki)> Calls { get; } = [];
         public List<int> OkunanRoller { get; } = [];
         public Task<bool> HasUserPermissionAsync(int user, string menu, YetkiTipi required, CancellationToken ct = default)
-        { Calls.Add((menu, required)); return Task.FromResult((menu == grantedMenu || menu == ekMenu) && granted >= required); }
+        {
+            Calls.Add((menu, required));
+            // Ek menü (ör. ayrı işlem izni) kendi seviyesini taşıyabilir; verilmezse ana izinle aynıdır.
+            return Task.FromResult((menu == grantedMenu && granted >= required) ||
+                (menu == ekMenu && (ekGranted ?? granted) >= required));
+        }
         public Task<List<MenuTanimi>> GetMenuAgaciAsync(CancellationToken ct = default) => Task.FromResult(new List<MenuTanimi>());
         public Task<List<RolYetki>> GetRolYetkileriAsync(int rolId, CancellationToken ct = default)
         { OkunanRoller.Add(rolId); return Task.FromResult(new List<RolYetki>()); }

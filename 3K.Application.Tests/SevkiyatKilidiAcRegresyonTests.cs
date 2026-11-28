@@ -314,6 +314,8 @@ public class SevkiyatKilidiAcRegresyonTests
                 "SahaAktarimKalemleri" => [],
                 "Cekiler" => [],
                 "SandikDuzeltmeKayitlari" => [],
+                // Düzeltmeye açmada sandığın açık kalite onayı aranır; bu kurguda onay yoktur.
+                "SandikKaliteOnaylari" => [],
                 _ => throw new InvalidOperationException($"Beklenmeyen sorgu: {command.CommandText}")
             };
             var projection = command.CommandText[..command.CommandText.IndexOf("FROM", StringComparison.Ordinal)];
@@ -329,6 +331,7 @@ public class SevkiyatKilidiAcRegresyonTests
                 "SahaAktarimKalemleri" => typeof(SahaAktarimKalemi),
                 "Cekiler" => typeof(Ceki),
                 "SandikDuzeltmeKayitlari" => typeof(SandikDuzeltmeKaydi),
+                "SandikKaliteOnaylari" => typeof(SandikKaliteOnayi),
                 _ => throw new InvalidOperationException(tableName)
             };
             var properties = columns.Select(column =>

@@ -31,6 +31,7 @@ namespace _3K.Infrastructure.Data
         public DbSet<SevkiyatSandik> SevkiyatSandiklari { get; set; } = null!;
         public DbSet<SandikDuzeltmeKaydi> SandikDuzeltmeKayitlari { get; set; } = null!;
         public DbSet<SandikDurumOlayi> SandikDurumOlaylari { get; set; } = null!;
+        public DbSet<SandikKaliteOnayi> SandikKaliteOnaylari { get; set; } = null!;
         public DbSet<SevkSeferi> SevkSeferleri { get; set; } = null!;
         public DbSet<OnayBekleyenIslem> OnayBekleyenIslemler { get; set; } = null!;
         public DbSet<OnayIslemYetki> OnayIslemYetkileri { get; set; } = null!;

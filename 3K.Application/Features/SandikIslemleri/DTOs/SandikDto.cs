@@ -33,7 +33,14 @@ namespace _3K.Application.Features.SandikIslemleri.DTOs
         public int EksikUrunSayisi { get; set; }
         /// <summary>Satır eksiklerinin toplamı (adet).</summary>
         public decimal EksikAdet { get; set; }
-        
+        /// <summary>
+        /// Geçerli kalite onayı var mı (<c>SandikKaliteOnayKurali.GecerliMi</c>): sandık geri açılınca, içeriği değişince
+        /// veya düzeltmeye açılınca düşer; sevkte korunur. Geçersizse tarih ve ad da boştur.
+        /// </summary>
+        public bool KaliteOnayliMi { get; set; }
+        public DateTime? KaliteOnayTarihi { get; set; }
+        public string? KaliteOnaylayanAdi { get; set; }
+
         // Fiziksel Özellikler
         public decimal? En { get; set; }
         public decimal? Boy { get; set; }
