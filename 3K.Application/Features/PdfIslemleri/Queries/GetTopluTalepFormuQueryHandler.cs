@@ -30,7 +30,10 @@ namespace _3K.Application.Features.PdfIslemleri.Queries
                 return Result<DosyaIcerigi>.Failure($"Seçilen talep formu kapsamına uymayan projeler: {string.Join(", ", kapsamaUymayanlar)}.", 403);
 
             var excel = await talepFormu.TopluTalepFormuExcelAsync(projeIds, cancellationToken);
-            return Result<DosyaIcerigi>.Success(DosyaIcerigi.Excel(excel, $"Talep_Formu_{RaporDosyaAdi.TarihSaat()}.xlsx"));
+            // Ad sunucuda, veritabanındaki proje numaralarından ve seçim sırasıyla kurulur; istemcinin adı kullanılmaz.
+            var dosyaAdi = RaporDosyaAdi.TalepFormuExcelAdi(
+                projeIds.Select(id => projeMap[id].ProjeNo).ToList(), RaporDosyaAdi.TarihSaat());
+            return Result<DosyaIcerigi>.Success(DosyaIcerigi.Excel(excel, dosyaAdi));
         }
     }
 }

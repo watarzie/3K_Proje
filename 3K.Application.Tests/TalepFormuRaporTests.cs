@@ -1,4 +1,5 @@
 using ClosedXML.Excel;
+using _3K.Application.Features.PdfIslemleri;
 using _3K.Application.Features.PdfIslemleri.Queries;
 using _3K.Core.Entities;
 using _3K.Core.Enums;
@@ -44,8 +45,40 @@ public sealed class TalepFormuRaporTests
         var sonuc = await handler.Handle(new GetTopluTalepFormuQuery { ProjeIds = [2, 1] }, default);
         Assert.True(sonuc.IsSuccess);
         Assert.Equal([2, 1], servis.SonProjeler);
-        Assert.StartsWith("Talep_Formu_", sonuc.Value!.DosyaAdi);
+        Assert.StartsWith("Talep_Formu_PA-2_PA-1_", sonuc.Value!.DosyaAdi);
         Assert.EndsWith(".xlsx", sonuc.Value.DosyaAdi);
+    }
+
+    /// <summary>
+    /// Dosya adında proje numaraları seçim sırasıyla yazılır; ad 100 karakteri aşacaksa sığan ilk projeler ve
+    /// "_ve_N_proje_daha" eki kalır. Tam liste Excel'in "Projeler" satırındadır.
+    /// </summary>
+    [Fact]
+    public void Dosya_adi_proje_numaralarini_100_karakter_sinirinda_yazar()
+    {
+        const string zaman = "20261128_143005";
+        static List<string> Nolar(int adet) => Enumerable.Range(1, adet).Select(i => $"PA{557 + i}-{i:00}").ToList();
+
+        Assert.Equal("Talep_Formu_PA558-01_20261128_143005.xlsx", RaporDosyaAdi.TalepFormuExcelAdi(Nolar(1), zaman));
+        Assert.Equal("Talep_Formu_PA558-01_PA559-02_PA560-03_PA561-04_PA562-05_20261128_143005.xlsx",
+            RaporDosyaAdi.TalepFormuExcelAdi(Nolar(5), zaman));
+        Assert.Equal("Talep_Formu_PA558-01_PA559-02_PA560-03_PA561-04_PA562-05_ve_20_proje_daha_20261128_143005.xlsx",
+            RaporDosyaAdi.TalepFormuExcelAdi(Nolar(25), zaman));
+
+        foreach (var adet in new[] { 1, 5, 7, 8, 25, 40 })
+            Assert.True(RaporDosyaAdi.TalepFormuExcelAdi(Nolar(adet), zaman).Length <= RaporDosyaAdi.TalepFormuAdiUstSiniri);
+    }
+
+    [Fact]
+    public void Dosya_adinda_gecersiz_karakterler_temizlenir_uzun_numara_kisaltilir()
+    {
+        const string zaman = "20261128_143005";
+
+        Assert.Equal("Talep_Formu_PA-1-2_ŞÖ-3_20261128_143005.xlsx",
+            RaporDosyaAdi.TalepFormuExcelAdi(["../PA/1:2", " ŞÖ*3 ", "\\/:"], zaman));
+        Assert.Equal($"Talep_Formu_{new string('A', 30)}_ve_3_proje_daha_{zaman}.xlsx",
+            RaporDosyaAdi.TalepFormuExcelAdi([new string('A', 80), new string('B', 80), new string('C', 80), "D"], zaman));
+        Assert.Equal($"Talep_Formu_{zaman}.xlsx", RaporDosyaAdi.TalepFormuExcelAdi(["<>"], zaman));
     }
 
     /// <summary>
