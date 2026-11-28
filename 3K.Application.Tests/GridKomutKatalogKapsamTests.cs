@@ -977,7 +977,8 @@ public sealed class GridKomutKatalogKapsamTests
                     Durum,
                     new HareketStub(Hareketler),
                     Lookup,
-                    Saha)
+                    Saha,
+                    new OrtakSevkBaglami())
                 .Handle(new GridDurumGuncelleCommand
                 {
                     CekiSatiriId = satir.Id,
@@ -991,7 +992,7 @@ public sealed class GridKomutKatalogKapsamTests
                 }, default);
 
         public Task<Result> TopluSevkAsync(params CekiSatiri[] satirlar) =>
-            new GridTopluSevkCommandHandler(Uow, _user, Durum, new HareketStub(Hareketler), Lookup, Saha)
+            new GridTopluSevkCommandHandler(Uow, _user, Durum, new HareketStub(Hareketler), Lookup, Saha, new OrtakSevkBaglami())
                 .Handle(new GridTopluSevkCommand
                 {
                     ProjeId = ProjeId,

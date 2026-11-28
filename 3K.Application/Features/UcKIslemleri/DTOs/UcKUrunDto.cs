@@ -105,6 +105,12 @@ namespace _3K.Application.Features.UcKIslemleri.DTOs
         public string? SurecDurumMetni { get; set; }
 
         public bool IsManuelEklenen { get; set; }
+
+        /// <summary>
+        /// Grid Nakliye: satırın aktif Grid sevk partisinin etkin kayıtları (hangi seferle / sefersiz). Parti satır
+        /// düzeyindedir; çok sandıklı satırda her sandık satırı aynı listeyi taşır. Kayıt yoksa boş.
+        /// </summary>
+        public IReadOnlyList<_3K.Core.Models.GridSatirSeferi> AktifSevkSeferleri { get; set; } = [];
     }
 
     public class ProjeTransferZincirDto

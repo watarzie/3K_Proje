@@ -186,3 +186,26 @@ internal sealed class OrtakSaha : ISahaTamamlamaService
     public Task SenkronizeKaynakProjelerAsync(IEnumerable<int> ids, CancellationToken token = default) { SenkronizeEdilen.AddRange(ids); return Task.CompletedTask; }
     public Task SenkronizeKaynakProjelerBySahaSandikIdsAsync(IEnumerable<int> ids, CancellationToken token = default) => Task.CompletedTask;
 }
+
+/// <summary>Sevk kaydı bağlamı yok sayılır (bellek testleri kayıt tablosuna dokunmaz; kayıtlar PostgreSQL testlerinde).</summary>
+internal sealed class OrtakSevkBaglami : IGridSevkBaglami
+{
+    public List<(int SatirId, GridSevkPartiTuru Tur, decimal? Onceki)> Sevkler { get; } = [];
+    public Task SeferSecAsync(int gridSeferiId, CancellationToken cancellationToken) => Task.CompletedTask;
+    public void SatirSevkEdildi(int cekiSatiriId, GridSevkPartiTuru partiTuru, decimal? oncekiGridSevkMiktari) =>
+        Sevkler.Add((cekiSatiriId, partiTuru, oncekiGridSevkMiktari));
+}
+
+/// <summary>Ürün listelerinde sefer bilgisi yok (bellek testleri).</summary>
+internal sealed class OrtakSatirSeferOkuyucu : IGridSatirSeferOkuyucu
+{
+    public Task<IReadOnlyDictionary<int, IReadOnlyList<GridSatirSeferi>>> SatirSeferleriAsync(
+        IReadOnlyCollection<int> cekiSatiriIdler, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyDictionary<int, IReadOnlyList<GridSatirSeferi>>>(new Dictionary<int, IReadOnlyList<GridSatirSeferi>>());
+}
+
+/// <summary>Satır silmede kapatılacak sevk kaydı yok (bellek testleri).</summary>
+internal sealed class OrtakSevkKaydiKapatici : IGridSevkKaydiKapatici
+{
+    public Task SatirKayitlariniKapatAsync(IReadOnlyCollection<int> cekiSatiriIdler, CancellationToken cancellationToken) => Task.CompletedTask;
+}

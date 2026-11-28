@@ -9,6 +9,7 @@ using _3K.Core.Exceptions;
 using _3K.Core.Interfaces;
 using _3K.Core.Models;
 using _3K.Infrastructure.Data;
+using _3K.Infrastructure.Services.GridNakliye;
 
 namespace _3K.Infrastructure.Services
 {
@@ -162,6 +163,10 @@ namespace _3K.Infrastructure.Services
                         .ToListAsync(cancellationToken);
                     silinenAltKayitSayisi += await silinecekBildirimler
                         .ExecuteDeleteAsync(cancellationToken);
+
+                    // Grid sevk kayıtları silinmez (sefer geçmişi): teslimsiz kısım Geri Alındı, kısmen alınmış Eksik
+                    // Teslim olarak kapanır; satır ve proje bağı veritabanında boşalır (SET NULL), kopyalar kalır.
+                    await GridSevkKaydiTablosu.ProjeKayitlariniKapatAsync(_context, projeId, cancellationToken);
 
                     // Yeni RESTRICT ilişkiler önce temizlenmelidir.
                     silinenAltKayitSayisi += await _context.CekiRevizyonTalepleri

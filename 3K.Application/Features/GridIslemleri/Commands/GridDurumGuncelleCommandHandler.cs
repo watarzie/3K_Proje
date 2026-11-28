@@ -16,6 +16,7 @@ namespace _3K.Application.Features.GridIslemleri.Commands
         private readonly IHareketService _hareketService;
         private readonly ILookupCacheService _lookupCache;
         private readonly ISahaTamamlamaService _sahaTamamlamaService;
+        private readonly IGridSevkBaglami _sevkBaglami;
 
         private static readonly int[] GecerliDurumlar =
             { (int)GridDurum.TamGeldi, (int)GridDurum.EksikGeldi, (int)GridDurum.Gelmedi, (int)GridDurum.TrafoSevk, (int)GridDurum.Iptal, (int)GridDurum.Sipariste, (int)GridDurum.Bekliyor, (int)GridDurum.GridKapandi };
@@ -26,7 +27,8 @@ namespace _3K.Application.Features.GridIslemleri.Commands
             IDurumHesaplaService durumHesaplaService,
             IHareketService hareketService,
             ILookupCacheService lookupCache,
-            ISahaTamamlamaService sahaTamamlamaService)
+            ISahaTamamlamaService sahaTamamlamaService,
+            IGridSevkBaglami sevkBaglami)
         {
             _unitOfWork = unitOfWork;
             _currentUserService = currentUserService;
@@ -34,6 +36,8 @@ namespace _3K.Application.Features.GridIslemleri.Commands
             _hareketService = hareketService;
             _lookupCache = lookupCache;
             _sahaTamamlamaService = sahaTamamlamaService;
+            // Grid Nakliye sevk kaydı bağlamı: kayıtlar iş commit'inden sonra uzlaştırılır, komutun kuralları değişmez.
+            _sevkBaglami = sevkBaglami;
         }
 
         public async Task<Result> Handle(GridDurumGuncelleCommand request, CancellationToken cancellationToken)
@@ -50,6 +54,12 @@ namespace _3K.Application.Features.GridIslemleri.Commands
             // Validate durum
             if (!GecerliDurumlar.Contains(request.YeniDurumId))
                 return Result.Failure($"Geçersiz durum: {request.YeniDurumId}");
+
+            // Seçilen sefer yalnız gerçek sevkte işlenir; satıra dokunmadan önce doğrulanır (yoksa 404, yüklenmekte
+            // değilse 409) ve kilitlenir. Sevk olmayan istekte gönderilen sefer yok sayılır.
+            var gercekSevk = request.GridSevkDurumuId == (int)GridSevkDurum.SevkEdildi && request.SevkMiktari > 0;
+            if (gercekSevk && request.GridSeferiId is { } gridSeferiId)
+                await _sevkBaglami.SeferSecAsync(gridSeferiId, cancellationToken);
 
             var repo = _unitOfWork.GetRepository<CekiSatiri>();
             var satir = await repo.GetByIdAsync(request.CekiSatiriId);
@@ -216,12 +226,17 @@ namespace _3K.Application.Features.GridIslemleri.Commands
                 satir.GridSevkDurumuId = request.GridSevkDurumuId.Value;
                 if (request.SevkMiktari.HasValue)
                 {
+                    var oncekiSevkMiktari = satir.GridSevkMiktari;
                     await GridUcKSevkPartisiKurali.YeniPartiBaslatAsync(
                         _unitOfWork,
                         satir,
                         request.SevkMiktari.Value,
                         devamSevkAkisi ? devamSevkKarari : GridUcKDevamSevkKarari.UygunDegil,
                         sevkIcerikleri);
+                    if (gercekSevk)
+                        _sevkBaglami.SatirSevkEdildi(
+                            satir.Id, (devamSevkAkisi ? devamSevkKarari : GridUcKDevamSevkKarari.UygunDegil).SevkPartiTuru,
+                            oncekiSevkMiktari);
                     satir.GridSevkTarihi = TurkeyTime.Now;
                 }
             }

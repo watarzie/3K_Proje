@@ -38,10 +38,21 @@ public static class GridSahaBekleyenKurali
     public static decimal AktifPartidenKarsilananMiktar(CekiSatiri satir)
     {
         ArgumentNullException.ThrowIfNull(satir);
-        if (satir.AktifGridSevkKarsilananMiktari.HasValue)
-            return satir.AktifGridSevkKarsilananMiktari.Value;
-        var tamamlanmisLegacyDurum = satir.UcKDurumuId is (int)UcKDurum.TamGeldi or (int)UcKDurum.FazlaGeldi;
-        return tamamlanmisLegacyDurum && satir.GelenMiktar == satir.GridSevkMiktari ? satir.GridSevkMiktari ?? 0m : 0m;
+        return AktifPartidenKarsilananMiktar(
+            satir.GridSevkMiktari, satir.AktifGridSevkKarsilananMiktari, satir.UcKDurumuId, satir.GelenMiktar);
+    }
+
+    /// <summary>
+    /// Aynı kural, satırın alanlarıyla: kaydetmeden önceki (veritabanındaki) değerler de değerlendirilebilsin
+    /// (Grid sevk kayıtları, <see cref="GridSevkKaydiKurali"/>).
+    /// </summary>
+    public static decimal AktifPartidenKarsilananMiktar(
+        decimal? gridSevkMiktari, decimal? aktifGridSevkKarsilananMiktari, int ucKDurumuId, decimal gelenMiktar)
+    {
+        if (aktifGridSevkKarsilananMiktari.HasValue)
+            return aktifGridSevkKarsilananMiktari.Value;
+        var tamamlanmisLegacyDurum = ucKDurumuId is (int)UcKDurum.TamGeldi or (int)UcKDurum.FazlaGeldi;
+        return tamamlanmisLegacyDurum && gelenMiktar == gridSevkMiktari ? gridSevkMiktari ?? 0m : 0m;
     }
 
     /// <summary>

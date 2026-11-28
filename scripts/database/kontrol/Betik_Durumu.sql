@@ -34,6 +34,8 @@
 -- 39 numaralı betik FinansIsKayitlari.GrossKg kolonunu arar (NetKg ile aynı transaction'da eklenir).
 -- 40 numaralı betik Araclar.Plaka ve Soforler.TcKimlikNoSifreli kolonlarını ve menü düğümünü (arac-sofor-tanimlari)
 -- birlikte arar.
+-- 41 numaralı betik GridSeferleri.SeferNo ve GridSevkKayitlari.PartiNo kolonlarını ve menü düğümünü (grid-seferleri)
+-- birlikte arar.
 -- Yeni betik eklenince buraya satır eklenir (CanliyaAlimBetikleriTests dosya listesiyle karşılaştırır); betiğin sonunda
 -- README'deki "Betik kaydı" bloğu bulunur. İz satırı yine yazılır: kayıt bloğundan önce elle uygulanmış veritabanı için.
 -- =====================================================================================
@@ -161,7 +163,10 @@ FROM (VALUES
     (39, '20261126_01_Finans_OzelIs_Agirlik',       EXISTS (SELECT 1 FROM kolon WHERE tablo = 'FinansIsKayitlari' AND ad = 'GrossKg')),
     (40, '20261127_01_Arac_Sofor_Tanimlari',        EXISTS (SELECT 1 FROM kolon WHERE tablo = 'Araclar' AND ad = 'Plaka')
                                                     AND EXISTS (SELECT 1 FROM kolon WHERE tablo = 'Soforler' AND ad = 'TcKimlikNoSifreli')
-                                                    AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'arac-sofor-tanimlari'))
+                                                    AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'arac-sofor-tanimlari')),
+    (41, '20261127_02_Grid_Seferleri',              EXISTS (SELECT 1 FROM kolon WHERE tablo = 'GridSeferleri' AND ad = 'SeferNo')
+                                                    AND EXISTS (SELECT 1 FROM kolon WHERE tablo = 'GridSevkKayitlari' AND ad = 'PartiNo')
+                                                    AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'grid-seferleri'))
 ) AS t(sira, betik, uygulandi)
 LEFT JOIN kayit k ON k.ad = t.betik
 ORDER BY t.sira;

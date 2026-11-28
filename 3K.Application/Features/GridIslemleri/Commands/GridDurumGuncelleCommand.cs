@@ -35,5 +35,11 @@ namespace _3K.Application.Features.GridIslemleri.Commands
         public decimal? SevkMiktari { get; set; }
 
         public string? Aciklama { get; set; }
+
+        /// <summary>
+        /// İsteğe bağlı Grid seferi (Grid Nakliye): sevk kaydı bu sefere yazılır. Sefer yoksa 404, yüklenmekte değilse
+        /// 409; denetim satıra dokunmadan önce yapılır. Gönderilmezse komut bugünkü gibi çalışır, kayıt sefersizdir.
+        /// </summary>
+        public int? GridSeferiId { get; set; }
     }
 }

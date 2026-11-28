@@ -108,6 +108,9 @@ internal sealed class SoforService(
         if (tc == null)
         {
             var sofor = await YukleAsync(id, version, cancellationToken);
+            // Kimliği silinmiş şoför numarasız aktif edilmez: sefere atanacak şoförün kimliği kayıtlı olmalıdır.
+            if (!SoforKurali.AktifEtmeKimligiGecerli(aktif, sofor.TcKimlikNoSifreli != null, tcKimlikNo))
+                throw new IsKuraliException(SoforKurali.AktifEtmekIcinKimlikMesaji);
             Uygula(sofor, adSoyad, aciklama);
             sofor.Aktif = aktif;
             await KaydetAsync(cancellationToken);

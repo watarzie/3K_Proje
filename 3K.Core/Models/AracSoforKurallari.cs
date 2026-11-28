@@ -93,6 +93,14 @@ public static class SoforKurali
     public const string KimlikZatenVarMesaji = "Bu TC kimlik numarasıyla kayıtlı bir şoför var.";
     public const string KimlikSilAktifMesaji = "Kimlik bilgisi yalnız pasif şoförde silinebilir; önce şoförü pasife alın.";
     public const string BulunamadiMesaji = "Şoför bulunamadı.";
+    public const string AktifEtmekIcinKimlikMesaji = "Şoförü aktif etmek için TC kimlik numarası girilmelidir.";
+
+    /// <summary>
+    /// Kimliği silinmiş (kimliksiz) şoför TC kimlik numarası girilmeden aktif edilemez. Kimliği kayıtlı şoförde boş numara
+    /// "değişmesin" demektir (GN-08); pasif kalan kimliksiz şoför de boş numarayla güncellenebilir.
+    /// </summary>
+    public static bool AktifEtmeKimligiGecerli(bool aktif, bool kimlikKayitli, string? yeniTcKimlikNo) =>
+        !aktif || kimlikKayitli || TcKimlikNoKurali.Normalize(yeniTcKimlikNo) != null;
 
     /// <summary>Ad soyad kırpılmış hâliyle ölçülür.</summary>
     public static bool AdSoyadGecerli(string? deger) =>

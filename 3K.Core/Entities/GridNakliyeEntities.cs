@@ -43,3 +43,86 @@ public class Sofor : BaseEntity
     /// <summary>PostgreSQL xmin ile iyimser eşzamanlılık: ekranın okuduğu sürümden sonra değişen kayıt güncellenmez (409).</summary>
     public uint Version { get; set; }
 }
+
+/// <summary>
+/// Grid seferi: şirket aracının Grid'den 3K'ya bir taşıması (araç + şoför + durum). Proje sevkiyatlarıyla
+/// (<see cref="SevkSeferi"/>, 3K → müşteri) ilgisi yoktur. Plaka ve şoför ad soyadı kopyalanır: Yükleniyor iken
+/// düzenlemede yenilenir, yola çıktıktan sonra değişmez. Sefer silinmez; yalnız etkin kaydı yokken iptal edilir.
+/// </summary>
+public class GridSeferi : BaseEntity
+{
+    /// <summary>"GS-{yıl}-{sıra:D6}"; benzersizdir (<see cref="Models.GridSeferKurali.SeferNo"/>).</summary>
+    public string SeferNo { get; set; } = string.Empty;
+
+    public GridSeferDurum Durum { get; set; } = GridSeferDurum.Yukleniyor;
+    public int AracId { get; set; }
+    public int SoforId { get; set; }
+
+    /// <summary>Aracın normalize plakasının kopyası (araç kartı sonradan değişse de seferde kalır).</summary>
+    public string AracPlaka { get; set; } = string.Empty;
+
+    /// <summary>Şoförün ad soyadının kopyası. TC kimlik numarası seferde tutulmaz.</summary>
+    public string SoforAdSoyad { get; set; } = string.Empty;
+
+    public string? Aciklama { get; set; }
+    public DateTime? CikisTarihi { get; set; }
+
+    /// <summary>Seferi açan kullanıcı (yalnız iz; kullanıcı tablosuna bağ kurulmaz).</summary>
+    public int? OlusturanKullaniciId { get; set; }
+
+    /// <summary>Seferi "yola çıktı" yapan kullanıcı.</summary>
+    public int? CikaranKullaniciId { get; set; }
+
+    public string? IptalGerekcesi { get; set; }
+
+    /// <summary>PostgreSQL xmin ile iyimser eşzamanlılık: ekranın okuduğu sürümden sonra değişen sefer güncellenmez (409).</summary>
+    public uint Version { get; set; }
+
+    public virtual Arac Arac { get; set; } = null!;
+    public virtual Sofor Sofor { get; set; } = null!;
+    public virtual ICollection<GridSevkKaydi> Kayitlar { get; set; } = new List<GridSevkKaydi>();
+}
+
+/// <summary>
+/// Grid sevk kaydı: çeki satırının bir Grid sevk partisinin (tamamının ya da bir parçasının) hangi sefere (ya da
+/// sefersiz) konduğu. Kayıtlar Grid/3K sayaçlarının girdisi değildir; yalnız iz ve gösterim kaynağıdır ve satırın parti
+/// alanları değiştikçe iş commit'inden sonra tek noktadan (<see cref="Models.GridSevkKaydiKurali"/>) uzlaştırılır. Satır
+/// ya da proje silinirse kayıt kapanır, bağ boşalır, kopyalar kalır.
+/// </summary>
+public class GridSevkKaydi : BaseEntity
+{
+    public int? GridSeferiId { get; set; }
+    public int? CekiSatiriId { get; set; }
+    public int? ProjeId { get; set; }
+
+    // Kopyalar: satır ya da proje silinse de kayıt okunabilir kalır.
+    public string ProjeNo { get; set; } = string.Empty;
+    public int ProjeTipiId { get; set; }
+    public string BarkodNo { get; set; } = string.Empty;
+    public string UrunAciklama { get; set; } = string.Empty;
+    public string SandikNo { get; set; } = string.Empty;
+    public int BirimId { get; set; }
+
+    /// <summary>Satır başına 1'den artan parti numarası.</summary>
+    public int PartiNo { get; set; }
+
+    public GridSevkPartiTuru PartiTuru { get; set; }
+    public decimal Miktar { get; set; }
+    public decimal TeslimAlinanMiktar { get; set; }
+    public GridSevkKaydiDurum Durum { get; set; } = GridSevkKaydiDurum.Yolda;
+
+    /// <summary>
+    /// Partisi kapandı (temizlendi, yerine yeni parti açıldı ya da satırı silindi): kayıt artık satırın açık partisi
+    /// sayılmaz. Bir partinin bütün kayıtlarında aynıdır.
+    /// </summary>
+    public bool PartiKapandi { get; set; }
+
+    public DateTime SevkTarihi { get; set; }
+
+    /// <summary>Kaydı oluşturan işlemin kullanıcısı (yalnız iz; kullanıcı tablosuna bağ kurulmaz).</summary>
+    public int? SevkEdenKullaniciId { get; set; }
+
+    public virtual GridSeferi? GridSeferi { get; set; }
+    public virtual CekiSatiri? CekiSatiri { get; set; }
+    public virtual Proje? Proje { get; set; }
+}

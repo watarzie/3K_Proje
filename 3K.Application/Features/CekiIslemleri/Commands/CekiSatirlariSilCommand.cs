@@ -30,17 +30,20 @@ namespace _3K.Application.Features.CekiIslemleri.Commands
         private readonly ICurrentUserService _currentUserService;
         private readonly IDurumHesaplaService _durumHesaplaService;
         private readonly ISahaAktarimSilmeKorumaService _sahaAktarimSilmeKorumaService;
+        private readonly IGridSevkKaydiKapatici _sevkKaydiKapatici;
 
         public CekiSatirlariSilCommandHandler(
             IUnitOfWork unitOfWork,
             ICurrentUserService currentUserService,
             IDurumHesaplaService durumHesaplaService,
-            ISahaAktarimSilmeKorumaService sahaAktarimSilmeKorumaService)
+            ISahaAktarimSilmeKorumaService sahaAktarimSilmeKorumaService,
+            IGridSevkKaydiKapatici sevkKaydiKapatici)
         {
             _unitOfWork = unitOfWork;
             _currentUserService = currentUserService;
             _durumHesaplaService = durumHesaplaService;
             _sahaAktarimSilmeKorumaService = sahaAktarimSilmeKorumaService;
+            _sevkKaydiKapatici = sevkKaydiKapatici;
         }
 
         public async Task<Result<CekiSatirlariSilDto>> Handle(CekiSatirlariSilCommand request, CancellationToken cancellationToken)
@@ -172,6 +175,9 @@ namespace _3K.Application.Features.CekiIslemleri.Commands
             var hareketRepo = _unitOfWork.GetRepository<HareketGecmisi>();
             await HareketleriEkleAsync(satirlar, cekiler, hareketRepo);
 
+            // Grid sevk kayıtları silinmez (sefer geçmişi): teslimsiz kısım Geri Alındı, kısmen alınmış Eksik Teslim
+            // olarak aynı kaydetmede kapanır; satır bağı boşalır, kopyalar kalır.
+            await _sevkKaydiKapatici.SatirKayitlariniKapatAsync(idler, cancellationToken);
             foreach (var satir in satirlar)
                 cekiSatiriRepo.Remove(satir);
 

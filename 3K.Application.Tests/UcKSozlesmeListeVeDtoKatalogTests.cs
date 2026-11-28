@@ -86,7 +86,7 @@ public sealed class UcKSozlesmeListeVeDtoKatalogTests
         var icerik2 = IcerikOlustur(22, satir, sandik2, 2m, 0m, 0m);
         BaglaVeEkle(uow, proje, ceki, [satir], [sandik1, sandik2], [icerik1, icerik2]);
 
-        var sonuc = await new GetUcKUrunlerQueryHandler(uow, new LookupStub(), new OrtakSaha())
+        var sonuc = await new GetUcKUrunlerQueryHandler(uow, new LookupStub(), new OrtakSaha(), new OrtakSatirSeferOkuyucu())
             .Handle(new GetUcKUrunlerQuery { ProjeId = proje.Id }, default);
 
         Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
@@ -117,7 +117,7 @@ public sealed class UcKSozlesmeListeVeDtoKatalogTests
         var sandik = SandikOlustur(11, proje, "7");
         BaglaVeEkle(uow, proje, ceki, [satir], [sandik], []);
 
-        var sonuc = await new GetUcKUrunlerQueryHandler(uow, new LookupStub(), new OrtakSaha())
+        var sonuc = await new GetUcKUrunlerQueryHandler(uow, new LookupStub(), new OrtakSaha(), new OrtakSatirSeferOkuyucu())
             .Handle(new GetUcKUrunlerQuery { ProjeId = proje.Id }, default);
 
         Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
@@ -154,7 +154,7 @@ public sealed class UcKSozlesmeListeVeDtoKatalogTests
         uow.Repo<Sandik>().Rows.Add(sandik);
         uow.Repo<SandikIcerik>().Rows.Add(manuel);
 
-        var sonuc = await new GetUcKUrunlerQueryHandler(uow, new LookupStub(), new OrtakSaha())
+        var sonuc = await new GetUcKUrunlerQueryHandler(uow, new LookupStub(), new OrtakSaha(), new OrtakSatirSeferOkuyucu())
             .Handle(new GetUcKUrunlerQuery { ProjeId = proje.Id }, default);
 
         Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);

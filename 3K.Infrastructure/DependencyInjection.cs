@@ -43,6 +43,7 @@ public static class DependencyInjection
     private static void AddPersistence(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddScoped<SandikDurumOlayInterceptor>();
+        services.AddScoped<GridSevkKaydiInterceptor>();
         services.AddScoped<AuditInterceptor>();
         services.AddScoped<ProjectLockInterceptor>();
         services.AddDbContext<AppDbContext>((sp, options) =>
@@ -51,6 +52,8 @@ public static class DependencyInjection
                    .AddInterceptors(
                        // Olay interceptor'ı önce çalışır: eklediği olay kaydı denetim alanlarını da alır.
                        sp.GetRequiredService<SandikDurumOlayInterceptor>(),
+                       // Sevk kaydı ipuçlarını yakalar; kayıtlar commit sonrası ayrı bağlantıda uzlaştırılır.
+                       sp.GetRequiredService<GridSevkKaydiInterceptor>(),
                        sp.GetRequiredService<AuditInterceptor>(),
                        sp.GetRequiredService<ProjectLockInterceptor>()));
 
@@ -171,6 +174,12 @@ public static class DependencyInjection
         services.AddSingleton<ISoforKimlikKoruyucu, SoforKimlikKoruyucu>();
         services.AddScoped<IAracService, AracService>();
         services.AddScoped<ISoforService, SoforService>();
+        services.AddScoped<IGridSeferService, GridSeferService>();
+        services.AddScoped<IGridSatirSeferOkuyucu, GridSatirSeferOkuyucu>();
+        services.AddScoped<IGridSevkKaydiKapatici, GridSevkKaydiKapatici>();
+        // Sevk bağlamının durumu ayrı kayıttır: kayıt interceptor'ı DbContext'e bağımlı bağlam servisini almadan okur.
+        services.AddScoped<GridSevkBaglamDurumu>();
+        services.AddScoped<IGridSevkBaglami, GridSevkBaglami>();
     }
 
     private static void AddBackgroundJobs(this IServiceCollection services)

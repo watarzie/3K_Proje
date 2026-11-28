@@ -16,6 +16,7 @@ namespace _3K.Application.Features.GridIslemleri.Commands
         private readonly IHareketService _hareketService;
         private readonly ILookupCacheService _lookupCache;
         private readonly ISahaTamamlamaService _sahaTamamlamaService;
+        private readonly IGridSevkBaglami _sevkBaglami;
 
         public GridTopluSevkCommandHandler(
             IUnitOfWork unitOfWork,
@@ -23,7 +24,8 @@ namespace _3K.Application.Features.GridIslemleri.Commands
             IDurumHesaplaService durumHesaplaService,
             IHareketService hareketService,
             ILookupCacheService lookupCache,
-            ISahaTamamlamaService sahaTamamlamaService)
+            ISahaTamamlamaService sahaTamamlamaService,
+            IGridSevkBaglami sevkBaglami)
         {
             _unitOfWork = unitOfWork;
             _currentUserService = currentUserService;
@@ -31,6 +33,8 @@ namespace _3K.Application.Features.GridIslemleri.Commands
             _hareketService = hareketService;
             _lookupCache = lookupCache;
             _sahaTamamlamaService = sahaTamamlamaService;
+            // Grid Nakliye sevk kaydı bağlamı: kayıtlar iş commit'inden sonra uzlaştırılır, komutun kuralları değişmez.
+            _sevkBaglami = sevkBaglami;
         }
 
         public async Task<Result> Handle(GridTopluSevkCommand request, CancellationToken cancellationToken)
@@ -46,6 +50,10 @@ namespace _3K.Application.Features.GridIslemleri.Commands
         {
             if (request.CekiSatiriIdler == null || request.CekiSatiriIdler.Count == 0)
                 return Result.Failure("En az bir ürün seçilmelidir.", 400);
+
+            // Seçilen sefer satırlara dokunmadan önce doğrulanır (yoksa 404, yüklenmekte değilse 409) ve kilitlenir.
+            if (request.GridSeferiId is { } gridSeferiId)
+                await _sevkBaglami.SeferSecAsync(gridSeferiId, cancellationToken);
 
             var repo = _unitOfWork.GetRepository<CekiSatiri>();
             var satirlar = (await repo.FindAsync(cs =>
@@ -152,12 +160,14 @@ namespace _3K.Application.Features.GridIslemleri.Commands
                 }
 
                 satir.GridSevkDurumuId = (int)GridSevkDurum.SevkEdildi;
+                var oncekiSevkMiktari = satir.GridSevkMiktari;
                 await GridUcKSevkPartisiKurali.YeniPartiBaslatAsync(
                     _unitOfWork,
                     satir,
                     sevkMiktari,
                     devamSevkKarari,
                     satirIcerikleri);
+                _sevkBaglami.SatirSevkEdildi(satir.Id, devamSevkKarari.SevkPartiTuru, oncekiSevkMiktari);
                 satir.GridSevkTarihi = now;
                 satir.GridPersonelId = kullaniciId;
                 satir.GridAciklama = request.Aciklama;

@@ -327,7 +327,7 @@ public sealed class SevkSonrasiDuzeltmePostgresTests
             await using var db = Db();
             using var uow = new UnitOfWork(db, NullLogger<UnitOfWork>.Instance);
             var sonuc = await new CekiSatirlariSilCommandHandler(uow, new OrtakUser(), new DurumHesaplaService(),
-                    new SahaAktarimSilmeKorumaService(db))
+                    new SahaAktarimSilmeKorumaService(db), new _3K.Infrastructure.Services.GridNakliye.GridSevkKaydiKapatici(db))
                 .Handle(new CekiSatirlariSilCommand { CekiSatiriIds = [satirId] }, default);
             return sonuc.IsSuccess ? Result.Success() : Result.Failure(sonuc.Error!.Message, sonuc.StatusCode);
         }

@@ -16,7 +16,7 @@ public interface ISoforService
 
     /// <summary>
     /// <paramref name="tcKimlikNo"/> boşsa kimlik değişmez; doluysa değiştirilir. Kayıt yoksa 404; <paramref name="version"/>
-    /// güncel değilse ya da numara başka şoföre aitse 409.
+    /// güncel değilse ya da numara başka şoföre aitse 409. Kimliği silinmiş şoför numara girilmeden aktif edilemez (400).
     /// </summary>
     Task<SoforModeli> GuncelleAsync(
         int id, string adSoyad, string? tcKimlikNo, string? aciklama, bool aktif, uint version, CancellationToken cancellationToken);

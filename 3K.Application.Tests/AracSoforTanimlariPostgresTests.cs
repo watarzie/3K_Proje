@@ -643,11 +643,21 @@ public sealed class AracSoforTanimlariPostgresTests
             }
             await using (var db = new AppDbContext(options))
             {
-                // Kimliği silinmiş şoför boş numarayla yeniden aktif edilirse kimliksiz kalır; numara sonradan girilebilir.
-                var aktif = await SoforServisi(db).GuncelleAsync(sofor.Id, "Deneme Şoför", null, "Not", aktif: true, silinmis.Version, Ct);
-                Assert.Equal((true, false, (string?)null), (aktif.Aktif, aktif.KimlikVar, aktif.TcKimlikNoMaskeli));
-                var numarali = await SoforServisi(db).GuncelleAsync(sofor.Id, "Deneme Şoför", Tc2, "Not", aktif: true, aktif.Version, Ct);
-                Assert.Equal((true, "*********14"), (numarali.KimlikVar, numarali.TcKimlikNoMaskeli));
+                // Kimliği silinmiş şoför numara girilmeden aktif edilemez (400) ve kayıt değişmez; pasif kalırken boş
+                // numarayla güncellenebilir; numarayla aktif edilir.
+                var kimliksiz = await Assert.ThrowsAsync<IsKuraliException>(() =>
+                    SoforServisi(db).GuncelleAsync(sofor.Id, "Deneme Şoför", "  ", "Not", aktif: true, silinmis.Version, Ct));
+                Assert.Equal((400, SoforKurali.AktifEtmekIcinKimlikMesaji), (kimliksiz.StatusCode, kimliksiz.Message));
+                db.ChangeTracker.Clear();
+                var degismedi = await db.Soforler.AsNoTracking().SingleAsync(s => s.Id == sofor.Id);
+                Assert.Equal((false, (string?)null, silinmis.Version), (degismedi.Aktif, degismedi.TcKimlikNoSifreli, degismedi.Version));
+                var pasifKalan = await SoforServisi(db).GuncelleAsync(sofor.Id, "Deneme Şoför", null, "Yeni not", aktif: false, silinmis.Version, Ct);
+                Assert.Equal((false, false, "Yeni not"), (pasifKalan.Aktif, pasifKalan.KimlikVar, pasifKalan.Aciklama));
+                var numarali = await SoforServisi(db).GuncelleAsync(sofor.Id, "Deneme Şoför", Tc2, "Not", aktif: true, pasifKalan.Version, Ct);
+                Assert.Equal((true, true, "*********14"), (numarali.Aktif, numarali.KimlikVar, numarali.TcKimlikNoMaskeli));
+                // Kimlikli aktif şoförde boş numara "değişmesin" demektir.
+                var ayni = await SoforServisi(db).GuncelleAsync(sofor.Id, "Deneme Şoför", null, "Not", aktif: true, numarali.Version, Ct);
+                Assert.Equal((true, "*********14"), (ayni.KimlikVar, ayni.TcKimlikNoMaskeli));
             }
         });
     }

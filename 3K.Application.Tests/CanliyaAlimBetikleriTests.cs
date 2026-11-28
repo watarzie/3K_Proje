@@ -43,7 +43,10 @@ public sealed class CanliyaAlimBetikleriTests
     /// <summary>40: Grid Nakliye araç ve şoför tanımları (Araclar, Soforler) ve modül izinleri (5269, 5270).</summary>
     private const string AracSoforBetigi = "20261127_01_Arac_Sofor_Tanimlari";
 
-    /// <summary>Canlıda çalıştırma sırası (scripts/database/README.md, sıra 22–29, 34, 30–33, 35, 36, 37, 38, 39 ve 40).</summary>
+    /// <summary>41: Grid Nakliye seferleri ve sevk kayıtları (GridSeferleri, GridSevkKayitlari) ve ekran izni (5271).</summary>
+    private const string GridSeferleriBetigi = "20261127_02_Grid_Seferleri";
+
+    /// <summary>Canlıda çalıştırma sırası (scripts/database/README.md, sıra 22–29, 34, 30–33, 35, 36, 37, 38, 39, 40 ve 41).</summary>
     private static readonly string[] Betikler =
         [.. new[]
         {
@@ -54,12 +57,12 @@ public sealed class CanliyaAlimBetikleriTests
         }.Select(ad => $"uygulandi/2026-10/{ad}.sql"), $"uygulandi/2026-11/{VeriOnarimBetigi}.sql",
         .. YuklemeBetikleri.Select(ad => $"uygulandi/2026-11/{ad}.sql"), $"uygulandi/2026-11/{VeriOnarimBetigi35}.sql", $"uygulandi/2026-11/{VeriOnarimBetigi36}.sql",
         $"uygulandi/2026-11/{AracAileleriBetigi}.sql", $"uygulandi/2026-11/{IcSandikTipiBetigi}.sql",
-        $"bekleyen/{OzelIsAgirlikBetigi}.sql", $"bekleyen/{AracSoforBetigi}.sql"];
+        $"bekleyen/{OzelIsAgirlikBetigi}.sql", $"bekleyen/{AracSoforBetigi}.sql", $"bekleyen/{GridSeferleriBetigi}.sql"];
 
     /// <summary>Kayıt bloğu taşıyan betikler, ad sırasıyla (kayıt tablosu da ada göre okunur).</summary>
     private static readonly string[] KayitYazanlar =
         [.. YuklemeBetikleri.Append(VeriOnarimBetigi).Append(VeriOnarimBetigi35).Append(VeriOnarimBetigi36).Append(AracAileleriBetigi)
-            .Append(IcSandikTipiBetigi).Append(OzelIsAgirlikBetigi).Append(AracSoforBetigi).Order(StringComparer.Ordinal)];
+            .Append(IcSandikTipiBetigi).Append(OzelIsAgirlikBetigi).Append(AracSoforBetigi).Append(GridSeferleriBetigi).Order(StringComparer.Ordinal)];
 
     private static bool KayitYazar(string betik) => KayitYazanlar.Contains(betik);
 
@@ -87,11 +90,12 @@ public sealed class CanliyaAlimBetikleriTests
         (YetkiKodlari.YuklemePlanlama.AracYukleme, 5268, "/arac-yukleme", 5263)
     ];
 
-    /// <summary>40 numaralı betiğin izin düğümleri: kod, Id, rota, üst düğüm.</summary>
+    /// <summary>40 ve 41 numaralı betiklerin izin düğümleri: kod, Id, rota, üst düğüm.</summary>
     private static readonly (string Kod, int Id, string? Route, int? ParentId)[] GridNakliyeDugumleri =
     [
         (YetkiKodlari.GridNakliye.Modul, 5269, null, null),
-        (YetkiKodlari.GridNakliye.AracSoforTanimlari, 5270, "/arac-sofor", 5269)
+        (YetkiKodlari.GridNakliye.AracSoforTanimlari, 5270, "/arac-sofor", 5269),
+        (YetkiKodlari.GridNakliye.GridSeferleri, 5271, "/grid-seferleri", 5269)
     ];
 
     /// <summary>Önceki sürümün (master) şeması: bu sürümün eklediği tablo, kolon, kısıt ve indeksler yoktur.</summary>
@@ -123,6 +127,8 @@ public sealed class CanliyaAlimBetikleriTests
         DROP TABLE "LookupYukTurleri";
         ALTER TABLE "AmbalajIcSandikSablonlari" DROP COLUMN "Aktif";
         ALTER TABLE "FinansIsKayitlari" DROP COLUMN "NetKg", DROP COLUMN "GrossKg";
+        DROP TABLE "GridSevkKayitlari";
+        DROP TABLE "GridSeferleri";
         DROP TABLE "Araclar";
         DROP TABLE "Soforler";
         """;
@@ -180,7 +186,7 @@ public sealed class CanliyaAlimBetikleriTests
                 await CalistirAsync(db, betik);
 
             Assert.All(await BetikDurumuAsync(db), x => Assert.Equal("uygulanmış", x.Value));
-            // Betik kaydı: 30–40 kendi satırını yazar (kaynak "kayıt"); kayıt bloğundan önceki 22–29 izden tanınır.
+            // Betik kaydı: 30–41 kendi satırını yazar (kaynak "kayıt"); kayıt bloğundan önceki 22–29 izden tanınır.
             var kayitlar = await BetikKayitlariAsync(db);
             Assert.Equal(KayitYazanlar, kayitlar.Keys);
             Assert.All(await BetikKaynagiAsync(db), x => Assert.Equal(KayitYazar(x.Key) ? "kayıt" : "iz", x.Value));
@@ -242,10 +248,10 @@ public sealed class CanliyaAlimBetikleriTests
                 tipler.Select(t => (t.Id, t.AileId, t.OtomatikSecimSirasi)));
             Assert.Equal(EkipmanTohumu.Aileler.OrderBy(a => a.Id).Select(a => (a.Id, a.Ad, a.Sira)),
                 (await db.EkipmanAileleri.AsNoTracking().OrderBy(a => a.Id).Select(a => new { a.Id, a.Ad, a.Sira }).ToListAsync()).Select(a => (a.Id, a.Ad, a.Sira)));
-            // 40: Grid Nakliye grubu üst düzeyin sonunda ve rotasız; ekran onun altında; yalnız Admin W.
+            // 40 ve 41: Grid Nakliye grubu üst düzeyin sonunda ve rotasız; ekranlar onun altında; yalnız Admin W.
             var nakliye = await GridNakliyeDurumuAsync(db);
             Assert.Equal(GridNakliyeDugumleri.Select(d => (d.Id, d.Route, d.ParentId)), nakliye.Dugumler.Select(d => (d.Id, d.Route, d.ParentId)));
-            Assert.Equal(["MENU.GRID_NAKLIYE", "MENU.ARAC_SOFOR_TANIMLARI"], nakliye.Etiketler);
+            Assert.Equal(["MENU.GRID_NAKLIYE", "MENU.ARAC_SOFOR_TANIMLARI", "MENU.GRID_SEFERLERI"], nakliye.Etiketler);
             Assert.True(nakliye.Dugumler[0].Sira > (await db.MenuTanimlari.AsNoTracking()
                 .Where(m => m.ParentId == null && m.Id != 5269).MaxAsync(m => m.Sira)));
             Assert.All(nakliye.Izinler, x => Assert.Equal([(SistemRolleri.AdminId, (int)YetkiTipi.W)], x));
@@ -277,6 +283,14 @@ public sealed class CanliyaAlimBetikleriTests
             db.Soforler.Add(new Sofor { AdSoyad = "Deneme Şoför", Aktif = false });
             await db.SaveChangesAsync();
             db.ChangeTracker.Clear();
+            // 41: betiğin ilk sürümüyle kurulmuş tabloda PartiKapandi yoktu; tekrar çalıştırma kolonu ekler, var olan kayıt
+            // açık parti (false) sayılır. Şemanın modelle aynı olduğu aşağıda yine karşılaştırılır.
+            await db.Database.ExecuteSqlRawAsync("""
+                INSERT INTO "GridSevkKayitlari" ("ProjeNo", "ProjeTipiId", "BarkodNo", "UrunAciklama", "SandikNo", "BirimId", "PartiNo",
+                    "PartiTuru", "Miktar", "TeslimAlinanMiktar", "Durum", "PartiKapandi", "SevkTarihi", "CreatedDate")
+                VALUES ('PA-ESKI', 1, 'B', 'Ürün', '1', 1, 1, 1, 5, 0, 1, TRUE, now(), now());
+                ALTER TABLE "GridSevkKayitlari" DROP COLUMN "PartiKapandi";
+                """);
             foreach (var betik in Betikler)
                 await CalistirAsync(db, betik);
             Assert.Equal((3, (DateTime?)kilit), await GirisKilidiAsync(db, gecmis.KullaniciId));
@@ -314,6 +328,9 @@ public sealed class CanliyaAlimBetikleriTests
             Assert.Equal(("34ABC123", AracTipi.Cekici, true), (arac.Plaka, arac.AracTipi, arac.Aktif));
             var sofor = await db.Soforler.AsNoTracking().SingleAsync();
             Assert.Equal(("Deneme Şoför", false, (string?)null), (sofor.AdSoyad, sofor.Aktif, sofor.TcKimlikNoSifreli));
+            // 41: sonradan eklenen kolon var olan kayıtta varsayılan false.
+            var eskiKayit = await db.GridSevkKayitlari.AsNoTracking().SingleAsync();
+            Assert.Equal(("PA-ESKI", false), (eskiKayit.ProjeNo, eskiKayit.PartiKapandi));
             // Geçmiş ikinci kez aktarılmaz; dolu kapanma tarihi korunur, açık sandığınki boşalır.
             await GecmisAktarildiAsync(db, gecmis, elleTarih);
             var iz = await db.SahaTasimaKalemleri.AsNoTracking().SingleAsync();

@@ -12,5 +12,11 @@ namespace _3K.Application.Features.GridIslemleri.Commands
         public int ProjeId { get; set; }
         public List<int> CekiSatiriIdler { get; set; } = new();
         public string? Aciklama { get; set; }
+
+        /// <summary>
+        /// İsteğe bağlı Grid seferi (Grid Nakliye): sevk edilen satırların kayıtları bu sefere yazılır. Sefer yoksa 404,
+        /// yüklenmekte değilse 409; denetim satırlara dokunmadan önce yapılır. Gönderilmezse komut bugünkü gibi çalışır.
+        /// </summary>
+        public int? GridSeferiId { get; set; }
     }
 }

@@ -14,6 +14,7 @@
 - [6. Sandık kapatma, nihai sevkiyat, silme ve raporlar](#sandik)
 - [7. Grid kuralları](#grid)
   - [7.19. Grid Nakliye: araç ve şoför tanımları](#grid-nakliye)
+  - [7.20. Grid Nakliye: Grid seferleri ve sevk kayıtları](#grid-seferleri)
 - [8. 3K karşılama kuralları](#uck)
 - [9. Kaynak, tahsis, taşıma ve çeki güncelleme kuralları](#kaynak-tahsis)
 - [10. Kullanıcı senaryoları: sonuç nasıl okunmalı?](#ornekler)
@@ -31,7 +32,7 @@ Bu doküman, mevcut backend ve önyüzün **uyguladığı davranışların** yaz
 - **U-…:** 3K kuralları.
 - **K-…:** kaynak, tahsis ve revizyon kuralları.
 - **YK-…:** araç yükleme (saha) kuralları (bölüm 6.4).
-- **GN-…:** Grid Nakliye araç ve şoför tanımları (bölüm 7.19). Bu tanımlar kendi başına Grid/3K kuralı değildir. Grid sevkine bağlanacakları için aşağıdaki kapsam dışı notuna rağmen bu katalogda tutulur.
+- **GN-…:** Grid Nakliye: araç ve şoför tanımları (bölüm 7.19, GN-01–GN-13), Grid seferleri ve sevk kayıtları (bölüm 7.20, GN-14–GN-28). Bunlar kendi başına Grid/3K kuralı değildir ve Grid/3K sayaçlarını değiştirmez. Grid sevkine bağlı oldukları için aşağıdaki kapsam dışı notuna rağmen bu katalogda tutulur.
 - **“Mevcut uygulama farkı”** olarak belirtilen yerler, farklı işlem yollarının aynı kontrolü uygulamadığını gösterir. Bunlar tek bir ideal kurala dönüştürülerek gizlenmemiştir.
 - Kod referansları belge hazırlanırken incelenen sürüme aittir; ileride satır numaraları değişebilir.
 - Yerel veritabanı yapılandırmaları ayrıca tarihli bir anlık görüntü olarak verilmiştir. Kalıcı ürün politikası değildir.
@@ -736,7 +737,7 @@ Gelecek tasarım önerisi değildir; mevcut uygulamanın denetlenebilir bir foto
 
 ### 7.4. Tekil Grid durum güncelleme
 
-**G-010 `[KOD]` — Komut alanları.** Ürün ve proje kimliği, yeni Grid durumu, opsiyonel Grid gelen/Trafo/sevk miktarları, opsiyonel sevk durumu ve açıklama alınır. Kaynak: [GridDurumGuncelleCommand.cs:10](C:/Users/Watarzie/source/repos/3K_Proje/3K.Application/Features/GridIslemleri/Commands/GridDurumGuncelleCommand.cs:10).
+**G-010 `[KOD]` — Komut alanları.** Ürün ve proje kimliği, yeni Grid durumu, opsiyonel Grid gelen/Trafo/sevk miktarları, opsiyonel sevk durumu ve açıklama alınır. 28.11.2026'dan beri isteğe bağlı `gridSeferiId` de alınır; yalnız gerçek sevkte işlenir, gönderilmezse komut aynen çalışır (bkz. GN-20). Kaynak: [GridDurumGuncelleCommand.cs:10](C:/Users/Watarzie/source/repos/3K_Proje/3K.Application/Features/GridIslemleri/Commands/GridDurumGuncelleCommand.cs:10).
 
 **G-011 `[KOD]` — Sayısal doğrulama hassasiyeti.** Kimlikler pozitif olmalı; üç miktar alanı en çok 14 tam + 4 ondalık basamak kabul eder; pozitif sevk miktarı verilirse sevk durumu “Sevk Edildi” olmalıdır. Kaynak: [GridValidators.cs:7](C:/Users/Watarzie/source/repos/3K_Proje/3K.Application/Features/GridIslemleri/Validators/GridValidators.cs:7).
 
@@ -813,7 +814,7 @@ Gelecek tasarım önerisi değildir; mevcut uygulamanın denetlenebilir bir foto
 
 ### 7.7. Toplu Grid sevki
 
-**G-047 `[KOD]` — Toplu sevk miktarı satır tipine göre seçilir.** Normal ilk akışta istenen toplam; Trafo satırında yalnız Grid gelen; devam akışında merkezi kararın üst sınırı sevk edilir. Kaynak: [GridTopluSevkCommandHandler.cs:101](C:/Users/Watarzie/source/repos/3K_Proje/3K.Application/Features/GridIslemleri/Commands/GridTopluSevkCommandHandler.cs:101).
+**G-047 `[KOD]` — Toplu sevk miktarı satır tipine göre seçilir.** Normal ilk akışta istenen toplam; Trafo satırında yalnız Grid gelen; devam akışında merkezi kararın üst sınırı sevk edilir. 28.11.2026'dan beri komut isteğe bağlı `gridSeferiId` alır; sevk edilen bütün satırların kaydı o sefere yazılır, sevk miktarı ve atlama kuralları değişmez (bkz. GN-20). Kaynak: [GridTopluSevkCommandHandler.cs:101](C:/Users/Watarzie/source/repos/3K_Proje/3K.Application/Features/GridIslemleri/Commands/GridTopluSevkCommandHandler.cs:101).
 
 **G-048 `[KOD]` — Normal toplu sevk satırı Tam Geldi'ye taşır.** Devam olmayan ve Trafo olmayan satırda Grid Tam Geldi, Grid gelen istenen, Trafo 0 yapılır; sonra aktif parti başlatılır. Kaynak: [GridTopluSevkCommandHandler.cs:111](C:/Users/Watarzie/source/repos/3K_Proje/3K.Application/Features/GridIslemleri/Commands/GridTopluSevkCommandHandler.cs:111).
 
@@ -954,7 +955,7 @@ Gelecek tasarım önerisi değildir; mevcut uygulamanın denetlenebilir bir foto
 | Tekil sıfırlama | Engeller | Engeller | Özel blok yok | Engeller | Yok |
 | Toplu sıfırlama | Seçimin tümünü engeller | Seçimin tümünü engeller | Özel blok yok | Satırı atlar | Var |
 
-Matristeki davranışların kaynakları G-013–G-016, G-049–G-061 ve G-063–G-065'te verilmiştir.
+Matristeki davranışların kaynakları G-013–G-016, G-049–G-061 ve G-063–G-065'te verilmiştir. Grid seferi seçimi (28.11.2026, bölüm 7.20) bu matrisi değiştirmez: tekil ve toplu sevk aynı engellere ve kısmi başarı kuralına uyar.
 
 ### 7.16. Talep Formu çıktı akışı
 
@@ -992,7 +993,7 @@ Davranış değişikliği yapılacaksa önce ilgili G-numarası hedeflenmeli, te
 
 ### 7.19. Grid Nakliye: araç ve şoför tanımları (27.11.2026)
 
-Grid Nakliye modülünün ilk adımı şirketin kendi araç ve şoför kartlarıdır. Bu kartlar Grid ya da 3K miktarlarını, durumlarını ve sevk kayıtlarını değiştirmez; Grid sevkine bağlanacakları için bu katalogda tutulur (bağlantı henüz yoktur). Uçlar `api/araclar` ve `api/soforler`, ekran `/arac-sofor` rotasındadır. Şema ve izin `scripts/database/bekleyen/20261127_01_Arac_Sofor_Tanimlari.sql` (README sıra 40) ile kurulur.
+Grid Nakliye modülünün ilk adımı şirketin kendi araç ve şoför kartlarıdır. Bu kartlar Grid ya da 3K miktarlarını ve durumlarını değiştirmez. Faz 2'de (28.11.2026) Grid sevkine Grid seferi üzerinden bağlandılar: sefer bir araç ve bir şoförle açılır (bölüm 7.20). Uçlar `api/araclar` ve `api/soforler`, ekran `/arac-sofor` rotasındadır. Şema ve izin `scripts/database/bekleyen/20261127_01_Arac_Sofor_Tanimlari.sql` (README sıra 40) ile kurulur.
 
 **GN-01 — Araç plakası normalize saklanır ve benzersizdir (27.11.2026).** `AracKurali.PlakaNormalize` önce Türkçe `ı`, `İ` ve `i` harflerini `I` yapar. Sonra `AracPlakaKurali.Normalize` boşluğu ve tireyi atar, harfleri büyütür.
 - "34 abc 123", "34-ABC-123" ve "34 abı 123" / "34 ABİ 123" aynı araçtır. Saklanan değer `34ABC123` biçimindedir. Yanıttaki `plakaGosterim` Türk plakası biçimindedir ("34 ABC 123"); plaka bu biçime uymuyorsa normalize hâli gösterilir.
@@ -1048,7 +1049,7 @@ Grid Nakliye modülünün ilk adımı şirketin kendi araç ve şoför kartları
 - Şoför aktifse 409 döner ("…önce şoförü pasife alın."). Eski sürüm 409, olmayan kayıt 404 alır.
 - Silme şifreli değeri ve son iki haneyi boşaltır; ad soyad, açıklama ve pasiflik kalır. Silinen numara başka şoföre verilebilir.
 - Kimlik zaten boşsa istek 200 döner, hiçbir şey yazılmaz (sürüm değişmez) ve iz bırakılmaz.
-- **Açık soru (kullanıcı kararı bekleniyor):** Kimliği silinmiş şoför, TC kimlik numarası girilmeden yeniden aktif edilebiliyor. Güncellemede boş numara "değişmesin" sayıldığı için (GN-08) şoför kimliksiz aktif kalır; numara sonradan girilebilir.
+- **Yeniden aktif etme (kullanıcı kararı, 27.11.2026):** Kimliği silinmiş şoför `aktif: true` ile güncellenirken `tcKimlikNo` boşsa 400 döner ("Şoförü aktif etmek için TC kimlik numarası girilmelidir.") ve kayıt değişmez; numara girilerek aktif edilir. Pasif kalan kimliksiz şoför boş numarayla güncellenebilir; kimlikli şoförde boş numara yine "değişmesin" demektir (GN-08). Kural tek yerdedir: `SoforKurali.AktifEtmeKimligiGecerli`.
 
 **GN-10 — Kimliğin değiştirilmesi ve silinmesi numarasız iz bırakır (27.11.2026).**
 - TC kimlik numarası değişince ya da silinince servis loguna Warning yazılır: "Şoför {SoforId} kimlik bilgisi değiştirildi/silindi; işlemi yapan kullanıcı {KullaniciId}." Numara ve maske yazılmaz.
@@ -1063,7 +1064,7 @@ Grid Nakliye modülünün ilk adımı şirketin kendi araç ve şoför kartları
 - Ayrıntı: [Kişisel veri ve hata logu maskesi](../guvenlik/KISISEL_VERI_VE_LOG_MASKESI.md).
 
 **GN-12 — Araç ve şoför tanımları ayrı izindir: `arac-sofor-tanimlari` R listeler, W yazar; onaya bağlanmaz (27.11.2026).**
-- **R:** İki liste. **W:** Araç ekleme/güncelleme, şoför ekleme/güncelleme ve kimlik silme. Yedi isteğin hepsi yalnız bu kodu ister (`YetkiKodlari.GridNakliye.AracSoforTanimlari`) ve proje tipinden bağımsızdır.
+- **R:** İki liste. **W:** Araç ekleme/güncelleme, şoför ekleme/güncelleme ve kimlik silme. Yedi isteğin hepsi yalnız bu kodu ister (`YetkiKodlari.GridNakliye.AracSoforTanimlari`) ve proje tipinden bağımsızdır. Sefer penceresinin araç/şoför seçenekleri ayrı uçtan gelir (`GET api/grid-seferleri/secenekler`, `grid-seferleri` W).
 - **Düğüm:** Id 5270, rota `/arac-sofor`, `MENU.ARAC_SOFOR_TANIMLARI`. Üst düğümü `grid-nakliye`dir (Id 5269, `MENU.GRID_NAKLIYE`; kenar menü grubu, rotasız, üst düzeyin sonunda). Üst düğüm tavandır (Y-03): role W verilmesi için `grid-nakliye` de W olmalıdır.
 - **Onay yok:** İstekler `IRequireApproval` / `IAlwaysRequireApproval` / `IApprovalOperation` uygulamaz, 202 dönmez. Böylece TC kimlik numarası taşıyan istek gövdesi onay kuyruğuna yazılmaz.
 - Betik (40) yalnız Admin rolüne W verir; diğer roller rol yönetiminden eklenir, verilmiş izin betiğin tekrarında değişmez.
@@ -1075,6 +1076,115 @@ Grid Nakliye modülünün ilk adımı şirketin kendi araç ve şoför kartları
 - **Kimlik silme:** Düğmesi yalnız pasif ve kimliği kayıtlı şoförde görünür.
 
 Kaynak: [AracSoforKurallari.cs](../../3K.Core/Models/AracSoforKurallari.cs), [TcKimlikNoKurali.cs](../../3K.Core/Models/TcKimlikNoKurali.cs), [AracSoforModelleri.cs](../../3K.Core/Models/AracSoforModelleri.cs), [GridNakliyeEntities.cs](../../3K.Core/Entities/GridNakliyeEntities.cs), [AracCommands.cs](../../3K.Application/Features/GridNakliyeIslemleri/Commands/AracCommands.cs), [SoforCommands.cs](../../3K.Application/Features/GridNakliyeIslemleri/Commands/SoforCommands.cs), [AracSoforQueries.cs](../../3K.Application/Features/GridNakliyeIslemleri/Queries/AracSoforQueries.cs), [AracSoforValidators.cs](../../3K.Application/Features/GridNakliyeIslemleri/Validators/AracSoforValidators.cs), [IstekGirdisi.cs](../../3K.Application/Behaviors/IstekGirdisi.cs), [LogdaRakamGizleAttribute.cs](../../3K.Application/Common/LogdaRakamGizleAttribute.cs), [AracService.cs](../../3K.Infrastructure/Services/GridNakliye/AracService.cs), [SoforService.cs](../../3K.Infrastructure/Services/GridNakliye/SoforService.cs), [SoforKimlikKoruyucu.cs](../../3K.Infrastructure/Services/GridNakliye/SoforKimlikKoruyucu.cs), [GridNakliyeModelBuilderExtensions.cs](../../3K.Infrastructure/Data/GridNakliyeModelBuilderExtensions.cs), [AraclarController.cs](../../3K_API/Controllers/AraclarController.cs), [SoforlerController.cs](../../3K_API/Controllers/SoforlerController.cs), [20261127_01_Arac_Sofor_Tanimlari.sql](../../scripts/database/bekleyen/20261127_01_Arac_Sofor_Tanimlari.sql); ön yüz `_onyuz/src/app/features/grid-nakliye/` (`ortak/tc-kimlik-no.ts`, `ortak/arac-sofor-formlari.ts`, `sofor-listesi`, `sofor-duzenle`).
+
+<a id="grid-seferleri"></a>
+
+### 7.20. Grid Nakliye: Grid seferleri ve sevk kayıtları (28.11.2026)
+
+Grid seferi, şirket aracının Grid'den 3K'ya yaptığı bir taşımadır: araç, şoför ve durum taşır. Grid sevk kaydı, çeki satırının bir Grid sevk partisinin (tamamının ya da bir parçasının) hangi sefere konduğunu, sefer seçilmediyse sefersiz gittiğini yazar. Bir parti birden çok kayda bölünebilir: 10 ürünün 6'sı A aracıyla, 4'ü B aracıyla gidebilir. Proje sevkiyatlarıyla (3K → müşteri, `SevkSeferi`, Sevkiyatlar ekranı, `SevkSeferiKurali`) ilgisi yoktur. Uçlar `api/grid-seferleri`, ekranlar `/grid-seferleri` ve `/grid-seferleri/:id` rotasındadır. Şema ve izin `scripts/database/bekleyen/20261127_02_Grid_Seferleri.sql` (README sıra 41) ile kurulur. Sefersiz sevki sonradan sefere bağlama, kaydı seferden sefere taşıma, irsaliye ve raporlar Faz 3'tedir; bu fazda yoktur.
+
+Enum sayıları API sözleşmesidir ve veritabanı kısıtlarıyla aynıdır. `GridSeferDurum`: 1 Yükleniyor, 2 Yolda, 3 İptal. `GridSevkKaydiDurum`: 1 Yolda, 2 Teslim Alındı, 3 Eksik Teslim, 4 Teslim Alınmadı, 5 Geri Alındı. `GridSevkPartiTuru`: 1 İlk Sevk, 2 Parçalı Devam, 3 Eksik Tamamlama, 4 Yeniden Sevk, 5 Transfer Telafisi, 6 Bilinmiyor. "Etkin kayıt" Geri Alındı olmayan kayıttır; sefer toplamlarına ve parti toplamına yalnız etkin kayıtlar girer.
+
+**GN-14 — Sefer bir aktif araç ve aktif, kimliği kayıtlı bir şoförle Yükleniyor durumunda açılır (28.11.2026).** `POST api/grid-seferleri`, gövde `{ aracId, soforId, aciklama? }`.
+- **Denetim:** `aracId` ve `soforId` zorunludur (doğrulayıcı). Araç yoksa ya da pasifse, şoför yoksa ya da pasifse 400 döner. Şoförün TC kimlik numarası kayıtlı değilse de 400 döner ("Şoförün TC kimlik numarası kayıtlı değil…"). Kimlik yalnız varlığıyla (`TcKimlikNoSonIki` dolu) denetlenir, şifreli değer okunmaz. Açıklama en fazla 500 karakterdir, kırpılarak saklanır.
+- **Numara:** `SeferNo` = `GS-{yıl}-{sıra:D6}` (ör. `GS-2026-000001`). Yıl oluşturma anının `TurkeyTime` yılıdır; sıra o yılın son numarasından devam eder, yıl değişince 1'den başlar. Proje sevkiyatlarının numarası bu sırayı etkilemez. Numara benzersizdir (`IX_GridSeferleri_SeferNo`): aynı anda açılan iki sefer aynı numarayı alırsa ikincisi 409 alır ("…tekrar deneyin").
+- **Kopyalar:** Araç plakası (normalize hâliyle, GN-01) ve şoför ad soyadı sefere kopyalanır. Yanıtta plaka gösterim biçimindedir ("34 ABC 123"). Seferde TC kimlik numarası, maskesi ya da şifreli değeri yoktur. Açan kullanıcı yalnız iz olarak yazılır.
+- Sefer silinmez; silme ucu yoktur. Sefer komutları onaya bağlanmaz (202 yok). Hareket geçmişine sefer bilgisi yazılmaz.
+
+**GN-15 — Sefer yalnız Yükleniyor iken düzenlenir; araç ya da şoför değişmediyse aktiflik yeniden denetlenmez (28.11.2026).** `PUT api/grid-seferleri/{id}`, gövde `{ aracId, soforId, aciklama?, version }`; kimlik rotadan gelir.
+- Yolda ya da İptal seferi düzenleme 409 alır ("Yola çıkmış ya da iptal edilmiş sefer düzenlenemez.").
+- Araç ve şoför aynı kaldıysa yalnız açıklama değişir; araç sonradan pasife alınmış olsa da düzenleme yapılır. Araç ya da şoförden biri değiştiyse ikisi de GN-14 kurallarıyla yeniden denetlenir ve plaka/ad soyad kopyaları yenilenir. Yola çıkmış ya da iptal edilmiş seferin kopyaları değişmez; şoför kartında ad değişse de eski seferde eski ad kalır.
+- `version` ekranın okuduğu `xmin` değeridir. 0 ise 400 döner. Kayıttaki sürümden farklıysa ya da okuma ile yazma arasında sefer değiştiyse 409 döner ("Kayıt başka bir kullanıcı tarafından değiştirildi…"). Olmayan sefer 404 alır. Bu sürüm kuralı yola çıkış ve iptalde de aynıdır.
+
+**GN-16 — Yola çıkış ekranda görülen yükle yapılır; seferli sevk seferin sürümünü değiştirir (28.11.2026).** `POST api/grid-seferleri/{id}/yola-cikti`, gövde `{ version, kalemSayisi, toplamMiktar }`.
+- Yalnız Yükleniyor sefer yola çıkar; değilse 409. Seferde Yolda durumunda en az bir kayıt olmalıdır; yoksa 409 ("…boş sefer yola çıkamaz.").
+- `kalemSayisi` ve `toplamMiktar` zorunludur ve 0'dan küçük olamaz (doğrulayıcı 400; doğrulayıcı atlanırsa handler yine 400 döner). Değerler seferin o anki özetiyle (GN-19, bütün proje tipleri dahil) aynı değilse 409 döner ("Sefere arada kalem eklendi ya da çıkarıldı; ekranı yenileyin.").
+- Başarıda durum Yolda olur, `cikisTarihi` = `TurkeyTime.Now` ve çıkaran kullanıcı yazılır. Geri alma yoktur. Yola çıkmış sefere sevk eklenemez (GN-20).
+- **Sürüm:** Sefere yeni kayıt yazan her commit sonrası uzlaştırma (GN-22) seferi `FOR UPDATE` ile okur ve güncelleme tarihini yazar. Bu yüzden seferli her sevk seferin `version` değerini değiştirir: ekranda eski sürümle kalmış düzenleme, yola çıkış ve iptal 409 alır, ekran yenilenmelidir. Aynı anda seferi okumuş Serializable bir iptal ya da yola çıkış serileştirme hatasıyla (409) durur. Kayıt azaltma, teslim dağıtımı ve kapanış sefer satırına dokunmaz, sürümü değiştirmez. Yük karşılaştırması bu yüzden sürümden ayrı yapılır.
+- Seferde kalan kayıtlar yola çıktıktan sonra da uzlaştırılır: 3K teslimi, azaltma ve parti kapanışı kayıtların miktarını ve durumunu değiştirebilir.
+
+**GN-17 — Sefer yalnız Yükleniyor iken ve etkin kaydı yokken, gerekçeyle iptal edilir (28.11.2026).** `POST api/grid-seferleri/{id}/iptal`, gövde `{ gerekce, version }`.
+- Gerekçe kırpılmış hâliyle 5–500 karakterdir; değilse 400. Kırpılmış gerekçe saklanır.
+- Yükleniyor olmayan sefer 409 alır. Seferde etkin (Geri Alındı olmayan) kayıt varsa 409 döner ("…önce sevkleri geri alın, sonra seferi iptal edin."). Kısmen teslim alınmış (Eksik Teslim) ya da Teslim Alınmadı kayıt etkin sayılır; böyle yük kalan sefer iptal edilemez.
+- İptal edilen sefer yola çıkmaz, düzenlenmez, yeniden iptal edilmez (409) ve sevk almaz (GN-20).
+
+**GN-18 — Sefer ekranı `grid-seferleri` iznidir; sevk penceresindeki açık sefer listesi Grid sevk izniyle de açılır (28.11.2026).**
+- **Düğüm:** Id 5271, kod `grid-seferleri` (`YetkiKodlari.GridNakliye.GridSeferleri`), rota `/grid-seferleri`, `MENU.GRID_SEFERLERI`, ikon `ri-route-line`, üst düğüm `grid-nakliye` (5269). Üst düğüm tavandır (Y-03). Betik (41) yalnız Admin rolüne W verir; diğer roller rol yönetiminden eklenir.
+- **R:** Liste (`GET api/grid-seferleri`) ve detay (`GET api/grid-seferleri/{id}`). **W:** Açma, düzenleme, yola çıkış, iptal ve sefer penceresinin seçenekleri (`GET api/grid-seferleri/secenekler`).
+- **Açık sefer listesi** (`GET api/grid-seferleri/acik`): `grid-modulu` W, `saha-grid-modulu` W, `yedek-grid-modulu` W ve `grid-seferleri` R'den **biri** yeterlidir (Any). Sevk eden Grid personeli sefer ekranını görmeyebilir.
+- **Sevk komutlarının izni değişmez:** `gridSeferiId` taşıyan tekil ve toplu sevk projenin gerçek tipinin Grid W'sini ister; sefer seçmek ayrıca `grid-seferleri` istemez.
+- **Araç/şoför tanım listeleri** (`api/araclar`, `api/soforler`) yine yalnız `arac-sofor-tanimlari` R ister (GN-12). Sefer penceresi araç ve şoförü `secenekler` ucundan alır.
+- İsteklerin hiçbiri onaya bağlanmaz.
+
+**GN-19 — Sefer listesi sunucuda süzülür ve sayfalanır; detaydaki kayıtlar kullanıcının Grid R'si olan proje tipleriyle sınırlıdır (28.11.2026).**
+- **Liste:** En yeni önce, sunucuda sayfalı (`SayfaKurali`: varsayılan 25, en fazla 100). Süzgeçler: `durum`, `baslangic`/`bitis` (oluşturma günü, iki uç dahil; bitiş başlangıçtan önceyse 400), `arama` (en fazla 100 karakter; joker karakterler düz metin). Arama sefer no, normalize plaka ("34 abc" bulur), şoför ad soyad ve kayıtlardaki proje no'da yapılır.
+- **Özet sayılar** etkin kayıtlardandır: proje sayısı (farklı proje no), kalem sayısı (farklı çeki satırı; satırı silinmiş kayıt ayrı sayılır), toplam miktar, teslim alınan miktar ve Yolda kalem sayısı. Geri Alındı kayıt sayılmaz.
+- **Proje tipi sınırı:** Bir araç birden çok projenin yükünü taşıyabilir; sefer ekranı izni tek başına proje tipinin Grid verisini açmaz. Detaydaki kayıtlar yalnız kullanıcının Grid R'si olan tiplerden döner (`grid-modulu`, `saha-grid-modulu`, `yedek-grid-modulu`; `GridSeferGorunurlugu`). Tip, `ProjeId` doluysa `Projeler`'den, proje silinmişse kayıttaki kopyadan okunur. Görünmeyen etkin kayıtların yalnız sayısı döner (`gizliKalemSayisi`). Özet sayılar araç yükünün tamamıdır (görünmeyenler dahil) ve yola çıkış karşılaştırması (GN-16) bunlarla yapılır. Listede proje no eşleşmesi de yalnız görünür tiplerde aranır.
+- **Detay kayıtları:** Geri Alındı dahil, sayfasız (tek seferin alt satırları); proje no, doğal sandık no ve sevk tarihi sırasıyla. Her kayıtta proje no, proje tipi, barkod, ürün açıklaması, sandık no ve birim kopyası vardır; satır ya da proje silinmişse `cekiSatiriId`/`projeId` boştur.
+- **Açık sefer listesi:** Yalnız Yükleniyor seferler, en yeni önce, en çok 100; her seçenekte sefer no, plaka, şoför ad soyad ve etkin kalem sayısı.
+- **Seçenekler:** Yalnız aktif araçlar (plakaya göre, gösterim biçiminde) ve yalnız aktif ve kimliği kayıtlı şoförler (ad soyada göre; kimlik bilgisi yok). Sayfasızdır.
+
+**GN-20 — Sevkte sefer isteğe bağlıdır ve yalnız gerçek sevkte işlenir (28.11.2026).** `PUT api/Grid/durum-guncelle` ve `POST api/Grid/toplu-sevk` gövdesinde `gridSeferiId?: number` (G-010, G-047).
+- **Gönderilmezse** komut bugünkü gibi çalışır: sonuç, sayaçlar ve hareket açıklaması aynıdır; yalnız sefersiz sevk kaydı yazılır.
+- **Gönderilirse** pozitif olmalıdır (doğrulayıcı 400). Sefer yoksa 404, Yükleniyor değilse 409 döner ("Sefer yola çıkmış ya da iptal edilmiş; sevk eklenemez."). Denetim satırlara dokunmadan önce yapılır; reddedilen istekte satır ve kayıt değişmez. Sefer satırı sevk transaction'ı bitene kadar `FOR UPDATE` ile kilitlenir: aynı anda yola çıkarılan ya da iptal edilen sefere sevk eklenmez.
+- **Gerçek sevk:** Tekil komutta Grid sevk durumu Sevk Edildi ve sevk miktarı > 0 ise; toplu sevkte her zaman. Sevk olmayan tekil istekte (ör. Gelmedi, İptal) gönderilen sefer sessizce yok sayılır; yeni ret yoktur.
+- Sefer seçimi sevk kurallarını (G-010–G-052, 7.15) değiştirmez. Toplu sevkte atlanan satırın kaydı yazılmaz.
+- Hareket geçmişine sefer bilgisi yazılmaz: Grid mal kabul listesi hareket açıklamasının sonundaki `| Gelen: N` ekini okur (G-115) ve açıklama değişmemelidir.
+
+**GN-21 — Sevk kaydı Grid/3K sayaçlarının girdisi değildir; Grid ve 3K kuralları değişmedi (28.11.2026).**
+- Kayıtlar yalnız iz ve gösterim kaynağıdır. `GridSevkMiktari`, `AktifGridSevkKarsilananMiktari`, `AktifGridSevkPartisiErkenSonuclandirildiMi`, `GelenMiktar`, `YenidenSevkGerekliAdet` ve genel durum hesapları kayıtları okumaz. Kayıtlar satırın bu alanlarından türetilir.
+- G-031–G-045 (mutlak sevk düzeltmesi, legacy parti, devam türleri), G-112 (Grid'de bekleyen), 7.15 matrisi ve bölüm 8'in aktif parti yaşam döngüsü (8.5, 8.6) değişmedi. Kayıt kuralları bu kuralların sonucunu izler.
+- Kayıtlı ve kayıtsız (interceptor'sız) koşan aynı komutlar aynı sonucu, aynı sayaçları ve aynı hareket açıklamasını üretir (testle ölçüldü).
+
+**GN-22 — Kayıtlar iş commit'inden sonra ayrı bir adımda, satırın güncel değerleriyle durum tabanlı uzlaştırılır (28.11.2026).**
+- **Tek yazım noktası:** Satırın parti alanlarını çok sayıda yol yazar (Grid tekil/toplu sevk, Gelmedi/İptal/Siparişte, Grid sıfırlama, 3K teslim ve geri alma, ürün güncelleme, çeki revizyonu, taşıma). Handler'lara kayıt kodu eklenmedi. `GridSevkKaydiInterceptor` kaydetme anında yalnız parti alanı değişen satırların kimliğini ve ipucunu bellekte yakalar. İpucu eski/yeni parti değerleri, sevk komutunun seçtiği sefer ve parti türüdür. Parti alanları: `GridSevkMiktari`, karşılanan, erken sonuç bayrağı; sayaçsız eski parti için `UcKDurumuId` ve `GelenMiktar`. Yeni eklenen satırın partisi olmaz.
+- **İş transaction'ı kayıt tablosunu ne okur ne yazar.** Grid/3K handler'ları Serializable çalışır; ortak bir tabloya dokunmak farklı satırlardaki eşzamanlı işlemleri birbirine 409 ile düşürebilirdi.
+- **Commit sonrası:** Transaction commit edilince (transaction yoksa kaydetmeden sonra) `GridSevkKaydiUzlastirici` ayrı bir bağlantıda kısa READ COMMITTED transaction'lar açar. En çok 500 satırlık parçalar hâlinde, satır başına `pg_advisory_xact_lock` alır ve satırların güncel parti değerlerini okur. Satırın en büyük parti numaralı kayıtlarını `GridSevkKaydiKurali.Uzlastir` ile günceller. İş geri alınırsa (başarısız `Result` dâhil) uzlaştırma koşmaz.
+- **Durum tabanlı ve tekrarlanabilir:** Sonuç güncel değerlerden çıkar; aynı uzlaştırma ikinci kez koşarsa hiçbir şey yazmaz. İpucu yalnız partinin yeni mi aynı partinin düzeltmesi mi olduğunu ve yeni kaydın seferini/türünü belirler. İpucunun tazeliği saate değil değerlere bakar: commit'in yazdığı parti alanları satırın güncel değerleriyle aynıysa ipucu tazedir. Eskimiş ipucu yeni parti açmaz, sefer ve tür vermez.
+- **Hata davranışı:** Uzlaştırma hata verirse Grid/3K isteği başarılı kalır. Kayıt tablosu yoksa (betik 41 uygulanmamış) da böyledir. Numarasız bir Error yazılır (yalnız satır sayısı; satır kimliği ya da kişisel veri yok). Satırın bir sonraki Grid/3K kaydetmesi parti toplamını ve teslim durumunu güncel durumdan onarır; bu işlemin sefer ve parti ayrımı kaybolabilir (GN-26).
+- **Sefer arada değiştiyse:** Sevk commit'i ile uzlaştırma arasında sefer iptal edildi ya da yola çıktıysa yeni kayıt sefersiz yazılır ve Warning loglanır.
+
+**GN-23 — Yeni parti yalnız sevk komutunun devam kararıyla ya da açık parti yokken açılır; diğer miktar değişiklikleri aynı partinin düzeltmesidir (28.11.2026).**
+- **Parti numarası** satır başına 1'den artar. Bir partinin kayıtları aynı `PartiNo`'yu taşır; satırın aktif partisi en büyük parti numarasıdır.
+- **Yeni parti:** İki durumda açılır. (a) Sevk komutu devam kararıyla (İlk Sevk dışındaki tür, G-039–G-042) partiyi yazar; miktar aynı görünse de yeni partidir. (b) Satırda açık parti yokken (önceki parti yok/0, ya da önceki parti kapanmış) miktar yazılır. Önce açık parti son uzlaştırılmış değerleriyle kapanır (GN-24), sonra `PartiNo + 1` ile parti miktarı kadar tek kayıt yazılır: taze sevk ipucunda seçili sefere, aksi hâlde sefersiz.
+- **Aynı partide mutlak düzeltme (G-031, G-033):** Fark = güncel `GridSevkMiktari` − partinin etkin kayıtlarının toplamı. Fark > 0 ise fark kadar yeni kayıt yazılır. Kayıt, miktarı değiştiren taze ipucunda seçili sefere, aksi hâlde sefersiz yazılır; parti numarası ve türü aynı kalır. Fark < 0 ise azalış en yeni kayıttan başlayarak düşülür. Tamamı düşülen kayıt Geri Alındı olur ve miktarı iz için kalır.
+- **Sevk komutu dışındaki yollar** (saha ürün güncellemesi, revizyon, taşıma, 3K) parti miktarını değiştirirse bu aynı partinin düzeltmesidir; her düzenleme yeni sefersiz parti açmaz.
+- **Değişmez:** Her uzlaştırmadan sonra açık parti için etkin kayıtların toplamı `GridSevkMiktari`'dır. `GridSevkMiktari` değişmediyse yeni kayıt yazılmaz (aynı miktarın tekrarı, yalnız 3K işlemi).
+- **Parti türü** sevk komutunun devam kararından gelir (`GridUcKDevamSevkKarari.SevkPartiTuru`; üst sınırı 0 olan karar İlk Sevk sayılır). Sevk komutu dışındaki yolda ilk partide İlk Sevk, sonrakilerde Bilinmiyor yazılır.
+- Ondalıklı miktar (G-034) kayıtlarda korunur.
+
+**GN-24 — Karşılanan miktar partinin etkin kayıtlarına eskiden yeniye (FIFO) dağıtılır; durum partiden türetilir (28.11.2026).**
+- **Karşılanan:** Aktif partinin karşılananı `GridSahaBekleyenKurali.AktifPartidenKarsilananMiktar` ile okunur ve [0, parti miktarı] aralığına çekilir. Sayaçsız (null) eski partide G-112 istisnası aynen uygulanır: 3K Tam/Fazla Geldi ve `GelenMiktar = GridSevkMiktari` ise partinin tamamı, değilse 0.
+- **Dağıtım:** Her uzlaştırmada karşılanan etkin kayıtlara kimlik sırasıyla (eskiden yeniye) dağıtılır → `teslimAlinanMiktar`. Örnek: 6 A + 4 B, 3K Eksik Geldi 7 → A 6/6, B 1/4.
+- **Durum:** Alınan = miktar ise Teslim Alındı. Değilse parti erken sonuçlanmışsa alınan > 0 için Eksik Teslim, 0 için Teslim Alınmadı; parti erken sonuçlanmamışsa Yolda.
+- **3K geri alma:** 3K geri alması ya da sıfırlaması partiyi yeniden açarsa kayıtlar Yolda'ya ve 0 teslime döner.
+- **Yenilenen parti:** Yeni parti açılınca eski partinin kayıtları son uzlaştırılmış teslimleriyle kapanır (`PartiKapandi`): tamamı alınan Teslim Alındı, kısmen alınan Eksik Teslim, hiç alınmayan Teslim Alınmadı. Kapanan parti sonradan değişmez.
+
+**GN-25 — Kayıtlar silinmez: temizlenen partide teslimsiz kayıt Geri Alındı olur; satır ve proje silme kayıtları önce kapatır (28.11.2026).**
+- **Parti temizlendi** (`GridSevkMiktari` boş/0: Gelmedi, İptal, Siparişte, Grid sıfırlama vb.): Açık partinin hiç teslim alınmamış kaydı Geri Alındı olur; miktarı iz için kalır. Teslim alınan kısmı olan kayıt son uzlaştırılmış teslimiyle kalır (Teslim Alındı / Eksik Teslim). Parti kapanır. Sonraki sevk yeni partidir.
+- **Çeki satırı silme** (`CekiSatirlariSilCommand`): Silinecek satırların açık kayıtları aynı kaydetmede kapanır (`GridSevkKaydiKapatici`). Hiç teslim alınmamış kayıt Geri Alındı, kısmen alınmış Eksik Teslim, tamamı alınmış Teslim Alındı olur (`GridSevkKaydiKurali.SilinenSatirDurumu`). Satır bağı boşalır; kopyalar (proje no, barkod, ürün, sandık, birim) kalır.
+- **Proje silme** (`ProjeSilmeService`): Satırlar `ExecuteDelete` ile silindiği için interceptor atlanır. Projenin açık kayıtları satırlar silinmeden önce aynı transaction'da toplu kapatılır (aynı durum kuralı). Satır ve proje bağları boşalır; proje no ve proje tipi kopyası kalır.
+- Kapatma, uzlaştırmayla aynı danışma kilidini (satır kimliği sırasıyla) alır; kayıt tablosu yoksa atlanır ve silme bozulmaz. Veritabanında satır/proje bağları `ON DELETE SET NULL`, sefer bağı `RESTRICT`'tir.
+- **Diğer silme yolları** (`ManuelUrunSil`, `SandikSil`, saha aktarımını geri alma, revizyonda satır silme) kapatıcı çağırmaz. Bu yollar yalnız hiç işlem görmemiş satırı siler: `IslemGormusMu` ve saha geri alma politikası açık partiyi, Grid durumunu ve sevk miktarını engeller. Böyle satırın açık kaydı olmaz; kapanmış kayıtları SET NULL ile kopyalarıyla kalır. İstisna: o satırın partisini temizleyen commit'in uzlaştırması başarısız olduysa açık kayıt kalabilir (Error logu vardır).
+- Satırı silinmiş ya da kapanmış kayıtlar sefer toplamında etkin kalabilir (Eksik Teslim, Teslim Alınmadı). Böyle yükü olan sefer iptal edilemez (GN-17).
+
+**GN-26 — Sefer dağılımı "en iyi çaba"dır; parti toplamı korunur (28.11.2026, kabul edilen sınırlar).**
+- **Ters sıra:** İki commit'in uzlaştırması ters sırada koşarsa (sonrakininki önce) sefer dağılımı son sevkin seferine yazılabilir: 6 A + 4 B yerine 10 B. Gecikmiş ilk uzlaştırmanın ipucu eskimiş olduğu için ikinci parti açmaz. Etkin kayıtlar = `GridSevkMiktari` korunur. Normal sırada (uzlaştırma sürerken sonraki commit gelse de) fark kaybolmaz.
+- **Başarısız ya da sıra dışı uzlaştırma:** Taze miktar ipucu yokken tutarsız kalan açık parti sonraki uzlaştırmada sefersiz onarılır. Teslim durumu her uzlaştırmada güncel karşılanandan yeniden dağıtılır. O commit'in sefer bilgisi ve kayıtsız partide yeni parti kaydı kaybolabilir.
+- **Kayıtsız eski parti:** Betik geçmiş partiler için kayıt üretmez. Özellik öncesi açılmış parti, miktarı değişmeden (ör. yalnız 3K teslimi) kayda girmez; ürün listesinde sefer bilgisi görünmez. Miktarı ilk kez değişince toplam 0 sayılır ve güncel miktarın tamamı tek kayıt olarak yazılır. Değişiklik sevk komutuyla yapıldıysa kayıt seçili sefere yazılır; bu, özellik öncesi gönderilmiş payı da o sefere yazar. Diğer yollarda kayıt sefersizdir.
+- Aynı miktarla yeniden sevk başka bir sefer seçilse de hiçbir kaydı değiştirmez. Kayıt seferden sefere taşınmaz; sefersiz kayıt sonradan sefere bağlanmaz (Faz 3).
+
+**GN-27 — Grid ve 3K ürün listeleri satırın aktif partisindeki etkin kayıtları taşır (28.11.2026).** `GET api/Grid/{projeId}/urunler` (`GridUrunDto`) ve `GET api/UcK/{projeId}/urunler` (`UcKUrunDto`): `aktifSevkSeferleri: GridSatirSeferi[]`.
+- Her öğe `{ seferId, seferNo, aracPlaka, miktar, teslimAlinanMiktar, durum }`'dur; sefersiz kayıtta sefer alanları boştur. Liste satırda parti varken (`GridSevkMiktari > 0`) en büyük parti numaralı, kapanmamış ve etkin kayıtlardır; kimlik sırasıyla gelir. Kayıt yoksa boş dizidir.
+- Parti satır düzeyindedir: çok sandıklı satırda her sandık satırı aynı listeyi taşır. Satırı olmayan manuel saha içeriğinde liste boştur. Sorgu sandık süzgecinden sonra dönen satırlar için tek ek sorgudur; mevcut alanlar ve sıralama değişmez.
+- Kayıt tablosu ya da kolonu yoksa (42P01/42703) liste boş dizi döner, uyarı loglanır; ürün listesi 500 vermez.
+
+**GN-28 — Ön yüzde sefer seçimi isteğe bağlıdır; rozet yalnız sefere bağlı kayıt varsa çizilir (28.11.2026).**
+- **Seçim** (`grid-sefer-secimi`, tekil sevk paneli ve toplu sevk penceresi): Varsayılan "Seçilmedi"dir; seçilmezse istek gövdesine `gridSeferiId` hiç konmaz. Tekil panel her açılışta "Seçilmedi" başlar. Son seçilen sefer yalnız toplu sevk penceresinde önerilir (kullanıcıya özel tarayıcı kaydı). Liste yüklenirken seçim boşaltılır, liste gelince hatırlanan seçim listede varsa geri konur. `acik` ucu 403 dönerse bileşen gizlenir, hata göstermez. Boş listedeki "yeni sefer" bağlantısı yalnız `grid-seferleri` W'ye görünür. Seferli sevk 404/409 alınca liste yenilenir.
+- **Rozet** (`grid-sefer-rozeti`, Grid ve 3K ürün satırı): Yalnız en az bir kayıt bir sefere bağlıysa çizilir; yalnız sefersiz kayıt varsa satır eskisi gibi kalır. En çok iki rozet ve "+n" gösterilir; `grid-seferleri` R varsa rozet sefer detayına bağlantıdır. Rozet satırın kilit, seçim ve işlem kararlarına katılmaz.
+- **Yola çıkış** ekranı detayda gördüğü `version`, `kalemSayisi` ve `toplamMiktar` değerlerini gönderir (GN-16).
+
+Kaynak: [GridSevkKaydiKurali.cs](../../3K.Core/Models/GridSevkKaydiKurali.cs), [GridSeferModelleri.cs](../../3K.Core/Models/GridSeferModelleri.cs), [GridSeferEnumlari.cs](../../3K.Core/Enums/GridSeferEnumlari.cs), [GridSahaBekleyenKurali.cs](../../3K.Core/Models/GridSahaBekleyenKurali.cs), [IGridSevkBaglami.cs](../../3K.Core/Interfaces/IGridSevkBaglami.cs), [GridSeferCommands.cs](../../3K.Application/Features/GridSeferIslemleri/Commands/GridSeferCommands.cs), [GridSeferQueries.cs](../../3K.Application/Features/GridSeferIslemleri/Queries/GridSeferQueries.cs), [GridSeferValidators.cs](../../3K.Application/Features/GridSeferIslemleri/Validators/GridSeferValidators.cs), [GridSeferGorunurlugu.cs](../../3K.Application/Features/GridSeferIslemleri/GridSeferGorunurlugu.cs), [GridUcKSevkPartisiKurali.cs](../../3K.Application/Common/GridUcKSevkPartisiKurali.cs) (`SevkPartiTuru`), [GridDurumGuncelleCommandHandler.cs](../../3K.Application/Features/GridIslemleri/Commands/GridDurumGuncelleCommandHandler.cs), [GridTopluSevkCommandHandler.cs](../../3K.Application/Features/GridIslemleri/Commands/GridTopluSevkCommandHandler.cs), [GetGridUrunlerQueryHandler.cs](../../3K.Application/Features/GridIslemleri/Queries/GetGridUrunlerQueryHandler.cs), [GetUcKUrunlerQueryHandler.cs](../../3K.Application/Features/UcKIslemleri/Queries/GetUcKUrunlerQueryHandler.cs), [CekiSatirlariSilCommand.cs](../../3K.Application/Features/CekiIslemleri/Commands/CekiSatirlariSilCommand.cs), [GridSevkKaydiInterceptor.cs](../../3K.Infrastructure/Data/Interceptors/GridSevkKaydiInterceptor.cs), [GridSevkKaydiUzlastirici.cs](../../3K.Infrastructure/Services/GridNakliye/GridSevkKaydiUzlastirici.cs), [GridSevkKaydiOkumaVeKapatma.cs](../../3K.Infrastructure/Services/GridNakliye/GridSevkKaydiOkumaVeKapatma.cs), [GridSeferService.cs](../../3K.Infrastructure/Services/GridNakliye/GridSeferService.cs), [GridSevkBaglami.cs](../../3K.Infrastructure/Services/GridNakliye/GridSevkBaglami.cs), [ProjeSilmeService.cs](../../3K.Infrastructure/Services/ProjeSilmeService.cs), [GridSeferleriController.cs](../../3K_API/Controllers/GridSeferleriController.cs), [20261127_02_Grid_Seferleri.sql](../../scripts/database/bekleyen/20261127_02_Grid_Seferleri.sql); ön yüz `_onyuz/src/app/features/grid-nakliye/` (`grid-seferleri`, `grid-sefer-detay`, `grid-sefer-duzenle`), `_onyuz/src/app/features/grid/grid-sefer-secimi/`, `_onyuz/src/app/shared/components/grid-sefer-rozeti/`.
 
 ---
 

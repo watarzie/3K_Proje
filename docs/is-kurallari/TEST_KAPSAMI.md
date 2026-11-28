@@ -8,6 +8,66 @@ koşum sayıları tarihsel kayıttır; depo dışında yönetilen 02–04 SQL'le
 bugünkü halini veya canlıda elle uygulanmasını doğrulamaz. Bu geçiş için
 ayrı staging provası ve DBA doğrulaması gerekir.
 
+## Grid Nakliye, Faz 2 — 28 Kasım 2026: Grid seferleri ve sevk kayıtları (GN-14–GN-28)
+
+Değişiklik henüz commit edilmedi (arka uç ve ön yüz).
+
+**Davranış.**
+- **Grid seferi:** Yeni uçlar `api/grid-seferleri` (liste, `acik`, `secenekler`, detay, açma, düzenleme, `yola-cikti`, `iptal`). Sefer aktif araç ve aktif, kimliği kayıtlı şoförle Yükleniyor açılır; yola çıkar ya da (etkin kaydı yokken, gerekçeyle) iptal edilir. Numara `GS-{yıl}-{sıra:D6}`. Bütün komutlar xmin `version` ister. Yola çıkış ekranda görülen kalem sayısı ve toplam miktarla yapılır; uyuşmazlık 409'dur. Seferli sevk seferin sürümünü değiştirir. Silme ve onay yoktur.
+- **İzin:** Yeni düğüm `grid-seferleri` (Id 5271, üstü `grid-nakliye` 5269; yalnız Admin W). Açık sefer listesi üç Grid modülünün W'siyle ya da `grid-seferleri` R ile açılır (Any). `secenekler` W ister; `api/araclar` ve `api/soforler` yine yalnız `arac-sofor-tanimlari` R ister. Sefer detayı kayıtları kullanıcının Grid R'si olan proje tipleriyle sınırlar (`gizliKalemSayisi`).
+- **Sevkte sefer:** `PUT api/Grid/durum-guncelle` ve `POST api/Grid/toplu-sevk` isteğe bağlı `gridSeferiId` alır. Sefer yalnız gerçek sevkte işlenir, gönderilmezse komut bugünkü gibidir. Sevk komutlarının izni değişmedi.
+- **Sevk kaydı:** Çeki satırının Grid sevk partisinin hangi sefere (ya da sefersiz) gittiği `GridSevkKayitlari`'nde tutulur. Kayıtlar Grid/3K sayaçlarının girdisi değildir. İş commit'inden sonra ayrı bir READ COMMITTED bağlantıda, satırın güncel değerleriyle durum tabanlı uzlaştırılır. İş transaction'ı tabloya dokunmaz. Uzlaştırma hatası (tablo yoksa dahil) Grid/3K isteğini bozmaz, Error loglanır. Karşılanan miktar FIFO dağıtılır. Satır ve proje silme açık kayıtları kapatır.
+- **Ürün listeleri:** `GridUrunDto` ve `UcKUrunDto`'ya `aktifSevkSeferleri` eklendi; tablo yoksa boş dizi döner.
+- **Ön yüz:** Tekil sevk paneli ve toplu sevk penceresinde sefer seçimi, Grid ve 3K ürün satırında sefer rozeti, `/grid-seferleri` liste/detay/düzenleme ekranları.
+- **Faz 1 düzeltmesi (GN-09):** Kimliği silinmiş şoför TC kimlik numarası girilmeden aktif edilemez (400; kullanıcı kararı, 27.11.2026). Faz 1 kaydındaki açık soru kapandı.
+
+Grid ve 3K sayaç kuralları değişmedi: G-031–G-045, G-112, 7.15 matrisi ve bölüm 8 aynıdır. Hareket geçmişine sefer bilgisi yazılmaz. Mevcut Grid/3K testleri yalnız yeni yapıcı parametresini (`OrtakSevkBaglami`, `OrtakSatirSeferOkuyucu`, `OrtakSevkKaydiKapatici`, `GridSevkKaydiKapatici`) aldı; beklentileri değişmedi.
+
+**Kapsam sınırı.** Şema ve izin `scripts/database/bekleyen/20261127_02_Grid_Seferleri.sql` ile kurulur (README sıra 41). Betik geçmiş partiler için kayıt üretmez. Kurallar katalog bölüm 7.20'dedir (GN-14–GN-28). Eşleme satırları [coverage/GRID_NAKLIYE_TEST_ESLESMESI.md](coverage/GRID_NAKLIYE_TEST_ESLESMESI.md) dosyasındadır: GN-14, GN-18, GN-23, GN-24, GN-25 ve GN-26 Birim; GN-15, GN-16, GN-17, GN-19, GN-20, GN-21, GN-22 ve GN-27 Entegrasyon; GN-28 UI. Kabul edilen "en iyi çaba" sınırları GN-26'dadır: ters sırada sefer dağılımı son sevkin seferine yazılabilir; kayıtsız eski parti ancak miktarı ilk değişince kayda girer. İzinler: [Sunucu yetki eşlemesi](../guvenlik/SUNUCU_YETKI_ESLEMESI.md). Şoför ad soyadı kopyası: [Kişisel veri ve hata logu maskesi](../guvenlik/KISISEL_VERI_VE_LOG_MASKESI.md). Ambalaj ve Finans'ta yeni kural yoktur.
+
+- [GridSevkKaydiKuraliTests](../../3K.Application.Tests/GridSevkKaydiKuraliTests.cs) (yeni, saf kural, 22 test):
+  - İpucu ve yeni parti: `Ipucu_YeniPartiYalnizDevamTurundeYaDaOncekiPartiYokken`, `IlkSevk_KayitYokken_PartiMiktariKadarTekKayitSeciliSefere`, `SevkKomutuDisindakiYol_SefersizVeIlkPartideIlkSevk_SonrakindeBilinmiyor`, `DevamPartisi_YeniPartiNo_EskiKayitlarSonHalindeKapanir`, `DevamTuru_VeriAyniPartiyeBenzese_DeYeniPartiAcar`, `KapanmisPartidenSonraYazilanParti_YeniPartidir`.
+  - Mutlak düzeltme (G-031/G-033/G-034): `MutlakDuzeltme_Artirma_FarkSeciliSefereYeniKayit`, `MutlakDuzeltme_Azaltma_EnYenidenDusulur_SifirlananGeriAlinir`, `SevkDisiYol_ArdisikDuzenlemeler_TekPartideKalir`, `EskiPartiKayitlari_AktifPartiDisindaKalir`, `OndalikliMiktar_Korunur`.
+  - Kayıtsız eski parti: `KayitsizEskiParti_MiktarIlkKezDegisinceKayitGirer`.
+  - Karşılama ve durum: `Karsilama_FifoDagitilir_ErkenSonuctaKalanEksikTeslim_TekrarYazmaz`, `Karsilama_ErkenSonucSifirla_TeslimAlinmadi_AcikPartideYolda`, `UcKTamGeldi_SonraGeriAlma_KayitlarYoldayaDoner`, `EskiTamGeldiIstisnasi_SayacsizPartiKarsilanmisSayilir`.
+  - Sıra ve onarım: `NormalSira_SonrakiCommitinIpucuTaze_FarkSeferineYazilir`, `TersSira_EskimisYeniPartiIpucu_IkinciPartiAcmaz`, `TazeMiktarIpucuYokken_TutarsizParti_SefersizOnarilir_KarsilamaDagitilir`.
+  - Temizleme ve silme: `PartiTemizlendi_KarsilanmamisKayitlarGeriAlinir`, `KarsilanmisKismiOlanPartiTemizlendi_AlinanKisimKalir`, `SilinenSatirDurumu_TeslimeGore`.
+- [GridSeferleriTests](../../3K.Application.Tests/GridSeferleriTests.cs) (yeni, veritabanısız, 6 test): `Istekler_GridSeferleriIzniyleKorunur_OnayaBaglanmaz` (yedi istek, açık listenin dört izni ve `Any`, modüldeki istek listesinin tamlığı), `SeferIstekleri_Dogrulanir`, `SevkKomutlari_SeferAlaniIstegeBagli`, `DiKaydi_InterceptorVeBaglamAyniKapsamdaBirbirineBagli` (üretim DI'sı, veritabanına bağlanmaz), `SeferNo_YilVeSiraIle_YilDegisinceBirdenBaslar`, `DevamKarari_PartiTurunuBelirler`.
+- [GridSeferleriPostgresTests](../../3K.Application.Tests/GridSeferleriPostgresTests.cs) (yeni, izole PostgreSQL, gerçek Grid/3K handler'ları ve üretim interceptor zinciri, kayıtsız ikiz satırla karşılaştırma, 11 test):
+  - Sevk akışları: `Postgres_TekilSevk_SefersizVeIkiSefereBolunur_3KFifo_DevamPartisi_SayaclarVeHareketDegismez`, `Postgres_3KTamGeldiVeSifirlama_GridGelmediIptalSifirla_SahaUrunGuncellemesiTekPartide`, `Postgres_TopluSevk_SefersizIkizleAyni_SeferleBirdenCokProje_YolaCikmisSefere409_SevkDisiSeferYokSayilir`, `Postgres_DevamTurleri_ParcaliEksikTamamlamaTransferTelafi`.
+  - Sefer kuralları: `Postgres_SeferKurallari_YolaCiktiIptalSurumYuk_Secenekler_ProjeTipiSiniri`.
+  - Silme: `Postgres_SatirVeProjeSilme_KayitlariKapatir_SeferIptalEdilebilir`.
+  - Commit sonrası uzlaştırma: `Postgres_KayitTablosuYokken_GridVe3KBozulmaz_ListeBosDoner`, `Postgres_UzlastirmaSirasi_NormalSiradaFarkKaybolmaz_TersSiradaSonSevkinSeferi_TekrarYazmaz`, `Postgres_Uzlastirma_IptalEdilenSefereYazmaz_YuklenenSefereDokunur`, `Postgres_AtomikIslemGeriAlininca_UzlastirmaKosmaz`.
+  - Ölçüm: `Postgres_Olcum_EsZamanliGridVe3KIslemleri_KayitKaynakli409Yok` (aşağıda).
+- [CanliyaAlimBetikleriTests](../../3K.Application.Tests/CanliyaAlimBetikleriTests.cs) `Postgres_Betik_SemayiModeleGetirir_TekrarindaTasimaIziniKorur`:
+  - 41 numaralı betik sıraya ve kayıt bloğuna eklendi; `GridSeferleri`/`GridSevkKayitlari` şeması EF modeliyle aynıdır.
+  - 5271 düğümü: rota, üst düğüm, `MENU.GRID_SEFERLERI`, yalnız Admin W.
+  - Betiğin ilk sürümüyle kurulmuş tabloda olmayan `PartiKapandi` kolonu tekrar çalıştırmada eklenir; var olan kayıt `false` alır.
+- [AracSoforTanimlariPostgresTests](../../3K.Application.Tests/AracSoforTanimlariPostgresTests.cs) `Postgres_Sofor_KimlikSil_YalnizPasifte_AktifteVeEskiSurumle409`: kimliği silinmiş şoförün numarasız aktif edilmesi 400 alır ve kaydı değiştirmez; pasif kalırken boş numarayla güncellenir; numarayla aktif edilir (GN-09).
+- Ön yüz (`C:/Users/Watarzie/Desktop/3k_onyuz`):
+  - Sefer seçimi ve rozet: `src/app/features/grid/grid-sefer-secimi/grid-sefer-secimi.component.spec.ts`, `src/app/shared/components/grid-sefer-rozeti/grid-sefer-rozeti.component.spec.ts`, `src/app/features/grid/grid-urunler/grid-urunler-sefer.spec.ts`, `src/app/features/grid/grid-urunler/grid-urunler-sevk.spec.ts`, `src/app/features/uck/uck-urunler/uck-urunler-sefer-rozeti.spec.ts`.
+  - Sefer ekranları: `src/app/features/grid-nakliye/grid-seferleri`, `grid-sefer-detay`, `grid-sefer-duzenle` ve `ortak/grid-sefer-gorunumu` spec'leri.
+  - Servis ve kenar menü: `src/app/core/services/grid-sefer.service.spec.ts`, `src/app/layout/sidebar/sidebar.component.spec.ts`.
+  - Şoför düzenleme (GN-09): `src/app/features/grid-nakliye/sofor-duzenle/sofor-duzenle.component.spec.ts`.
+
+**Ölçüm testi** (`Postgres_Olcum_EsZamanliGridVe3KIslemleri_KayitKaynakli409Yok`, ajan bildirdi):
+- Aynı projede farklı satırlarda iki eşzamanlı Serializable Grid/3K işlemi, üç çift: Grid tekil sevk + 3K Tam Geldi, iki Grid sevki, aynı açık sefere tekil + toplu seferli sevk.
+- Her çift 20 tur. Planlayıcının sıralı taraması açık ve kapalı (`enable_seqscan=off`) iki ayrı koşu. Kayıt interceptor'ı kapalı (taban çizgisi) ve açık.
+- Sonuç: kayıt açık ve kapalı koşuların sonuçları aynıdır. İş transaction'larından kayıt tablosuna giden komut sayısı 0'dır (komut izleyiciyle, belirlenimci). Kayıt açıkken uzlaştırma Error'u yoktur; başarılı her sevkin kaydı yazılmıştır.
+- Testin kendi eşiği: kayıt açıkken 409 sayısı taban çizgisini en çok 2 (tur sayısının %10'u) aşabilir. Taban çizgisinde de 409 görülür; bu bulgu aşağıda "Ayrı ele alınması gereken bulgular"dadır.
+- Tur başına sayılar bu kayda iletilmedi.
+
+**Koşum (Release).**
+- Arka uç, izole PostgreSQL, geniş küme: 983 testten 965 başarılı, 18 başarısız, 0 atlanan (ajan bildirdi). 18 başarısızın hepsi bu işten önce de kırık olan `CekiOrijinalMiktarTests`'tir.
+- Arka uç, Faz 2 testleri (PostgreSQL dahil): 40/40 (ajan bildirdi). Üç Faz 2 sınıfında 39 test metodu vardır. Filtre metni iletilmediği için 40'ıncı testin hangi sınıftan geldiği bu kayıtta belirtilemedi.
+- Arka uç, PostgreSQL'siz geniş küme (ana oturum koştu):
+  - Önceki tur: 906 testten 887 başarılı, 1 atlanan, aynı 18 `CekiOrijinalMiktarTests` başarısız.
+  - Son tur, ana oturum doğrulaması (PostgreSQL'siz, `Category!=Postgres`, aynı geniş filtre): Release derleme 0 uyarı / 0 hata; 907 testten 888 başarılı, 1 atlanan, 18 başarısız (hepsi önceden kırık `CekiOrijinalMiktarTests`).
+- Ön yüz spec alt kümesi: 346/346; üretim derlemesi başarılı (ana oturum koştu).
+- Alt kümelerin tam filtre metni bu kayda iletilmedi.
+- **Tam paketler koşulmadı** (arka uç ve ön yüz).
+- `Test-IsKuraliEslemesi.ps1` koşuldu: 588 kuralın eşlemesi doğrulandı (573 + GN-14–GN-28).
+
 ## Grid Nakliye, Faz 1: araç ve şoför tanımları (GN-01–GN-13) — 27 Kasım 2026
 
 Değişiklik henüz commit edilmedi (arka uç ve ön yüz).
@@ -19,7 +79,7 @@ Değişiklik henüz commit edilmedi (arka uç ve ön yüz).
 - **Hata logu maskesi (`IstekGirdisi`, bütün istekler):** `kimlik`/`tckn` adlı alanlar `***` yazılır. Her metin değerindeki geçerli TC biçimli 11 haneli dizi `***` olur. `[LogdaRakamGizle]` işaretli alanın (şoför araması) rakamları `*` olur.
 - **Ön yüz `/arac-sofor`:** TC tam gösterilmez, düzenlemede kutu boş açılır, şoför araması rakam göndermez.
 
-Grid, 3K ve Sevkiyat kuralları değişmedi; araç ve şoför henüz sevke bağlanmaz. **Açık soru:** Kimliği silinmiş şoför TC'siz yeniden aktif edilebiliyor. Kullanıcı kararı bekleniyor (GN-09; test bugünkü davranışı sabitler).
+Grid, 3K ve Sevkiyat kuralları değişmedi; araç ve şoför henüz sevke bağlanmaz. **Açık soru:** Kimliği silinmiş şoför TC'siz yeniden aktif edilebiliyor. Kullanıcı kararı bekleniyor (GN-09; test bugünkü davranışı sabitler). *(28.11.2026: Kapandı. Kullanıcı kararıyla TC zorunlu oldu; test güncellendi, bkz. Faz 2 kaydı.)*
 
 **Kapsam sınırı.** Şema ve izin `scripts/database/bekleyen/20261127_01_Arac_Sofor_Tanimlari.sql` ile kurulur (README sıra 40; yalnız Admin W). Kurallar katalog bölüm 7.19'dadır (GN-01–GN-13). Eşleme satırları yeni [coverage/GRID_NAKLIYE_TEST_ESLESMESI.md](coverage/GRID_NAKLIYE_TEST_ESLESMESI.md) dosyasındadır: GN-01, GN-02, GN-03, GN-05, GN-11 ve GN-12 Birim; GN-04, GN-06, GN-07, GN-08, GN-09 ve GN-10 Entegrasyon; GN-13 UI. Log maskesi ve anahtar halkası: [Kişisel veri ve hata logu maskesi](../guvenlik/KISISEL_VERI_VE_LOG_MASKESI.md). Ambalaj ve Finans'ta yeni kural yoktur.
 
@@ -910,3 +970,5 @@ Bu sınırlar gizlenmez; eşleme tablolarında ayrı işaretlenir. Birim test ka
 - **U-125/U-239, G-073/G-101 ve eski endpoint farkları:** Kimlik/durum doğrulaması ile tekil/toplu/legacy yolların farklılıkları eşlemede açık tutuldu. Kabul edilen iş politikasını netleştirip ayrı negatif test ve düzeltme gerektirir.
 - **K-050/K-053 ve kısmi işaretlenen diğer bileşik kurallar:** Temel senaryolar testli olsa da revizyon/geri alma/dağıtımın bütün kombinasyonları tamamlanmış değildir. Gerçek DB geri alma, trigger/FK ve eşzamanlılık testleri ayrıca kurulmalıdır.
 - **U-178 belge düzeltmesi:** Sandık bazlı geri almada aktif Grid payı geri alınıyorsa mevcut parti Bekliyor açılır; başka sandıktaki fiziksel teslim silinmez. Katalog bu mevcut istisnayı artık açık anlatıyor. Bu, bu çalışmada eklenmiş yeni bir üretim davranışı değildir.
+- **Aynı projede eşzamanlı Grid/3K işlemlerinde 409 (taban çizgisi, 28.11.2026):** Grid Nakliye Faz 2 ölçüm testi (`GridSeferleriPostgresTests.Postgres_Olcum_EsZamanliGridVe3KIslemleri_KayitKaynakli409Yok`) aynı projede farklı satırlarda eşzamanlı çalışan iki Grid/3K işlemini ölçtü. Mevcut Grid/3K handler'larında, sevk kaydı interceptor'ı kapalıyken de işlemlerden biri 409 alabilir (Serializable eşzamanlılık çakışması). Bu davranış Faz 2'den bağımsızdır ve kayıt açıkken artmadığı ölçüldü. Ölçülen çiftler: Grid sevk + 3K Tam Geldi, iki Grid sevki, aynı sefere tekil + toplu sevk. Kaynağı bu kayıtta incelenmedi. Azaltılıp azaltılmayacağı ayrı bir iş olarak ele alınmalıdır. Tur başına 409 sayıları bu kayda iletilmedi.
+- **`CekiOrijinalMiktarTests` başarısızlıkları (28.11.2026):** Faz 2 geniş koşumlarında (izole PostgreSQL ve PostgreSQL'siz) bu sınıfın 18 testi başarısız. Ajan ve ana oturum bunları Faz 2'den önce de kırık olarak bildirdi. Bu sınıf K-043, K-049, K-050, K-051 ve K-053 eşlemelerinde test referansıdır. Başarısız 18 testin bu referanslardan hangileri olduğu bu kayıtta ayrıştırılmadı; ayrıştırılana kadar bu satırların test kanıtı şüphelidir. Nedeni incelenmedi.

@@ -242,7 +242,8 @@ public sealed class GridSevkTahsisKapasitesiTests
                     _durum,
                     new HareketStub(Hareketler),
                     _lookup,
-                    _saha)
+                    _saha,
+                    new OrtakSevkBaglami())
                 .Handle(new GridDurumGuncelleCommand
                 {
                     CekiSatiriId = satir.Id,
@@ -259,7 +260,8 @@ public sealed class GridSevkTahsisKapasitesiTests
                     _durum,
                     new HareketStub(Hareketler),
                     _lookup,
-                    _saha)
+                    _saha,
+                    new OrtakSevkBaglami())
                 .Handle(new GridTopluSevkCommand
                 {
                     ProjeId = 10,

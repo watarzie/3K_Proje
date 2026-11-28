@@ -1830,7 +1830,7 @@ public sealed class GridUcKParcaliSevkPartisiRegresyonTests
                 }, default);
 
         public Task<Result> TekliGridSevkEtAsync(decimal sevkMiktari) =>
-            new GridDurumGuncelleCommandHandler(Uow, _user, _durum, _hareket, _lookup, _saha)
+            new GridDurumGuncelleCommandHandler(Uow, _user, _durum, _hareket, _lookup, _saha, new OrtakSevkBaglami())
                 .Handle(new GridDurumGuncelleCommand
                 {
                     ProjeId = ProjeId,
@@ -1846,7 +1846,7 @@ public sealed class GridUcKParcaliSevkPartisiRegresyonTests
             decimal? gridGelenAdet,
             decimal? trafoSevkAdet,
             decimal sevkMiktari) =>
-            new GridDurumGuncelleCommandHandler(Uow, _user, _durum, _hareket, _lookup, _saha)
+            new GridDurumGuncelleCommandHandler(Uow, _user, _durum, _hareket, _lookup, _saha, new OrtakSevkBaglami())
                 .Handle(new GridDurumGuncelleCommand
                 {
                     ProjeId = ProjeId,
@@ -1860,7 +1860,7 @@ public sealed class GridUcKParcaliSevkPartisiRegresyonTests
                 }, default);
 
         public Task<Result> TopluGridSevkEtAsync() =>
-            new GridTopluSevkCommandHandler(Uow, _user, _durum, _hareket, _lookup, _saha)
+            new GridTopluSevkCommandHandler(Uow, _user, _durum, _hareket, _lookup, _saha, new OrtakSevkBaglami())
                 .Handle(new GridTopluSevkCommand
                 {
                     ProjeId = ProjeId,
@@ -1922,7 +1922,7 @@ public sealed class GridUcKParcaliSevkPartisiRegresyonTests
                     HedefDurumId = (int)GridDurum.GridKapandi,
                     Aciklama = "Grid kapandı parity regresyonu"
                 }, default)
-            : new GridDurumGuncelleCommandHandler(Uow, _user, _durum, _hareket, _lookup, _saha)
+            : new GridDurumGuncelleCommandHandler(Uow, _user, _durum, _hareket, _lookup, _saha, new OrtakSevkBaglami())
                 .Handle(new GridDurumGuncelleCommand
                 {
                     ProjeId = ProjeId,

@@ -80,6 +80,8 @@ namespace _3K.Infrastructure.Data
         // ======= Grid Nakliye (araç ve şoför tanımları) DbSet'leri =======
         public DbSet<Arac> Araclar { get; set; } = null!;
         public DbSet<Sofor> Soforler { get; set; } = null!;
+        public DbSet<GridSeferi> GridSeferleri { get; set; } = null!;
+        public DbSet<GridSevkKaydi> GridSevkKayitlari { get; set; } = null!;
 
         // ======= RBAC (Rol Tabanlı Erişim Kontrolü) DbSet'leri =======
         public DbSet<Rol> Roller { get; set; } = null!;

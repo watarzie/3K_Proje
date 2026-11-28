@@ -15,15 +15,19 @@ namespace _3K.Application.Features.UcKIslemleri.Queries
         private readonly IUnitOfWork _unitOfWork;
         private readonly ILookupCacheService _lookupCache;
         private readonly ISahaTamamlamaService _sahaTamamlamaService;
+        private readonly IGridSatirSeferOkuyucu _seferOkuyucu;
 
         public GetUcKUrunlerQueryHandler(
             IUnitOfWork unitOfWork,
             ILookupCacheService lookupCache,
-            ISahaTamamlamaService sahaTamamlamaService)
+            ISahaTamamlamaService sahaTamamlamaService,
+            IGridSatirSeferOkuyucu seferOkuyucu)
         {
             _unitOfWork = unitOfWork;
             _lookupCache = lookupCache;
             _sahaTamamlamaService = sahaTamamlamaService;
+            // Grid Nakliye: satırların sefer bilgisi tek ek sorguyla okunur; mevcut alanlar ve sıralama değişmez.
+            _seferOkuyucu = seferOkuyucu;
         }
 
         public async Task<Result<List<UcKUrunDto>>> Handle(GetUcKUrunlerQuery request, CancellationToken cancellationToken)
@@ -317,6 +321,13 @@ namespace _3K.Application.Features.UcKIslemleri.Queries
                 .Where(icerik => SandikFiltresineUyar(request, sandikMap.GetValueOrDefault(icerik.SandikId)))
                 .Select((icerik, index) =>
                 MapSahaYedekManuelIcerik(icerik, sandikMap.GetValueOrDefault(icerik.SandikId), manuelSiraNo + index + 1)));
+
+            // Yalnız dönen satırlar (sandık süzgecinden sonra) sorgulanır; manuel saha içeriğinin satırı yoktur.
+            var seferSatirIdleri = result.Where(u => u.CekiSatiriId > 0).Select(u => u.CekiSatiriId).Distinct().ToList();
+            var seferler = await _seferOkuyucu.SatirSeferleriAsync(seferSatirIdleri, cancellationToken);
+            foreach (var urun in result)
+                if (seferler.TryGetValue(urun.CekiSatiriId, out var satirSeferleri))
+                    urun.AktifSevkSeferleri = satirSeferleri;
 
             return Result<List<UcKUrunDto>>.Success(result);
         }

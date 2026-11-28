@@ -1055,5 +1055,19 @@ namespace _3K.Application.Common
 
         public static GridUcKDevamSevkKarari Uygun(GridUcKDevamSevkTipi tip, decimal ustSinir)
             => new(ustSinir > 0, tip, Math.Max(ustSinir, 0));
+
+        /// <summary>
+        /// Grid sevk kaydının parti türü (Grid Nakliye): devam partisi değilse İlk Sevk. Sayaçları değiştirmez.
+        /// </summary>
+        public GridSevkPartiTuru SevkPartiTuru => !YeniPartiMi
+            ? GridSevkPartiTuru.IlkSevk
+            : Tip switch
+            {
+                GridUcKDevamSevkTipi.YenidenSevk => GridSevkPartiTuru.YenidenSevk,
+                GridUcKDevamSevkTipi.ProjeTransferTelafi => GridSevkPartiTuru.TransferTelafi,
+                GridUcKDevamSevkTipi.ParcaliSevkDevami => GridSevkPartiTuru.ParcaliDevam,
+                GridUcKDevamSevkTipi.EksikGridTamamlama => GridSevkPartiTuru.EksikTamamlama,
+                _ => GridSevkPartiTuru.Bilinmiyor
+            };
     }
 }

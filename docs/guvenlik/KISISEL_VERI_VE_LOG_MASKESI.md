@@ -2,7 +2,8 @@
 
 27 Kasım 2026. Konular: başarısız isteğin log satırına giden girdinin nasıl maskelendiği, şoför TC kimlik numarasının
 nasıl saklandığı ve iki şifreli verinin (2FA sırları, TC kimlik numaraları) ortak anahtar halkasına bağımlılığı.
-İş kuralları: katalog GN-05–GN-11 ([GRID_3K_IS_KURALLARI.md](../is-kurallari/GRID_3K_IS_KURALLARI.md#grid-nakliye)).
+İş kuralları: katalog GN-05–GN-11 ([GRID_3K_IS_KURALLARI.md](../is-kurallari/GRID_3K_IS_KURALLARI.md#grid-nakliye));
+Grid seferindeki şoför bilgisi GN-14, GN-15 ve GN-19 ([bölüm 7.20](../is-kurallari/GRID_3K_IS_KURALLARI.md#grid-seferleri); 28 Kasım 2026).
 İzinler: [SUNUCU_YETKI_ESLEMESI.md](SUNUCU_YETKI_ESLEMESI.md).
 
 ## Başarısız isteğin log girdisi (`IstekGirdisi`)
@@ -48,6 +49,30 @@ Başarılı istek girdisiyle loglanmaz. Maske kuralları (iç içe nesnelerde ve
   numaranın son iki hanesine göre alınan advisory lock altında tek transaction'dır.
 - **İz:** Kimliğin değiştirilmesi ve silinmesi servis loguna numarasız Warning yazar (şoför Id, işlem, kullanıcı Id).
 - **Silme:** Kimlik bilgisi yalnız pasif şoförde silinir (`POST api/soforler/{id}/kimlik-sil`). Şoför kaydı silinmez.
+- **Yeniden aktif etme:** Kimliği silinmiş şoför TC kimlik numarası girilmeden aktif edilemez (400, sabit mesaj;
+  `SoforKurali.AktifEtmeKimligiGecerli`).
+
+## Grid seferinde şoför bilgisi (28 Kasım 2026)
+
+- **Kopya:** Sefer açılırken şoförün yalnız ad soyadı sefere kopyalanır (`GridSeferleri.SoforAdSoyad`). Kopya sefer
+  Yükleniyor iken araç ya da şoför değiştirilirse yenilenir. Yola çıkmış ya da iptal edilmiş seferde değişmez; şoför
+  kartında ad sonradan değişse de eski seferde eski ad kalır. Sefer silinmez; şoför kaydı da seferden `RESTRICT` ile
+  korunur.
+- **TC seferde yoktur:** Seferde TC kimlik numarası, maskesi, son iki hanesi ya da şifreli değeri saklanmaz ve
+  döndürülmez. Sefer liste ve detayında şoför `soforId` ve ad soyadla, açık sefer listesi ve sefer penceresinin
+  `secenekler` yanıtında yalnız ad soyadla (seçeneklerde `id` ile) görünür. Ürün listelerindeki `aktifSevkSeferleri`
+  şoför bilgisi taşımaz (sefer no ve plaka).
+- **Kimlik denetimi okumadan yapılır:** Sefer açarken ve şoför değiştirirken şoförün kimliğinin kayıtlı olduğu
+  `TcKimlikNoSonIki` kolonunun doluluğundan anlaşılır. `secenekler` de bu kolona göre süzer. Şifreli değer okunmaz,
+  çözülmez; anahtar halkası kaybolsa da sefer açılır.
+- **Kimlik silinince:** Pasif şoförün kimliği silinirse geçmiş seferlerdeki ad soyad kopyası kalır (TC zaten yoktur).
+  Kimliksiz şoför `secenekler`de görünmez, yeni sefere atanamaz (400) ve numara girilmeden aktif edilemez.
+- **Log:** Sefer listesi araması (`GridSeferleriQuery.Arama`) `[LogdaRakamGizle]` ile işaretli değildir (plaka ve
+  sefer no rakamları görünür kalır). Aramaya yazılmış geçerli TC biçimli 11 haneli dizi, değer maskesiyle yine `***`
+  olur. Commit sonrası kayıt uzlaştırmasının ve ürün listesi sefer okumasının Error/Warning satırları en çok satır
+  ya da kayıt sayısı yazar; satır kimliği ve kişisel veri yazmaz. Hareket geçmişine sefer ve şoför bilgisi yazılmaz.
+- Sevk kaydında ve sefer detayında kullanıcı bilgisi olarak sevk eden, açan ve çıkaran kullanıcının ad soyadı
+  döner (sefer ekranı izniyle).
 
 ## Data Protection anahtar halkası (2FA ile ortak)
 

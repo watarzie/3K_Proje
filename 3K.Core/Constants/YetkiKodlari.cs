@@ -227,5 +227,11 @@ public static class YetkiKodlari
         /// bilgisini siler.
         /// </summary>
         public const string AracSoforTanimlari = "arac-sofor-tanimlari";
+
+        /// <summary>
+        /// Grid seferleri ekranı: R liste ve detayı görür; W sefer açar, düzenler, yola çıkarır ve iptal eder. Sevkte
+        /// sefer seçmek bu izni istemez (sevk komutunun izni projenin Grid W'sidir).
+        /// </summary>
+        public const string GridSeferleri = "grid-seferleri";
     }
 }
