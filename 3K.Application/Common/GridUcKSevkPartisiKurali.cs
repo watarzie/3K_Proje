@@ -284,6 +284,30 @@ namespace _3K.Application.Common
         }
 
         /// <summary>
+        /// <see cref="YeniSevkTahsisKapasitesiniDogrula"/> ile aynı terimlerle, kapasiteye sığan en büyük yeni parti
+        /// miktarı (Grid Nakliye Faz 5, irsaliyeye girebilir miktar): <c>null</c> sınırsız (proje ihtiyacının tamamı sığıyor;
+        /// ihtiyacı aşan kısım kapasiteye girmez), 0 hiç sığmıyor. Doğrulama bu değerde başarılı, üstünde başarısızdır.
+        /// </summary>
+        public static decimal? YeniSevkTahsisUstSiniri(
+            CekiSatiri satir,
+            IReadOnlyCollection<SandikIcerik> icerikler,
+            decimal? trafoSevkAdedi = null)
+        {
+            ArgumentNullException.ThrowIfNull(satir);
+            ArgumentNullException.ThrowIfNull(icerikler);
+
+            var tahsisSayisi = icerikler.Count;
+            var toplamTahsisKapasitesi = icerikler.Sum(icerik =>
+                TahsisMiktariniHesapla(satir, icerik, tahsisSayisi));
+            var mevcutSandikMiktari = Math.Max(satir.KumulatifToplam, 0);
+            var sandigaGirecekKalanMiktar = Math.Max(
+                satir.IstenenAdet - satir.KumulatifToplam - (trafoSevkAdedi ?? satir.TrafoSevkAdet), 0);
+            if (mevcutSandikMiktari + sandigaGirecekKalanMiktar <= toplamTahsisKapasitesi)
+                return null;
+            return Math.Max(toplamTahsisKapasitesi - mevcutSandikMiktari, 0);
+        }
+
+        /// <summary>
         /// Seçili sandıkta fiziksel olarak bulunan kümülatif Grid payını döndürür.
         /// Stok, proje ve tedarikçi karşılamaları Grid'e geri gönderilemez.
         /// </summary>

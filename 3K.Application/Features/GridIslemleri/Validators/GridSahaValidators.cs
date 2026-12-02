@@ -6,6 +6,16 @@ using _3K.Core.Models;
 
 namespace _3K.Application.Features.GridIslemleri.Validators
 {
+    /// <summary>Grid Sahası irsaliyesiz sevkleri: arama sınırı (Core kuralı).</summary>
+    public sealed class GetGridSahaIrsaliyesizSevklerQueryValidator : AbstractValidator<GetGridSahaIrsaliyesizSevklerQuery>
+    {
+        public GetGridSahaIrsaliyesizSevklerQueryValidator()
+        {
+            RuleFor(x => x.Arama).Must(v => (NakliyeTanimKurali.MetinNormalize(v)?.Length ?? 0) <= NakliyeTanimKurali.AramaEnFazla)
+                .WithMessage(NakliyeTanimKurali.AramaMesaji);
+        }
+    }
+
     public sealed class GetGridSahaUrunleriQueryValidator : AbstractValidator<GetGridSahaUrunleriQuery>
     {
         public GetGridSahaUrunleriQueryValidator()

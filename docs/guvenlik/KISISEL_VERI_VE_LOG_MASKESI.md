@@ -3,7 +3,8 @@
 27 Kasım 2026. Konular: başarısız isteğin log satırına giden girdinin nasıl maskelendiği, şoför TC kimlik numarasının
 nasıl saklandığı ve iki şifreli verinin (2FA sırları, TC kimlik numaraları) ortak anahtar halkasına bağımlılığı.
 İş kuralları: katalog GN-05–GN-11 ([GRID_3K_IS_KURALLARI.md](../is-kurallari/GRID_3K_IS_KURALLARI.md#grid-nakliye));
-Grid seferindeki şoför bilgisi GN-14, GN-15 ve GN-19 ([bölüm 7.20](../is-kurallari/GRID_3K_IS_KURALLARI.md#grid-seferleri); 28 Kasım 2026).
+Grid seferindeki şoför bilgisi GN-14, GN-15 ve GN-19 ([bölüm 7.20](../is-kurallari/GRID_3K_IS_KURALLARI.md#grid-seferleri); 28 Kasım 2026);
+irsaliye belgeleri GN-35 ve GN-42 ([bölüm 7.21](../is-kurallari/GRID_3K_IS_KURALLARI.md#grid-sefer-irsaliyesi); 3 Aralık 2026).
 İzinler: [SUNUCU_YETKI_ESLEMESI.md](SUNUCU_YETKI_ESLEMESI.md).
 
 ## Başarısız isteğin log girdisi (`IstekGirdisi`)
@@ -54,15 +55,15 @@ Başarılı istek girdisiyle loglanmaz. Maske kuralları (iç içe nesnelerde ve
 
 ## Grid seferinde şoför bilgisi (28 Kasım 2026)
 
-- **Kopya:** Sefer açılırken şoförün yalnız ad soyadı sefere kopyalanır (`GridSeferleri.SoforAdSoyad`). Kopya sefer
-  Yükleniyor iken araç ya da şoför değiştirilirse yenilenir. Yola çıkmış ya da iptal edilmiş seferde değişmez; şoför
-  kartında ad sonradan değişse de eski seferde eski ad kalır. Sefer silinmez; şoför kaydı da seferden `RESTRICT` ile
+- **Kopya:** Sefer açılırken (Faz 5'ten beri Grid Sahası'nda irsaliye oluşturulurken) şoförün yalnız ad soyadı sefere
+  kopyalanır (`GridSeferleri.SoforAdSoyad`). Kopya, iptal edilmemiş seferde düzenlemeyle araç ya da şoför değiştirilirse
+  yenilenir (yola çıkmış seferde irsaliye revizyonu artar); şoför kartında ad sonradan değişse de seferde eski ad kalır. Sefer silinmez; şoför kaydı da seferden `RESTRICT` ile
   korunur.
 - **TC seferde yoktur:** Seferde TC kimlik numarası, maskesi, son iki hanesi ya da şifreli değeri saklanmaz ve
-  döndürülmez. Sefer liste ve detayında şoför `soforId` ve ad soyadla, açık sefer listesi ve sefer penceresinin
-  `secenekler` yanıtında yalnız ad soyadla (seçeneklerde `id` ile) görünür. Ürün listelerindeki `aktifSevkSeferleri`
+  döndürülmez. Sefer liste ve detayında şoför `soforId` ve ad soyadla, "mevcut irsaliyeye ekle" listesinde
+  (`eklenebilir`) ve irsaliye penceresinin `secenekler` yanıtında yalnız ad soyadla (seçeneklerde `id` ile) görünür. Ürün listelerindeki `aktifSevkSeferleri`
   şoför bilgisi taşımaz (sefer no ve plaka).
-- **Kimlik denetimi okumadan yapılır:** Sefer açarken ve şoför değiştirirken şoförün kimliğinin kayıtlı olduğu
+- **Kimlik denetimi okumadan yapılır:** İrsaliye oluştururken (sefer açarken) ve şoför değiştirirken şoförün kimliğinin kayıtlı olduğu
   `TcKimlikNoSonIki` kolonunun doluluğundan anlaşılır. `secenekler` de bu kolona göre süzer. Şifreli değer okunmaz,
   çözülmez; anahtar halkası kaybolsa da sefer açılır.
 - **Kimlik silinince:** Pasif şoförün kimliği silinirse geçmiş seferlerdeki ad soyad kopyası kalır (TC zaten yoktur).
@@ -85,18 +86,34 @@ Başarılı istek girdisiyle loglanmaz. Maske kuralları (iç içe nesnelerde ve
   güncel numarasını yazar).
 - **Görünürlük:** İrsaliye izni Grid R görünürlüğünü aşar: belge aracın tamamıdır, kullanıcının Grid R’si olmayan proje
   tiplerinin kalemleri (proje no, müşteri, barkod, ürün) de yazılır. Yanıt `Cache-Control: no-store` taşır.
-- **İz:** Her irsaliye hazırlanışı servis loguna numarasız bir Warning yazar (sefer Id, kullanıcı Id). İrsaliye revize
-  olunca (sonradan ek, bağlama, azalış, geri alma, satır/proje silme) numarasız bir Information yazılır: sefer Id, kayıt
-  sayısı, yeni revizyon, kullanıcı Id (proje silmede silen kullanıcı).
+- **İz:** Her irsaliye hazırlanışı servis loguna numarasız bir Warning yazar (sefer Id, kullanıcı Id). İçerik revizyonunda
+  (azalış, geri alma, satır/proje silme) ve araç/şoför düzenlemesinde numarasız bir Information yazılır: sefer Id, kayıt
+  sayısı, yeni revizyon, kullanıcı Id (proje silmede silen kullanıcı). Faz 5'te mevcut irsaliyeye ekin izi
+  `GridIrsaliyeEkleri` satırıdır (sefer, revizyon, ekleyen kullanıcı Id; kişisel veri yok).
 - **Sefer raporu ve dönem raporu TC içermez** (`GET api/grid-seferleri/{id}/rapor`, `GET api/grid-seferleri/rapor/{format}`;
   `grid-seferleri` R). Dönem raporunun süzgeç satırına kullanıcının yazdığı arama metni basılır.
-- **Log maskesi:** Yeni istekler (`GridSeferIrsaliyeQuery`, `GridSeferRaporuQuery`, `GridSeferDonemRaporuQuery`,
-  `GridSeferBaglanabilirKayitlarQuery`, `GridSeferKayitBaglaCommand`) gizli alan taşımaz; arama alanları liste aramasıyla
-  aynı kuraldadır (geçerli TC biçimli dizi değer maskesiyle `***`). `IstekGirdisi` değişmedi.
-- **Kullanıcı adı:** Sevk kaydı yanıtları (sefer detayı, bağlanabilir kayıtlar) Faz 3'ten beri sefere sonradan ekleyen ya da
-  bağlayan kullanıcının ad soyadını da döndürür (`sefereEkleyen`; sefer ekranı izniyle).
+- **Log maskesi:** Faz 3 istekleri (`GridSeferIrsaliyeQuery`, `GridSeferRaporuQuery`, `GridSeferDonemRaporuQuery`) gizli
+  alan taşımaz; arama alanları liste aramasıyla aynı kuraldadır (geçerli TC biçimli dizi değer maskesiyle `***`).
+  `IstekGirdisi` değişmedi. Faz 3'ün bağlama istekleri Faz 5'te kaldırıldı.
+- **Kullanıcı adı:** Sefer detayındaki sevk kayıtları sefere ekleyen ya da bağlayan kullanıcının ad soyadını da döndürür
+  (`sefereEkleyen`; sefer ekranı izniyle). Grid Sahası'nın irsaliyesiz sevk listesi (`grid-saha-gorunumu` R) yalnız sevk
+  eden kullanıcının ad soyadını döndürür.
 - **Ön yüz:** İrsaliye, sefer raporu ve dönem raporu indirme hatalarında sunucu mesajındaki 11 haneli diziler ekrana
   yazılmadan maskelenir (`tcMaskele`).
+
+## Grid Sahası'ndan irsaliye ve irsaliye kalemleri Excel'i (Faz 5, 3 Aralık 2026)
+
+- **Excel'de kişisel veri yok:** `GET api/grid-seferleri/{id}/irsaliye-excel` (`grid-seferleri` R) yalnız sıra no, MAL
+  (proje no + ürün adı), miktar, birim kodu ve birim fiyat (0) yazar; TC kimlik numarası, şoför adı ve barkod yoktur.
+  Belge özelliklerinde yazar ve son değiştiren "3K", kuruluş boştur (`GridSeferRaporDosyaService.BelgeSahibi`). Gömülü
+  şablonda (`3K.Infrastructure/Resources/Irsaliye/IrsaliyeKalemEkleme.xlsx`) kişi adı, kayıt klasörü yolu, son yazdırma
+  anı, yazıcı ayarı ve örnek satır yoktur (`GridIrsaliyeSahadanTests.IrsaliyeExcel_SablonKorunur_KalemlerYazilir`). Dosya
+  Grid'e iletilir; kullanıcının göremediği proje tipinden kalem varsa üretilmez (409), görünürlük aşılmaz.
+- **Log maskesi:** İrsaliye komutları (`GridIrsaliyeOlusturCommand`, `GridIrsaliyeyeEkleCommand`) kişisel veri taşımaz.
+  `islemAnahtari` alanı adında "anahtar" geçtiği için hata logunda `***` yazılır (`IstekGirdisi` değişmedi). Grid Sahası
+  irsaliyesiz sevk araması (`GetGridSahaIrsaliyesizSevklerQuery.Arama`) `[LogdaRakamGizle]` ile işaretli değildir; geçerli
+  TC biçimli dizi değer maskesiyle `***` olur. Uzlaştırmanın kilit beklemesi Warning'i ve Error'u yalnız satır sayısı yazar.
+- **Onay yok:** İrsaliye komutları onaya bağlanmaz (202 yok).
 
 ## Data Protection anahtar halkası (2FA ile ortak)
 

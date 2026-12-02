@@ -8,6 +8,7 @@ using _3K.Core.Models;
 using _3K.Infrastructure.Data;
 using _3K.Infrastructure.Repositories;
 using _3K.Infrastructure.Services;
+using _3K.Infrastructure.Services.GridNakliye;
 
 namespace _3K.Application.Tests;
 
@@ -147,7 +148,8 @@ public sealed class GridSahaPostgresTests
                 new EntityFrameworkReadQueryExecutor(),
                 new Lookup(),
                 new OrtakSaha(),
-                new GridHareketOkuyucu(db));
+                new GridHareketOkuyucu(db),
+                new GridSatirSeferOkuyucu(db, NullLogger<GridSatirSeferOkuyucu>.Instance));
             async Task<_3K.Application.Features.GridIslemleri.DTOs.GridSahaUrunleriDto> Getir(GetGridSahaUrunleriQuery q) =>
                 (await handler.Handle(q, CancellationToken.None)).Value!;
 

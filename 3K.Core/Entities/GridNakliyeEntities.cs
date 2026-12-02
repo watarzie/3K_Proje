@@ -46,15 +46,21 @@ public class Sofor : BaseEntity
 
 /// <summary>
 /// Grid seferi: şirket aracının Grid'den 3K'ya bir taşıması (araç + şoför + durum). Proje sevkiyatlarıyla
-/// (<see cref="SevkSeferi"/>, 3K → müşteri) ilgisi yoktur. Plaka ve şoför ad soyadı kopyalanır: Yükleniyor iken
-/// düzenlemede yenilenir, yola çıktıktan sonra değişmez. Sefer silinmez; yalnız etkin kaydı yokken iptal edilir.
+/// (<see cref="SevkSeferi"/>, 3K → müşteri) ilgisi yoktur. Faz 5'ten beri sefer = irsaliye: yalnız Grid Sahası'nda irsaliye
+/// oluşturulunca, doğrudan yolda ve irsaliye numaralı doğar (Yükleniyor yalnız eski kayıtlarda kalır). Plaka ve şoför ad
+/// soyadı kopyalanır, düzenlemede yenilenir (yola çıkmış seferde irsaliye revizyonu artar). Sefer silinmez; yalnız etkin
+/// kaydı yokken iptal edilir (verilmiş irsaliye numarası kalır).
 /// </summary>
 public class GridSeferi : BaseEntity
 {
     /// <summary>"GS-{yıl}-{sıra:D6}"; benzersizdir (<see cref="Models.GridSeferKurali.SeferNo"/>).</summary>
     public string SeferNo { get; set; } = string.Empty;
 
-    public GridSeferDurum Durum { get; set; } = GridSeferDurum.Yukleniyor;
+    /// <summary>
+    /// Yeni sefer yolda doğar (Faz 5: sefer = irsaliye). Veritabanında varsayılan yoktur (betik 41 kolonu varsayılansız kurar);
+    /// uygulama değeri her zaman açıkça yazar. Yükleniyor yalnız eski kayıtlarda kalır.
+    /// </summary>
+    public GridSeferDurum Durum { get; set; } = GridSeferDurum.Yolda;
     public int AracId { get; set; }
     public int SoforId { get; set; }
 
@@ -76,8 +82,9 @@ public class GridSeferi : BaseEntity
     public string? IptalGerekcesi { get; set; }
 
     /// <summary>
-    /// İrsaliye numarası "IRS-{yıl}-{sıra:D6}" (<see cref="Models.GridIrsaliyeKurali.IrsaliyeNo"/>): yola çıkışta verilir,
-    /// sonra değişmez; benzersizdir. Yola çıkmamış seferde boştur (veritabanı kısıtı: numara ⇔ Yolda).
+    /// İrsaliye numarası "IRS-{yıl}-{sıra:D6}" (<see cref="Models.GridIrsaliyeKurali.IrsaliyeNo"/>): irsaliye oluşturulurken
+    /// (sefer açılışı = yola çıkış) verilir, sonra değişmez; benzersizdir. Yolda seferde her zaman vardır, Yükleniyor (eski)
+    /// seferde yoktur; iptal edilen seferde kalabilir (veritabanı kısıtı CK_GridSeferleri_Irsaliye).
     /// </summary>
     public string? IrsaliyeNo { get; set; }
 
@@ -86,6 +93,15 @@ public class GridSeferi : BaseEntity
 
     /// <summary>Kesilmiş irsaliyeye sonradan kalem eklendikçe bir artar (uzlaştırma ya da bağlama başına bir); ilk kesim 0.</summary>
     public int IrsaliyeRevizyonNo { get; set; }
+
+    /// <summary>
+    /// İrsaliye oluşturma isteğinin tekrar anahtarı (Grid Nakliye Faz 5): aynı anahtar ve aynı gövdeyle gelen ikinci istek
+    /// yeni sefer açmaz, bu seferi döndürür; farklı gövdeyle 409. Benzersizdir (boşlar hariç). Faz 5 öncesi seferlerde boş.
+    /// </summary>
+    public Guid? IslemAnahtari { get; set; }
+
+    /// <summary>İrsaliye oluşturma isteğinin özeti (SHA-256, onaltılık); <see cref="IslemAnahtari"/> ile birlikte dolar.</summary>
+    public string? IstekHash { get; set; }
 
     /// <summary>PostgreSQL xmin ile iyimser eşzamanlılık: ekranın okuduğu sürümden sonra değişen sefer güncellenmez (409).</summary>
     public uint Version { get; set; }
@@ -149,7 +165,35 @@ public class GridSevkKaydi : BaseEntity
     /// <summary>Sefere sonradan ekleyen ya da bağlayan kullanıcı (yalnız iz; kullanıcı tablosuna bağ kurulmaz).</summary>
     public int? SefereEkleyenKullaniciId { get; set; }
 
+    /// <summary>
+    /// Kaydın irsaliyeye girdiği revizyon (Grid Nakliye Faz 5): irsaliye kesiminde girenler 0, mevcut irsaliyeye sonradan
+    /// eklenenler eklendikleri revizyon. Sefersiz kayıtta ve Faz 5 öncesi sonradan eklenmiş kayıtta boştur (tahmin yapılmaz).
+    /// "Rev. N ekleri" Excel'i bu alanla süzülür.
+    /// </summary>
+    public int? EklendigiRevizyonNo { get; set; }
+
     public virtual GridSeferi? GridSeferi { get; set; }
     public virtual CekiSatiri? CekiSatiri { get; set; }
     public virtual Proje? Proje { get; set; }
+}
+
+/// <summary>
+/// Mevcut (kesilmiş) irsaliyeye bir ek işlemi (Grid Nakliye Faz 5): tekrar anahtarı ve istek özeti burada tutulur; aynı
+/// anahtar ve aynı gövdeyle gelen ikinci istek ikinci kez eklemez (aynı seferi döndürür), farklı gövdeyle 409. Ek, seferin
+/// irsaliye revizyonunu bir artırır; <see cref="RevizyonNo"/> eklenen kayıtların <see cref="GridSevkKaydi.EklendigiRevizyonNo"/>
+/// değeridir. Silinmez.
+/// </summary>
+public class GridIrsaliyeEki : BaseEntity
+{
+    public int GridSeferiId { get; set; }
+    public Guid IslemAnahtari { get; set; }
+    public string IstekHash { get; set; } = string.Empty;
+
+    /// <summary>Ekle oluşan irsaliye revizyonu (en az 1).</summary>
+    public int RevizyonNo { get; set; }
+
+    /// <summary>Eki yapan kullanıcı (yalnız iz; kullanıcı tablosuna bağ kurulmaz).</summary>
+    public int? KullaniciId { get; set; }
+
+    public virtual GridSeferi GridSeferi { get; set; } = null!;
 }

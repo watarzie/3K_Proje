@@ -62,13 +62,53 @@ internal sealed class GridSatirSeferOkuyucu(AppDbContext context, ILogger<GridSa
                         Durum = k.Durum
                     }).ToList());
         }
-        catch (PostgresException ex) when (ex.SqlState is PostgresErrorCodes.UndefinedTable or PostgresErrorCodes.UndefinedColumn)
+        catch (PostgresException ex) when (TabloYok(ex))
         {
             logger.LogWarning(
                 "Grid sevk kayıtları tablosu ya da kolonu bulunamadı (betik 20261127_02_Grid_Seferleri uygulanmamış ya da eksik); ürün listesi sefer bilgisi olmadan döndü.");
             return Bos;
         }
     }
+
+    public async Task<IReadOnlyDictionary<int, IReadOnlyList<GridIrsaliyesizKayit>>> IrsaliyesizKayitlarAsync(
+        IReadOnlyCollection<int> cekiSatiriIdler, CancellationToken cancellationToken)
+    {
+        if (cekiSatiriIdler.Count == 0)
+            return new Dictionary<int, IReadOnlyList<GridIrsaliyesizKayit>>();
+        var idler = cekiSatiriIdler.Distinct().ToList();
+        try
+        {
+            var kayitlar = await context.GridSevkKayitlari.AsNoTracking()
+                .Where(GridIrsaliyeKurali.IrsaliyesizKayitIfadesi)
+                .Where(k => idler.Contains(k.CekiSatiriId!.Value))
+                .OrderBy(k => k.Id)
+                .Select(k => new { SatirId = k.CekiSatiriId!.Value, k.Id, k.Miktar })
+                .ToListAsync(cancellationToken);
+            return kayitlar.GroupBy(k => k.SatirId).ToDictionary(
+                g => g.Key, g => (IReadOnlyList<GridIrsaliyesizKayit>)g.Select(k => new GridIrsaliyesizKayit(k.Id, k.Miktar)).ToList());
+        }
+        catch (PostgresException ex) when (TabloYok(ex))
+        {
+            logger.LogWarning("Grid sevk kayıtları tablosu ya da kolonu bulunamadı; Grid Sahası irsaliyesiz kayıtlar olmadan döndü.");
+            return new Dictionary<int, IReadOnlyList<GridIrsaliyesizKayit>>();
+        }
+    }
+
+    public async Task<int> IrsaliyesizSevkSayisiAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await context.GridSevkKayitlari.AsNoTracking().CountAsync(GridIrsaliyeKurali.IrsaliyesizKayitIfadesi, cancellationToken);
+        }
+        catch (PostgresException ex) when (TabloYok(ex))
+        {
+            logger.LogWarning("Grid sevk kayıtları tablosu ya da kolonu bulunamadı; Grid Sahası irsaliyesiz sevk sayısı 0 döndü.");
+            return 0;
+        }
+    }
+
+    private static bool TabloYok(PostgresException ex) =>
+        ex.SqlState is PostgresErrorCodes.UndefinedTable or PostgresErrorCodes.UndefinedColumn;
 }
 
 /// <summary>
@@ -136,8 +176,12 @@ internal static class GridSevkKaydiTablosu
             .Select(k => k.CekiSatiriId!.Value)
             .Distinct()
             .ToListAsync(cancellationToken);
-        if (satirlar.Count > 0)
-            await GridSevkKaydiUzlastirici.SatirKilidiAlAsync(context, satirlar, cancellationToken);
+        if (satirlar.Count == 0)
+            return;
+        // Uzlaştırmayla aynı sıra: önce tablo yazma kilidi, sonra danışma kilidi. İrsaliye komutu (tablo kilidini
+        // tutarken danışma kilidi bekler) ile bu kapanış birbirini kilitlenmeye sokmaz.
+        await GridSevkKaydiUzlastirici.YazmaKilidiAlAsync(context, cancellationToken);
+        await GridSevkKaydiUzlastirici.SatirKilidiAlAsync(context, satirlar, cancellationToken);
     }
 
     /// <summary>

@@ -20,7 +20,8 @@ namespace _3K.Application.Tests;
 /// <c>uygulandi/2026-11/20261119_01_Geri_Gonderim_Sevk_Partisi_Sayaci.sql</c>, 37 <c>uygulandi/2026-11/20261119_02_Yukleme_Arac_Aileleri.sql</c>,
 /// 38 <c>uygulandi/2026-11/20261123_01_Ic_Sandik_Tipi_Aktif.sql</c>; 39 <c>bekleyen/20261126_01_Finans_OzelIs_Agirlik.sql</c>,
 /// 40 <c>bekleyen/20261127_01_Arac_Sofor_Tanimlari.sql</c>, 41 <c>bekleyen/20261127_02_Grid_Seferleri.sql</c>,
-/// 42 <c>bekleyen/20261128_01_Grid_Irsaliye.sql</c>, 43 <c>bekleyen/20261128_02_Sandik_Kalite_Onayi.sql</c>)
+/// 42 <c>bekleyen/20261128_01_Grid_Irsaliye.sql</c>, 43 <c>bekleyen/20261128_02_Sandik_Kalite_Onayi.sql</c>,
+/// 44 <c>bekleyen/20261203_01_Grid_Irsaliye_Sahadan.sql</c>)
 /// önceki sürümün şemasında çalıştırılır. Sonuç şeması EF modeliyle
 /// aynıdır (kolon, kısıt, ON DELETE kuralı, indeks). Betiklerin tekrarı hiçbir şeyi değiştirmez: var olan taşıma izi ve
 /// verilmiş izinler korunur. Salt okunur durum sorgusu (<c>kontrol/Betik_Durumu.sql</c>) klasördeki her betiği listeler
@@ -53,7 +54,10 @@ public sealed class CanliyaAlimBetikleriTests
     /// <summary>43: sandık kalite onayı (SandikKaliteOnaylari) ve işlem izni (5273, kök düzeyde, rotasız).</summary>
     private const string SandikKaliteOnayiBetigi = "20261128_02_Sandik_Kalite_Onayi";
 
-    /// <summary>Canlıda çalıştırma sırası (scripts/database/README.md, sıra 22–29, 34, 30–33, 35, 36, 37, 38, 39, 40, 41, 42 ve 43).</summary>
+    /// <summary>44: Grid Sahası irsaliyesi (tekrar anahtarı, eklendiği revizyon, irsaliye ekleri) ve Yükleniyor sefer geçişi.</summary>
+    private const string GridIrsaliyeSahadanBetigi = "20261203_01_Grid_Irsaliye_Sahadan";
+
+    /// <summary>Canlıda çalıştırma sırası (scripts/database/README.md, sıra 22–29, 34, 30–33, 35, 36, 37, 38, 39, 40, 41, 42, 43 ve 44).</summary>
     private static readonly string[] Betikler =
         [.. new[]
         {
@@ -65,12 +69,13 @@ public sealed class CanliyaAlimBetikleriTests
         .. YuklemeBetikleri.Select(ad => $"uygulandi/2026-11/{ad}.sql"), $"uygulandi/2026-11/{VeriOnarimBetigi35}.sql", $"uygulandi/2026-11/{VeriOnarimBetigi36}.sql",
         $"uygulandi/2026-11/{AracAileleriBetigi}.sql", $"uygulandi/2026-11/{IcSandikTipiBetigi}.sql",
         $"bekleyen/{OzelIsAgirlikBetigi}.sql", $"bekleyen/{AracSoforBetigi}.sql", $"bekleyen/{GridSeferleriBetigi}.sql",
-        $"bekleyen/{GridIrsaliyeBetigi}.sql", $"bekleyen/{SandikKaliteOnayiBetigi}.sql"];
+        $"bekleyen/{GridIrsaliyeBetigi}.sql", $"bekleyen/{SandikKaliteOnayiBetigi}.sql", $"bekleyen/{GridIrsaliyeSahadanBetigi}.sql"];
 
     /// <summary>Kayıt bloğu taşıyan betikler, ad sırasıyla (kayıt tablosu da ada göre okunur).</summary>
     private static readonly string[] KayitYazanlar =
         [.. YuklemeBetikleri.Append(VeriOnarimBetigi).Append(VeriOnarimBetigi35).Append(VeriOnarimBetigi36).Append(AracAileleriBetigi)
             .Append(IcSandikTipiBetigi).Append(OzelIsAgirlikBetigi).Append(AracSoforBetigi).Append(GridSeferleriBetigi).Append(GridIrsaliyeBetigi).Append(SandikKaliteOnayiBetigi)
+            .Append(GridIrsaliyeSahadanBetigi)
             .Order(StringComparer.Ordinal)];
 
     private static bool KayitYazar(string betik) => KayitYazanlar.Contains(betik);
@@ -137,6 +142,7 @@ public sealed class CanliyaAlimBetikleriTests
         DROP TABLE "LookupYukTurleri";
         ALTER TABLE "AmbalajIcSandikSablonlari" DROP COLUMN "Aktif";
         ALTER TABLE "FinansIsKayitlari" DROP COLUMN "NetKg", DROP COLUMN "GrossKg";
+        DROP TABLE "GridIrsaliyeEkleri";
         DROP TABLE "GridSevkKayitlari";
         DROP TABLE "GridSeferleri";
         DROP TABLE "Araclar";
@@ -377,6 +383,11 @@ public sealed class CanliyaAlimBetikleriTests
                  ("GS-2025-000003", "IRS-2026-000002", new DateTime(2026, 1, 5, 10, 0, 0), 0),
                  ("GS-2025-000004", null, null, 0)],
                 numaralar);
+            // 44: kaydı olmayan Yükleniyor sefer İptal olur (numara yok); yola çıkmışlar Yolda kalır.
+            Assert.Equal([GridSeferDurum.Yolda, GridSeferDurum.Yolda, GridSeferDurum.Yolda, GridSeferDurum.Iptal],
+                await db.GridSeferleri.AsNoTracking().OrderBy(s => s.SeferNo).Select(s => s.Durum).ToListAsync());
+            Assert.Equal("Faz 5 geçişi: manuel sefer kaldırıldı",
+                (await db.GridSeferleri.AsNoTracking().SingleAsync(s => s.SeferNo == "GS-2025-000004")).IptalGerekcesi);
             // Tekrar çalıştırma dolu numarayı değiştirmez.
             foreach (var betik in Betikler)
                 await CalistirAsync(db, betik);
@@ -589,7 +600,7 @@ public sealed class CanliyaAlimBetikleriTests
         return iz.Id;
     }
 
-    private static async Task CalistirAsync(AppDbContext db, string betik)
+    internal static async Task CalistirAsync(AppDbContext db, string betik)
     {
         var metin = await File.ReadAllTextAsync(Betik(betik));
         try

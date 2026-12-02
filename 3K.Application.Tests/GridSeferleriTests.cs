@@ -22,8 +22,9 @@ using _3K_API.Extensions;
 namespace _3K.Application.Tests;
 
 /// <summary>
-/// Grid seferleri (Grid Nakliye Faz 2), veritabanısız: istek izinleri (R/W, açık sefer listesinde Any), onaysızlık,
-/// doğrulayıcılar, sefer numarası ve devam kararının parti türü. Veritabanı davranışı <see cref="GridSeferleriPostgresTests"/>.
+/// Grid seferleri (Grid Nakliye Faz 2, Faz 5), veritabanısız: istek izinleri (R/W; irsaliye komutlarında sefer W ve satırın
+/// proje tipinin Grid W'si), onaysızlık, doğrulayıcılar, sefer numarası ve devam kararının parti türü. Veritabanı davranışı
+/// <see cref="GridSeferleriPostgresTests"/>.
 /// </summary>
 public sealed class GridSeferleriTests
 {
@@ -34,17 +35,15 @@ public sealed class GridSeferleriTests
         [
             (new GridSeferleriQuery(), YetkiTipi.R),
             (new GridSeferDetayQuery(), YetkiTipi.R),
-            (new GridSeferOlusturCommand(), YetkiTipi.W),
             (new GridSeferGuncelleCommand(), YetkiTipi.W),
-            (new GridSeferYolaCiktiCommand(), YetkiTipi.W),
             (new GridSeferIptalCommand(), YetkiTipi.W),
-            // Sefer penceresinin araç/şoför seçenekleri sefer açma izniyle gelir (tanım ekranı izni gerekmez).
+            // İrsaliye penceresinin araç/şoför seçenekleri ve mevcut irsaliyeye ek seçenekleri sefer yazma izniyle gelir.
             (new GridSeferSecenekleriQuery(), YetkiTipi.W),
-            // Faz 3: sefersiz kayıt bağlama W; sefer raporu ve dönem raporu (TC'siz) R.
-            (new GridSeferBaglanabilirKayitlarQuery(), YetkiTipi.W),
-            (new GridSeferKayitBaglaCommand(), YetkiTipi.W),
+            (new EklenebilirGridSeferleriQuery(), YetkiTipi.W),
+            // Sefer raporu, dönem raporu ve irsaliye kalemleri Excel'i (TC'siz) R.
             (new GridSeferRaporuQuery(), YetkiTipi.R),
-            (new GridSeferDonemRaporuQuery(), YetkiTipi.R)
+            (new GridSeferDonemRaporuQuery(), YetkiTipi.R),
+            (new GridIrsaliyeExcelQuery(), YetkiTipi.R)
         ];
         Assert.Equal("grid-seferleri", YetkiKodlari.GridNakliye.GridSeferleri);
         Assert.All(beklenen, b =>
@@ -55,32 +54,34 @@ public sealed class GridSeferleriTests
             Assert.False(b.Istek is IRequireApproval or IAlwaysRequireApproval or IApprovalOperation);
         });
 
-        // Sevk penceresindeki açık sefer listesi: üç Grid modülünden birinin W'si (sevk izni) ya da sefer ekranının R'si.
-        var acik = new AcikGridSeferleriQuery();
-        Assert.Equal(MenuPermissionMatch.Any, acik.PermissionMatch);
-        Assert.Equal(
-            [(YetkiKodlari.Sandik.GridModulu, YetkiTipi.W), (YetkiKodlari.Saha.GridModulu, YetkiTipi.W),
-             (YetkiKodlari.Yedek.GridModulu, YetkiTipi.W), (YetkiKodlari.GridNakliye.GridSeferleri, YetkiTipi.R)],
-            acik.RequiredMenuPermissions.Select(x => (x.MenuKod, x.YetkiTipi)));
-        Assert.True(RequestMenuPermissionResolver.HasServerDefinition(acik));
+        // İrsaliye komutları izin bildirimi taşımaz: izin sunucu kataloğundadır (sefer W + her satırın proje tipinin Grid W'si).
+        Assert.All(new object[] { new GridIrsaliyeOlusturCommand(), new GridIrsaliyeyeEkleCommand() }, istek =>
+        {
+            Assert.False(istek is IRequiresMenuPermission or IRequiresMenuPermissions);
+            Assert.True(RequestMenuPermissionResolver.HasServerDefinition(istek));
+            Assert.False(istek is IRequireApproval or IAlwaysRequireApproval or IApprovalOperation);
+        });
 
         // Modüldeki bütün istekler listededir: yeni eklenen istek izni sınanmadan kalmaz.
         var moduldekiler = typeof(GridSeferleriQuery).Assembly.GetTypes()
             .Where(t => t is { IsAbstract: false, IsInterface: false } && typeof(MediatR.IBaseRequest).IsAssignableFrom(t) &&
                         t.Namespace!.StartsWith("_3K.Application.Features.GridSeferIslemleri", StringComparison.Ordinal))
             .Select(t => t.Name).Order(StringComparer.Ordinal);
-        Assert.Equal(beklenen.Select(b => b.Istek.GetType().Name).Append(nameof(AcikGridSeferleriQuery))
-            .Append(nameof(GridSeferIrsaliyeQuery)).Order(StringComparer.Ordinal), moduldekiler);
+        Assert.Equal(beklenen.Select(b => b.Istek.GetType().Name).Append(nameof(GridSeferIrsaliyeQuery))
+            .Append(nameof(GridIrsaliyeOlusturCommand)).Append(nameof(GridIrsaliyeyeEkleCommand)).Order(StringComparer.Ordinal), moduldekiler);
     }
 
     [Fact]
     public void SeferIstekleri_Dogrulanir()
     {
-        var olustur = new GridSeferOlusturCommandValidator();
-        Assert.True(olustur.Validate(new GridSeferOlusturCommand { AracId = 1, SoforId = 2 }).IsValid);
+        var olustur = new GridIrsaliyeOlusturCommandValidator();
+        GridIrsaliyeOlusturCommand Irsaliye() => new() { IslemAnahtari = Guid.NewGuid(), AracId = 1, SoforId = 2, Kalemler = [new(5, 1m)] };
+        Assert.True(olustur.Validate(Irsaliye()).IsValid);
         Assert.Equal([GridSeferKurali.AracZorunluMesaji, GridSeferKurali.SoforZorunluMesaji],
-            olustur.Validate(new GridSeferOlusturCommand()).Errors.Select(e => e.ErrorMessage));
-        Assert.False(olustur.Validate(new GridSeferOlusturCommand { AracId = 1, SoforId = 2, Aciklama = new string('a', 501) }).IsValid);
+            olustur.Validate(new GridIrsaliyeOlusturCommand { IslemAnahtari = Guid.NewGuid(), Kalemler = [new(5, 1m)] }).Errors.Select(e => e.ErrorMessage));
+        var uzunAciklama = Irsaliye();
+        uzunAciklama.Aciklama = new string('a', 501);
+        Assert.False(olustur.Validate(uzunAciklama).IsValid);
 
         var guncelle = new GridSeferGuncelleCommandValidator();
         Assert.True(guncelle.Validate(new GridSeferGuncelleCommand { Id = 1, AracId = 1, SoforId = 2, Version = 5 }).IsValid);
@@ -92,11 +93,6 @@ public sealed class GridSeferleriTests
         Assert.Equal(GridSeferKurali.GerekceMesaji,
             Assert.Single(iptal.Validate(new GridSeferIptalCommand { Id = 1, Version = 1, Gerekce = " abc  " }).Errors).ErrorMessage);
         Assert.False(iptal.Validate(new GridSeferIptalCommand { Id = 1, Version = 1, Gerekce = new string('g', 501) }).IsValid);
-        var yolaCikti = new GridSeferYolaCiktiCommandValidator();
-        Assert.False(yolaCikti.Validate(new GridSeferYolaCiktiCommand { Id = 1 }).IsValid);
-        // Ekranda görülen yük zorunludur (arada eklenen kalemle yola çıkılmasın).
-        Assert.Equal(2, yolaCikti.Validate(new GridSeferYolaCiktiCommand { Id = 1, Version = 3 }).Errors.Count);
-        Assert.True(yolaCikti.Validate(new GridSeferYolaCiktiCommand { Id = 1, Version = 3, KalemSayisi = 2, ToplamMiktar = 10m }).IsValid);
 
         var liste = new GridSeferleriQueryValidator();
         Assert.True(liste.Validate(new GridSeferleriQuery { Baslangic = new(2026, 11, 27), Bitis = new(2026, 11, 27, 9, 0, 0) }).IsValid);
@@ -106,23 +102,25 @@ public sealed class GridSeferleriTests
         Assert.False(liste.Validate(new GridSeferleriQuery { Arama = new string('a', 101) }).IsValid);
     }
 
-    /// <summary>Sevk komutlarındaki sefer alanı isteğe bağlıdır; verilirse pozitif olmalıdır. Gönderilmezse doğrulama değişmez.</summary>
+    /// <summary>
+    /// Faz 5: Grid sevk komutları (tekil durum güncellemesi ve toplu sevk) Faz 1 öncesindeki gövdelerine döndü; sefer alanı
+    /// (<c>gridSeferiId</c>, <c>irsaliyeyeEkOnayi</c>) yoktur. Sefere (irsaliyeye) yalnız Grid Sahası irsaliye komutları yazar.
+    /// </summary>
     [Fact]
-    public void SevkKomutlari_SeferAlaniIstegeBagli()
+    public void SevkKomutlari_SeferAlaniYok()
     {
+        Assert.Equal(
+            ["Aciklama", "CekiSatiriId", "GridGelenAdet", "GridSevkDurumuId", "ProjeId", "SevkMiktari", "TrafoSevkAdet", "YeniDurumId"],
+            typeof(GridDurumGuncelleCommand).GetProperties().Select(p => p.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(["Aciklama", "CekiSatiriIdler", "ProjeId"],
+            typeof(GridTopluSevkCommand).GetProperties().Select(p => p.Name).Order(StringComparer.Ordinal));
         var tekil = new GridDurumGuncelleCommandValidator();
-        GridDurumGuncelleCommand Tekil(int? sefer) => new()
+        Assert.True(tekil.Validate(new GridDurumGuncelleCommand
         {
             CekiSatiriId = 1, ProjeId = 1, YeniDurumId = (int)GridDurum.TamGeldi, GridSevkDurumuId = (int)GridSevkDurum.SevkEdildi,
-            SevkMiktari = 5, GridSeferiId = sefer
-        };
-        Assert.True(tekil.Validate(Tekil(null)).IsValid);
-        Assert.True(tekil.Validate(Tekil(3)).IsValid);
-        Assert.False(tekil.Validate(Tekil(0)).IsValid);
-
-        var toplu = new GridTopluSevkCommandValidator();
-        Assert.True(toplu.Validate(new GridTopluSevkCommand { ProjeId = 1, CekiSatiriIdler = [1] }).IsValid);
-        Assert.False(toplu.Validate(new GridTopluSevkCommand { ProjeId = 1, CekiSatiriIdler = [1], GridSeferiId = -1 }).IsValid);
+            SevkMiktari = 5
+        }).IsValid);
+        Assert.True(new GridTopluSevkCommandValidator().Validate(new GridTopluSevkCommand { ProjeId = 1, CekiSatiriIdler = [1] }).IsValid);
     }
 
     /// <summary>
@@ -151,9 +149,12 @@ public sealed class GridSeferleriTests
         sp.GetRequiredService<IGridSevkBaglami>().SatirSevkEdildi(42, GridSevkPartiTuru.YenidenSevk, 5m);
         Assert.Equal(new GridSevkBaglamDurumu.SatirSevki(GridSevkPartiTuru.YenidenSevk, 5m), sp.GetRequiredService<GridSevkBaglamDurumu>().Satir(42));
 
-        // Sevk ve liste handler'ları üretimde çözülür (bağımlılıklar zorunlu).
+        // Sevk, irsaliye ve liste handler'ları üretimde çözülür (bağımlılıklar zorunlu).
         Assert.NotNull(sp.GetRequiredService<MediatR.IRequestHandler<GridDurumGuncelleCommand, Result>>());
         Assert.NotNull(sp.GetRequiredService<MediatR.IRequestHandler<GridTopluSevkCommand, Result>>());
+        Assert.NotNull(sp.GetRequiredService<MediatR.IRequestHandler<GridIrsaliyeOlusturCommand, Result<GridSeferDetayi>>>());
+        Assert.NotNull(sp.GetRequiredService<MediatR.IRequestHandler<GridIrsaliyeyeEkleCommand, Result<GridSeferDetayi>>>());
+        Assert.NotNull(sp.GetRequiredService<IGridIrsaliyeKayitService>());
         Assert.NotNull(sp.GetRequiredService<IGridSatirSeferOkuyucu>());
         Assert.NotNull(sp.GetRequiredService<IGridSevkKaydiKapatici>());
     }

@@ -3,6 +3,7 @@ using _3K.Application.Features.CekiIslemleri.Commands;
 using _3K.Application.Features.DashboardIslemleri.Queries;
 using _3K.Application.Features.GridIslemleri.Commands;
 using _3K.Application.Features.GridIslemleri.Queries;
+using _3K.Application.Features.GridSeferIslemleri.Commands;
 using _3K.Application.Features.HareketGecmisiIslemleri.Queries;
 using _3K.Application.Features.LookupIslemleri.Commands;
 using _3K.Application.Features.PdfIslemleri.Queries;
@@ -95,6 +96,9 @@ public sealed class RequestMenuPermissionResolver(IUnitOfWork unitOfWork, IReadQ
                 ProjectPolicy((int)x.ProjeTipi, ProjectMenuOperation.MissingItemsReport, YetkiTipi.R),
             GetTopluTalepFormuQuery x when !GecerliProjeSecimi(x.ProjeIds) =>
                 ProjectPolicy((int)x.ProjeTipi, ProjectMenuOperation.Grid, YetkiTipi.R),
+            // İrsaliye: geçersiz seçimde (boş, sınır dışı, tekrarlı) sefer ekranı yazma izniyle validator'a ulaşılır; 400 korunur.
+            GridIrsaliyeOlusturCommand x when !GecerliIrsaliyeSecimi(x.Kalemler, x.KayitIdler) => One(K.GridNakliye.GridSeferleri, YetkiTipi.W),
+            GridIrsaliyeyeEkleCommand x when !GecerliIrsaliyeSecimi(x.Kalemler, x.KayitIdler) => One(K.GridNakliye.GridSeferleri, YetkiTipi.W),
             ProjeOlusturCommand x => ProjectPolicy(x.ProjeTipiId, ProjectMenuOperation.ProjectCreate, YetkiTipi.W),
             ProjeListeleQuery x => ProjectListPolicy(x.ProjeTipiId, x.IsSevkEdilen),
             // Sadece seçim için asgari proje bilgisi dönen ortak lookup; operasyon izni vermez.
@@ -183,6 +187,12 @@ public sealed class RequestMenuPermissionResolver(IUnitOfWork unitOfWork, IReadQ
             CekiSatiriIds: Optional(x.CekiSatiriId), IcerikIds: Optional(x.SandikIcerikId)),
         UrunGuncelleCommand x => new(ProjectMenuOperation.CrateWrite, YetkiTipi.W, x.ProjeId,
             [x.SandikId], Optional(x.CekiSatiriId), Optional(x.SandikIcerikId)),
+        // Grid Sahası irsaliyesi (Faz 5): sefer ekranı yazma izni VE her satırın (ve bağlanan kaydın) gerçek proje tipinin
+        // Grid W'si; projeler farklı tiplerden olabilir (gövde proje kimliği yoktur).
+        GridIrsaliyeOlusturCommand x => new(ProjectMenuOperation.Grid, YetkiTipi.W,
+            CekiSatiriIds: x.Kalemler.Select(k => k.CekiSatiriId).ToArray(), GridSevkKaydiIds: x.KayitIdler, GridSeferleriYazma: true),
+        GridIrsaliyeyeEkleCommand x => new(ProjectMenuOperation.Grid, YetkiTipi.W,
+            CekiSatiriIds: x.Kalemler.Select(k => k.CekiSatiriId).ToArray(), GridSevkKaydiIds: x.KayitIdler, GridSeferleriYazma: true),
         _ => null
     };
 
@@ -216,11 +226,15 @@ public sealed class RequestMenuPermissionResolver(IUnitOfWork unitOfWork, IReadQ
         var cekiQuery = unitOfWork.GetRepository<Ceki>().Queryable();
         var satirQuery = unitOfWork.GetRepository<CekiSatiri>().Queryable();
         var icerikQuery = unitOfWork.GetRepository<SandikIcerik>().Queryable();
+        var sevkKaydiQuery = unitOfWork.GetRepository<GridSevkKaydi>().Queryable();
         if (!await AddProjectsAsync(spec.SandikIds, sandikQuery.Select(x => new Relation { Id = x.Id, ProjectId = x.ProjeId }), projects, cancellationToken) ||
             !await AddProjectsAsync(spec.CekiSatiriIds, from s in satirQuery join c in cekiQuery on s.CekiId equals c.Id
                 select new Relation { Id = s.Id, ProjectId = c.ProjeId }, projects, cancellationToken) ||
             !await AddProjectsAsync(spec.IcerikIds, from i in icerikQuery join s in sandikQuery on i.SandikId equals s.Id
-                select new Relation { Id = i.Id, ProjectId = s.ProjeId }, projects, cancellationToken))
+                select new Relation { Id = i.Id, ProjectId = s.ProjeId }, projects, cancellationToken) ||
+            // Sevk kaydının projesi kayıttaki bağdan; projesi silinmiş kayıt bulunamaz (yetkilendirilemez).
+            !await AddProjectsAsync(spec.GridSevkKaydiIds, sevkKaydiQuery.Where(k => k.ProjeId != null)
+                .Select(k => new Relation { Id = k.Id, ProjectId = k.ProjeId!.Value }), projects, cancellationToken))
             return RequestMenuPermissions.Denied;
 
         // Gövde proje kimliği, başka projenin satır/sandığını yetkilendiremez.
@@ -244,6 +258,9 @@ public sealed class RequestMenuPermissionResolver(IUnitOfWork unitOfWork, IReadQ
         // Sandık kalite onayı proje tipinden bağımsız tek koddur; tipin okuma iznine AND grubu olarak eklenir.
         if (spec.KaliteOnayi)
             groups.AddRange(One(K.Sandik.KaliteOnayi, YetkiTipi.W).Groups);
+        // Grid Sahası irsaliyesi sefer ekranının yazma iznini de ister (AND).
+        if (spec.GridSeferleriYazma)
+            groups.AddRange(One(K.GridNakliye.GridSeferleri, YetkiTipi.W).Groups);
         return new(groups);
     }
 
@@ -305,6 +322,10 @@ public sealed class RequestMenuPermissionResolver(IUnitOfWork unitOfWork, IReadQ
         };
     }
 
+    private static bool GecerliIrsaliyeSecimi(IReadOnlyCollection<Core.Models.GridIrsaliyeKalemi>? kalemler, IReadOnlyCollection<int>? kayitIdler) =>
+        kalemler is not null && kayitIdler is not null && kalemler.All(k => k is not null) &&
+        Core.Models.GridIrsaliyeKurali.SecimGecerli(kalemler.Select(k => k.CekiSatiriId).ToList(), kayitIdler);
+
     private static bool GecerliProjeSecimi(IReadOnlyCollection<int>? ids) =>
         ids is { Count: > 0 and <= 25 } && ids.All(x => x > 0) && ids.Distinct().Count() == ids.Count;
 
@@ -320,5 +341,6 @@ public sealed class RequestMenuPermissionResolver(IUnitOfWork unitOfWork, IReadQ
     private sealed record ProjectAccess(ProjectMenuOperation Operation, YetkiTipi Yetki, int? ProjectId = null,
         IReadOnlyCollection<int>? SandikIds = null, IReadOnlyCollection<int>? CekiSatiriIds = null,
         IReadOnlyCollection<int>? IcerikIds = null, IReadOnlyCollection<int>? ProjectIds = null,
-        bool SevkSonrasiDuzeltme = false, bool KaliteOnayi = false);
+        bool SevkSonrasiDuzeltme = false, bool KaliteOnayi = false, IReadOnlyCollection<int>? GridSevkKaydiIds = null,
+        bool GridSeferleriYazma = false);
 }

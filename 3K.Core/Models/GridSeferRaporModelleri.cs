@@ -74,7 +74,8 @@ public sealed record GridSeferBelgeKalemi(
     bool IrsaliyeSonrasiEklendi,
     DateTime? SefereEklenmeTarihi,
     DateTime SevkTarihi,
-    string? SevkEden)
+    string? SevkEden,
+    int? EklendigiRevizyonNo = null)
 {
     /// <summary>İrsaliye satırı: sıra, barkod, ürün açıklaması (TR satırı), sandık no, miktar, birim.</summary>
     public string[] IrsaliyeHucreleri(int sira) =>
@@ -172,6 +173,12 @@ public sealed record GridSeferDonemRaporu(string SuzgecAciklamasi, DateTime Olus
     /// <summary>Kullanıcının göremediği proje tiplerindeki etkin kayıtlar: sefer toplamlarına dahildir, kalem dökümünde yoktur.</summary>
     public int GizliKalemSayisi => Seferler.Sum(s => s.GizliKalemSayisi);
 
+    /// <summary>
+    /// Proje başına özet (Excel "Projeler" sayfası): görünür etkin kalemlerden (kalem dökümüyle aynı küme ve sınır), proje
+    /// no sırasıyla.
+    /// </summary>
+    public IReadOnlyList<GridSeferDonemProjesi> Projeler { get; init; } = [];
+
     /// <summary>Plaka başına özet (en çok seferden aza, sonra plaka).</summary>
     public IReadOnlyList<GridSeferDonemOzeti> AracOzetleri() => Ozet(s => s.AracPlaka);
 
@@ -206,6 +213,35 @@ public sealed record GridSeferDonemSeferi(
     int YoldaKalemSayisi,
     int GizliKalemSayisi,
     IReadOnlyList<GridSeferBelgeKalemi> Kalemler);
+
+/// <summary>
+/// Dönem raporunda proje özeti: sefer (irsaliye) sayısı, kalem sayısı (farklı çeki satırı), toplam ve teslim alınan
+/// miktar, ilk ve son sevk. Yalnız etkin (geri alınmamış) kalemler.
+/// </summary>
+public sealed record GridSeferDonemProjesi(
+    string ProjeNo, string Musteri, int SeferSayisi, int KalemSayisi, decimal ToplamMiktar, decimal TeslimAlinanMiktar,
+    DateTime IlkSevk, DateTime SonSevk)
+{
+    /// <summary>Proje özetleri: kalemler proje no'ya göre gruplanır (müşteri projeden; silinmişse "-").</summary>
+    public static IReadOnlyList<GridSeferDonemProjesi> Hesapla(IEnumerable<(int SeferId, string Musteri, GridSeferBelgeKalemi Kalem)> kalemler)
+    {
+        ArgumentNullException.ThrowIfNull(kalemler);
+        return kalemler
+            .Where(x => x.Kalem.Durum != GridSevkKaydiDurum.GeriAlindi)
+            .GroupBy(x => x.Kalem.ProjeNo, StringComparer.Ordinal)
+            .OrderBy(g => g.Key, StringComparer.Ordinal)
+            .Select(g => new GridSeferDonemProjesi(
+                g.Key,
+                GridSeferBelgeKurali.Metin(g.Select(x => x.Musteri).FirstOrDefault(m => !string.IsNullOrWhiteSpace(m))),
+                g.Select(x => x.SeferId).Distinct().Count(),
+                g.Select(x => x.Kalem.CekiSatiriId ?? -x.Kalem.KayitId).Distinct().Count(),
+                g.Sum(x => x.Kalem.Miktar),
+                g.Sum(x => x.Kalem.TeslimAlinanMiktar),
+                g.Min(x => x.Kalem.SevkTarihi),
+                g.Max(x => x.Kalem.SevkTarihi)))
+            .ToList();
+    }
+}
 
 /// <summary>Dönem raporunda araç ya da şoför özeti.</summary>
 public sealed record GridSeferDonemOzeti(

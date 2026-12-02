@@ -83,6 +83,7 @@ namespace _3K.Infrastructure.Data
         public DbSet<Sofor> Soforler { get; set; } = null!;
         public DbSet<GridSeferi> GridSeferleri { get; set; } = null!;
         public DbSet<GridSevkKaydi> GridSevkKayitlari { get; set; } = null!;
+        public DbSet<GridIrsaliyeEki> GridIrsaliyeEkleri { get; set; } = null!;
 
         // ======= RBAC (Rol Tabanlı Erişim Kontrolü) DbSet'leri =======
         public DbSet<Rol> Roller { get; set; } = null!;

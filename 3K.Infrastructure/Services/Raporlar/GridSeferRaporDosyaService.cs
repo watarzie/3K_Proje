@@ -10,7 +10,7 @@ namespace _3K.Infrastructure.Services.Raporlar;
 
 /// <summary>
 /// Grid sefer belgeleri (Grid Nakliye Faz 3): irsaliye (A4 dikey, şoförün TC kimlik numarasıyla), sefer raporu (TC'siz)
-/// ve dönem raporu (PDF özet, Excel döküm). Hücre metinleri Core modelinden (<see cref="GridSeferBelgeKalemi"/>,
+/// ve dönem raporu (PDF özet, Excel döküm); Faz 5'ten beri irsaliye kalemleri Excel'i (kullanıcının şablonuyla). Hücre metinleri Core modelinden (<see cref="GridSeferBelgeKalemi"/>,
 /// <see cref="GridSeferBelgeKurali"/>) olduğu gibi yazılır; enum adı yazılmaz (<see cref="GridSeferEtiketleri"/>). Görünüm
 /// sevkiyat raporlarıyla aynı mavi başlık ve tablo stilindedir.
 /// </summary>
@@ -43,11 +43,65 @@ public sealed class GridSeferRaporDosyaService : IGridSeferRaporDosyaService
     public static readonly string[] SoforlerBasliklari =
         ["Şoför", "Sefer sayısı", "Kalem sayısı", "Toplam miktar", "Teslim alınan", "İlk sefer", "Son sefer"];
 
+    public static readonly string[] ProjelerBasliklari =
+    [
+        "Proje no", "Müşteri", "Sefer (irsaliye) sayısı", "Kalem sayısı", "Toplam miktar", "Teslim alınan", "İlk sevk", "Son sevk"
+    ];
+
     public static readonly string[] KalemlerBasliklari =
     [
-        "Sefer no", "İrsaliye no", "Proje no", "Barkod", "Ürün", "Sandık", "Parti", "Miktar", "Birim", "Teslim alınan", "Durum",
-        "Sonradan eklendi", "Sevk eden", "Sevk tarihi"
+        "Sefer no", "İrsaliye no", "Rev.", "Proje no", "Barkod", "Ürün", "Sandık", "Parti", "Miktar", "Birim", "Teslim alınan",
+        "3K teslim durumu", "Sonradan eklendi", "Eklendiği rev.", "Sevk eden", "Sevk tarihi"
     ];
+
+    /// <summary>İrsaliye kalemleri şablonunun gömülü kaynak adı (kullanıcının "İrsaliye Kalem Ekleme" dosyası).</summary>
+    internal const string IrsaliyeSablonKaynagi = "_3K.Infrastructure.Resources.Irsaliye.IrsaliyeKalemEkleme.xlsx";
+
+    /// <summary>Üretilen irsaliye Excel'inin yazar ve son değiştiren bilgisi (kişi adı yazılmaz).</summary>
+    public const string BelgeSahibi = "3K";
+
+    /// <summary>Şablonun doldurulan sayfası; diğer sayfalar (BIRIM_KODLARI, gizli GIZLI_ALAN) olduğu gibi kalır.</summary>
+    public const string IrsaliyeKalemSayfasi = "KALEMLER";
+
+    // ===== İrsaliye kalemleri Excel'i =====
+
+    public byte[] IrsaliyeKalemleriExcel(GridIrsaliyeExcelVerisi veri)
+    {
+        ArgumentNullException.ThrowIfNull(veri);
+        using var sablon = typeof(GridSeferRaporDosyaService).Assembly.GetManifestResourceStream(IrsaliyeSablonKaynagi)
+                           ?? throw new InvalidOperationException("İrsaliye kalem şablonu derlemede bulunamadı.");
+        using var wb = new XLWorkbook(sablon);
+        // Belge özellikleri kişi adı ya da kuruluş bilgisi taşımaz (Grid'e iletilen dosya).
+        wb.Properties.Author = BelgeSahibi;
+        wb.Properties.LastModifiedBy = BelgeSahibi;
+        wb.Properties.Company = string.Empty;
+        wb.Properties.Manager = string.Empty;
+        foreach (var ozellik in wb.CustomProperties.ToList())
+            wb.CustomProperties.Delete(ozellik.Name);
+        var ws = wb.Worksheet(IrsaliyeKalemSayfasi);
+        // Şablondaki örnek satırların yalnız içeriği temizlenir: hücre stilleri, sütun genişlikleri ve veri doğrulamaları
+        // (MİKTAR/BİRİM FİYAT ondalık, BİRİM KODU listesi) kalır.
+        var sonSatir = ws.LastRowUsed()?.RowNumber() ?? 1;
+        if (sonSatir >= 2)
+            ws.Range(2, 1, sonSatir, GridIrsaliyeExcelKurali.Basliklar.Count).Clear(XLClearOptions.Contents);
+        var satir = 2;
+        foreach (var kalem in veri.Satirlar)
+        {
+            ws.Cell(satir, 1).SetValue(kalem.SiraNo);
+            ws.Cell(satir, 2).SetValue(kalem.Mal);
+            ws.Cell(satir, 3).SetValue(kalem.Miktar);
+            // Şablonun birim listesinde sayısal kodlar (Takım 11, Ton 26) sayı hücresidir; liste doğrulaması eşleşsin.
+            if (int.TryParse(kalem.BirimKodu, NumberStyles.None, CultureInfo.InvariantCulture, out var sayisalKod))
+                ws.Cell(satir, 4).SetValue(sayisalKod);
+            else
+                ws.Cell(satir, 4).SetValue(kalem.BirimKodu);
+            ws.Cell(satir, 5).SetValue(GridIrsaliyeExcelKurali.BirimFiyat);
+            satir++;
+        }
+        using var stream = new MemoryStream();
+        wb.SaveAs(stream);
+        return stream.ToArray();
+    }
 
     // ===== İrsaliye =====
 
@@ -307,6 +361,7 @@ public sealed class GridSeferRaporDosyaService : IGridSeferRaporDosyaService
         ArgumentNullException.ThrowIfNull(rapor);
         using var wb = new XLWorkbook();
         Sayfa(wb, "Seferler", rapor, SeferlerBasliklari, rapor.Seferler.Select(SeferExcelSatiri));
+        Sayfa(wb, "Projeler", rapor, ProjelerBasliklari, rapor.Projeler.Select(ProjeExcelSatiri));
         Sayfa(wb, "Araçlar", rapor, AraclarBasliklari, rapor.AracOzetleri().Select(OzetExcelSatiri));
         Sayfa(wb, "Şoförler", rapor, SoforlerBasliklari, rapor.SoforOzetleri().Select(OzetExcelSatiri));
         Sayfa(wb, "Kalemler", rapor, KalemlerBasliklari,
@@ -326,6 +381,12 @@ public sealed class GridSeferRaporDosyaService : IGridSeferRaporDosyaService
         ];
     }
 
+    public static object?[] ProjeExcelSatiri(GridSeferDonemProjesi p)
+    {
+        ArgumentNullException.ThrowIfNull(p);
+        return [p.ProjeNo, p.Musteri, p.SeferSayisi, p.KalemSayisi, p.ToplamMiktar, p.TeslimAlinanMiktar, p.IlkSevk, p.SonSevk];
+    }
+
     public static object?[] OzetExcelSatiri(GridSeferDonemOzeti o)
     {
         ArgumentNullException.ThrowIfNull(o);
@@ -338,9 +399,9 @@ public sealed class GridSeferRaporDosyaService : IGridSeferRaporDosyaService
         ArgumentNullException.ThrowIfNull(k);
         return
         [
-            s.SeferNo, s.IrsaliyeNo, k.ProjeNo, k.BarkodNo, GridSeferBelgeKurali.UrunTrSatiri(k.UrunAciklama), k.SandikNo, k.PartiNo,
-            k.Miktar, k.Birim, k.TeslimAlinanMiktar, GridSeferEtiketleri.KayitDurumu(k.Durum), k.IrsaliyeSonrasiEklendi,
-            k.SevkEden, k.SevkTarihi
+            s.SeferNo, s.IrsaliyeNo, s.IrsaliyeRevizyonNo, k.ProjeNo, k.BarkodNo, GridSeferBelgeKurali.UrunTrSatiri(k.UrunAciklama),
+            k.SandikNo, k.PartiNo, k.Miktar, k.Birim, k.TeslimAlinanMiktar, GridSeferEtiketleri.KayitDurumu(k.Durum),
+            k.IrsaliyeSonrasiEklendi, k.EklendigiRevizyonNo, k.SevkEden, k.SevkTarihi
         ];
     }
 

@@ -1,4 +1,3 @@
-using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using _3K.Core.Common;
@@ -9,20 +8,20 @@ using _3K.Core.Helpers;
 using _3K.Core.Interfaces;
 using _3K.Core.Models;
 using _3K.Infrastructure.Data;
-using _3K.Infrastructure.Repositories;
 
 namespace _3K.Infrastructure.Services.GridNakliye;
 
 /// <summary>
-/// Grid seferleri (Grid → 3K taşıması). Sefer komutları tek Serializable transaction'da ve ekranın okuduğu sürümle (xmin)
-/// yapılır; sevk kayıtlarını bu servis yazmaz (<see cref="Data.Interceptors.GridSevkKaydiInterceptor"/>). Sefer
-/// silinmez; plaka ve şoför ad soyadı kopyalanır, yola çıktıktan sonra değişmez.
+/// Grid seferleri (Grid → 3K taşıması). Faz 5'ten beri sefer yalnız Grid Sahası'nda irsaliye oluşturulunca açılır
+/// (<see cref="GridIrsaliyeKayitService"/>); bu servis liste, detay, düzenleme, iptal ve seçenekleri yönetir. Sefer
+/// komutları tek Serializable transaction'da ve ekranın okuduğu sürümle (xmin) yapılır. Sefer silinmez; plaka ve şoför ad
+/// soyadı kopyalanır, düzenlemede yenilenir (yola çıkmış seferde irsaliye revizyonu artar).
 /// </summary>
 internal sealed class GridSeferService(
     AppDbContext context, IUnitOfWork unitOfWork, ICurrentUserService currentUser, ILogger<GridSeferService> logger) : IGridSeferService
 {
-    private const string SeferNoIndeksi = "IX_GridSeferleri_SeferNo";
-    private const string IrsaliyeNoIndeksi = "IX_GridSeferleri_IrsaliyeNo";
+    internal const string SeferNoIndeksi = "IX_GridSeferleri_SeferNo";
+    internal const string IrsaliyeNoIndeksi = "IX_GridSeferleri_IrsaliyeNo";
 
     public async Task<SayfaliSonuc<GridSeferOzeti>> ListeleAsync(
         GridSeferFiltresi filtre, IReadOnlyCollection<int> gorunurProjeTipleri, CancellationToken cancellationToken)
@@ -78,6 +77,7 @@ internal sealed class GridSeferService(
             // Proje no eşleşmesi yalnız kullanıcının Grid R'si olan proje tiplerinde (tip projeden; proje silinmişse kopyadan).
             sorgu = sorgu.Where(s =>
                 EF.Functions.ILike(s.SeferNo, desen, "\\") ||
+                (s.IrsaliyeNo != null && EF.Functions.ILike(s.IrsaliyeNo, desen, "\\")) ||
                 (plakaDeseni != null && EF.Functions.ILike(s.AracPlaka, plakaDeseni, "\\")) ||
                 EF.Functions.ILike(s.SoforAdSoyad, desen, "\\") ||
                 s.Kayitlar.Any(k => EF.Functions.ILike(k.ProjeNo, desen, "\\") &&
@@ -86,40 +86,28 @@ internal sealed class GridSeferService(
         return sorgu;
     }
 
-    public async Task<IReadOnlyList<GridSeferSecenegi>> AcikSeferlerAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<GridSeferEklenebilir>> EklenebilirSeferlerAsync(CancellationToken cancellationToken)
     {
-        // Önce yüklenmekte olanlar (en yeni önce), sonra çıkışı ek süresi içindeki yola çıkmış seferler (en yeni çıkış önce);
-        // ikincisi seçilirse ürün kesilmiş irsaliyeye sonradan eklenir. İki grup ayrı sınırlıdır.
-        var yukleniyor = await SecenekSorgusu(context.GridSeferleri.AsNoTracking()
-                .Where(s => s.Durum == GridSeferDurum.Yukleniyor)
-                .OrderByDescending(s => s.Id)
-                .Take(GridSeferKurali.AcikSeferEnFazla))
-            .ToListAsync(cancellationToken);
+        // Ek süresi içindeki yola çıkmış seferler (GridIrsaliyeKurali.EkDurumu ile aynı sınır), en yeni çıkış önce.
         var sinir = GridIrsaliyeKurali.EkSuresiBaslangici(TurkeyTime.Now);
-        var yolda = await SecenekSorgusu(context.GridSeferleri.AsNoTracking()
-                .Where(s => s.Durum == GridSeferDurum.Yolda && s.CikisTarihi >= sinir)
-                .OrderByDescending(s => s.CikisTarihi).ThenByDescending(s => s.Id)
-                .Take(GridIrsaliyeKurali.AcikYoldaSeferEnFazla))
+        var seferler = await context.GridSeferleri.AsNoTracking()
+            .Where(s => s.Durum == GridSeferDurum.Yolda && s.IrsaliyeNo != null && s.CikisTarihi >= sinir)
+            .OrderByDescending(s => s.CikisTarihi).ThenByDescending(s => s.Id)
+            .Take(GridIrsaliyeKurali.EklenebilirSeferEnFazla)
+            .Select(s => new { s.Id, s.SeferNo, s.IrsaliyeNo, s.IrsaliyeRevizyonNo, s.AracPlaka, s.SoforAdSoyad, s.CikisTarihi, s.Version })
             .ToListAsync(cancellationToken);
-        return yukleniyor.Concat(yolda).Select(s => new GridSeferSecenegi
+        return seferler.Select(s => new GridSeferEklenebilir
         {
             Id = s.Id,
             SeferNo = s.SeferNo,
-            Durum = s.Durum,
+            IrsaliyeNo = s.IrsaliyeNo!,
+            IrsaliyeRevizyonNo = s.IrsaliyeRevizyonNo,
             AracPlaka = PlakaGosterim(s.AracPlaka),
             SoforAdSoyad = s.SoforAdSoyad,
-            KalemSayisi = s.KalemSayisi,
-            IrsaliyeNo = s.IrsaliyeNo,
-            IrsaliyeRevizyonNo = s.IrsaliyeRevizyonNo,
-            CikisTarihi = s.CikisTarihi
+            CikisTarihi = s.CikisTarihi!.Value,
+            Version = s.Version
         }).ToList();
     }
-
-    private static IQueryable<SecenekSatiri> SecenekSorgusu(IQueryable<GridSeferi> seferler) =>
-        seferler.Select(s => new SecenekSatiri(
-            s.Id, s.SeferNo, s.Durum, s.AracPlaka, s.SoforAdSoyad,
-            s.Kayitlar.Where(k => k.Durum != GridSevkKaydiDurum.GeriAlindi).Select(k => k.CekiSatiriId ?? -k.Id).Distinct().Count(),
-            s.IrsaliyeNo, s.IrsaliyeRevizyonNo, s.CikisTarihi));
 
     public async Task<GridSeferSecenekleri> SeceneklerAsync(CancellationToken cancellationToken)
     {
@@ -172,6 +160,13 @@ internal sealed class GridSeferService(
         var gizli = await seferKayitlari.CountAsync(k => k.Durum != GridSevkKaydiDurum.GeriAlindi &&
                                                          !tipler.Contains(k.Proje != null ? k.Proje.ProjeTipiId : k.ProjeTipiId),
             cancellationToken);
+        // "Rev. N ekleri" Excel'i yalnız ek kalemi (etkin) olan revizyonlar için alınır (irsaliye Excel'iyle aynı süzgeç).
+        var ekRevizyonlari = await seferKayitlari
+            .Where(k => k.Durum != GridSevkKaydiDurum.GeriAlindi && k.EklendigiRevizyonNo > 0)
+            .Select(k => k.EklendigiRevizyonNo!.Value)
+            .Distinct()
+            .OrderBy(r => r)
+            .ToListAsync(cancellationToken);
 
         var ozet = Ozet(sefer);
         return new GridSeferDetayi
@@ -196,6 +191,7 @@ internal sealed class GridSeferService(
             YoldaKalemSayisi = ozet.YoldaKalemSayisi,
             Version = ozet.Version,
             GizliKalemSayisi = gizli,
+            EkRevizyonlari = ekRevizyonlari,
             IptalGerekcesi = ek.IptalGerekcesi,
             Olusturan = ek.Olusturan,
             Cikaran = ek.Cikaran,
@@ -210,34 +206,6 @@ internal sealed class GridSeferService(
         };
     }
 
-    public Task<GridSeferDetayi> OlusturAsync(
-        int aracId, int soforId, string? aciklama, IReadOnlyCollection<int> gorunurProjeTipleri, CancellationToken cancellationToken) =>
-        unitOfWork.ExecuteInTransactionAsync(async ct =>
-        {
-            if (!GridSeferKurali.AciklamaGecerli(aciklama))
-                throw new IsKuraliException(NakliyeTanimKurali.AciklamaMesaji);
-            var (arac, sofor) = await AracVeSoforAsync(aracId, soforId, ct);
-
-            var yil = TurkeyTime.Now.Year;
-            var onek = GridSeferKurali.YilOneki(yil);
-            var son = await context.GridSeferleri.AsNoTracking()
-                .Where(s => s.SeferNo.StartsWith(onek))
-                .OrderByDescending(s => s.SeferNo)
-                .Select(s => s.SeferNo)
-                .FirstOrDefaultAsync(ct);
-            var sefer = new GridSeferi
-            {
-                SeferNo = GridSeferKurali.SonrakiSeferNo(yil, son),
-                Durum = GridSeferDurum.Yukleniyor,
-                Aciklama = NakliyeTanimKurali.MetinNormalize(aciklama),
-                OlusturanKullaniciId = currentUser.UserId
-            };
-            AracVeSoforuKopyala(sefer, arac, sofor);
-            context.GridSeferleri.Add(sefer);
-            await KaydetAsync(ct);
-            return await DetayAsync(sefer.Id, gorunurProjeTipleri, ct);
-        }, cancellationToken);
-
     public Task<GridSeferDetayi> GuncelleAsync(
         int id, int aracId, int soforId, string? aciklama, uint version, IReadOnlyCollection<int> gorunurProjeTipleri,
         CancellationToken cancellationToken) =>
@@ -246,60 +214,28 @@ internal sealed class GridSeferService(
             if (!GridSeferKurali.AciklamaGecerli(aciklama))
                 throw new IsKuraliException(NakliyeTanimKurali.AciklamaMesaji);
             var sefer = await YukleAsync(id, version, ct);
-            if (sefer.Durum != GridSeferDurum.Yukleniyor)
+            if (sefer.Durum == GridSeferDurum.Iptal)
                 throw IsKuraliException.Cakisma(GridSeferKurali.DuzenlenemezMesaji);
             // Araç ve şoför değişmediyse aktiflik denetlenmez: yalnız açıklaması düzeltilen sefer, aracı sonradan pasife
-            // alındı diye düzenlenemez hâle gelmesin. Değiştiyse yeni seçim açmadaki kurallarla denetlenir.
-            if (sefer.AracId != aracId || sefer.SoforId != soforId)
+            // alındı diye düzenlenemez hâle gelmesin. Değiştiyse yeni seçim irsaliye açmadaki kurallarla denetlenir.
+            var aracSoforDegisti = sefer.AracId != aracId || sefer.SoforId != soforId;
+            if (aracSoforDegisti)
             {
-                var (arac, sofor) = await AracVeSoforAsync(aracId, soforId, ct);
+                var (arac, sofor) = await AracVeSoforAsync(context, aracId, soforId, ct);
                 AracVeSoforuKopyala(sefer, arac, sofor);
             }
+            // Aynı değer atanırsa EF alanı değişmiş saymaz: hiçbir şey değişmediyse kayıt yazılmaz, sürüm değişmez.
             sefer.Aciklama = NakliyeTanimKurali.MetinNormalize(aciklama);
-            await KaydetAsync(ct);
-            return await DetayAsync(sefer.Id, gorunurProjeTipleri, ct);
-        }, cancellationToken);
-
-    public Task<GridSeferDetayi> YolaCiktiAsync(
-        int id, uint version, int kalemSayisi, decimal toplamMiktar, IReadOnlyCollection<int> gorunurProjeTipleri,
-        CancellationToken cancellationToken) =>
-        unitOfWork.ExecuteInTransactionAsync(async ct =>
-        {
-            var sefer = await YukleAsync(id, version, ct);
-            if (sefer.Durum != GridSeferDurum.Yukleniyor)
-                throw IsKuraliException.Cakisma(GridSeferKurali.YolaCikamazDurumMesaji);
-            if (!await context.GridSevkKayitlari.AnyAsync(k => k.GridSeferiId == id && k.Durum == GridSevkKaydiDurum.Yolda, ct))
-                throw IsKuraliException.Cakisma(GridSeferKurali.YolaCikamazBosMesaji);
-            // Seferli sevkin uzlaştırması sefer satırına dokunup sürümü değiştirir; ama uzlaştırma commit sonrasıdır ve
-            // kayıt çıkarma sürümü değiştirmez. Bu yüzden kullanıcının gördüğü yük seferin bugünkü yüküyle ayrıca
-            // karşılaştırılır; arada kalem eklendiyse ya da çıkarıldıysa araç o yükle yola çıkmaz.
-            var ozet = await OzetSorgusu(context.GridSeferleri.AsNoTracking().Where(s => s.Id == id)).SingleAsync(ct);
-            if (ozet.KalemSayisi != kalemSayisi || ozet.ToplamMiktar != toplamMiktar)
-                throw IsKuraliException.Cakisma(GridSeferKurali.YolaCikisUyusmazlikMesaji);
-            // İrsaliye çıkış anında kesilir: numara çıkış yılının sırasıdır ve sonradan eklenen kalemle değişmez (revizyon
-            // artar). Aynı anda yola çıkan iki sefer aynı numarayı okursa benzersiz indeks ikincisini durdurur; PostgreSQL
-            // bunu Serializable'da benzersizlik ya da serileştirme hatası olarak bildirir, ikisi de aynı 409 mesajıdır.
-            var simdi = TurkeyTime.Now;
-            var onek = GridIrsaliyeKurali.YilOneki(simdi.Year);
-            var sonIrsaliye = await context.GridSeferleri.AsNoTracking()
-                .Where(s => s.IrsaliyeNo != null && s.IrsaliyeNo.StartsWith(onek))
-                .OrderByDescending(s => s.IrsaliyeNo)
-                .Select(s => s.IrsaliyeNo)
-                .FirstOrDefaultAsync(ct);
-            sefer.Durum = GridSeferDurum.Yolda;
-            sefer.CikisTarihi = simdi;
-            sefer.CikaranKullaniciId = currentUser.UserId;
-            sefer.IrsaliyeNo = GridIrsaliyeKurali.SonrakiIrsaliyeNo(simdi.Year, sonIrsaliye);
-            sefer.IrsaliyeTarihi = simdi;
-            sefer.IrsaliyeRevizyonNo = 0;
-            try
+            // Kesilmiş irsaliyede araç ya da şoför değişti (irsaliyede yazar): revizyon bir artar. Açıklama irsaliyede yoktur.
+            var revize = aracSoforDegisti && sefer.Durum == GridSeferDurum.Yolda;
+            if (revize)
             {
-                await KaydetAsync(ct);
+                sefer.IrsaliyeRevizyonNo = GridIrsaliyeKurali.YeniRevizyonNo(sefer.IrsaliyeRevizyonNo, 1);
+                sefer.UpdatedDate = TurkeyTime.Now;
             }
-            catch (DbUpdateException hata) when (UnitOfWork.IsTransactionConcurrencyConflict(hata))
-            {
-                throw IsKuraliException.Cakisma(GridIrsaliyeKurali.IrsaliyeNoCakismasiMesaji, hata);
-            }
+            await KaydetAsync(unitOfWork, ct);
+            if (revize)
+                GridSevkKaydiUzlastirici.IrsaliyeRevizyonLogu(logger, sefer.Id, 0, sefer.IrsaliyeRevizyonNo, currentUser.UserId);
             return await DetayAsync(sefer.Id, gorunurProjeTipleri, ct);
         }, cancellationToken);
 
@@ -310,32 +246,23 @@ internal sealed class GridSeferService(
             if (!GridSeferKurali.GerekceGecerli(gerekce))
                 throw new IsKuraliException(GridSeferKurali.GerekceMesaji);
             var sefer = await YukleAsync(id, version, ct);
-            if (sefer.Durum != GridSeferDurum.Yukleniyor)
+            if (sefer.Durum == GridSeferDurum.Iptal)
                 throw IsKuraliException.Cakisma(GridSeferKurali.IptalDurumMesaji);
             if (await context.GridSevkKayitlari.AnyAsync(k => k.GridSeferiId == id && k.Durum != GridSevkKaydiDurum.GeriAlindi, ct))
                 throw IsKuraliException.Cakisma(GridSeferKurali.IptalKayitVarMesaji);
+            // Verilmiş irsaliye numarası silinmez (Grid'e iletilmiş olabilir); sefer iptal görünür.
             sefer.Durum = GridSeferDurum.Iptal;
             sefer.IptalGerekcesi = NakliyeTanimKurali.MetinNormalize(gerekce);
-            await KaydetAsync(ct);
+            await KaydetAsync(unitOfWork, ct);
             return await DetayAsync(sefer.Id, gorunurProjeTipleri, ct);
         }, cancellationToken);
 
-    public async Task<SayfaliSonuc<GridSevkKaydiModeli>> BaglanabilirKayitlarAsync(
-        int id, string? arama, int? sayfa, int? boyut, IReadOnlyCollection<int> gorunurProjeTipleri, CancellationToken cancellationToken)
+    public async Task<SayfaliSonuc<GridSevkKaydiModeli>> IrsaliyesizSevklerAsync(
+        string? arama, int? sayfa, int? boyut, CancellationToken cancellationToken)
     {
         if ((NakliyeTanimKurali.MetinNormalize(arama)?.Length ?? 0) > NakliyeTanimKurali.AramaEnFazla)
             throw new IsKuraliException(NakliyeTanimKurali.AramaMesaji);
-        var olusturma = await context.GridSeferleri.AsNoTracking().Where(s => s.Id == id).Select(s => (DateTime?)s.CreatedDate)
-                            .SingleOrDefaultAsync(cancellationToken)
-                        ?? throw new KayitBulunamadiException(GridSeferKurali.BulunamadiMesaji);
-
-        // Sefersiz, geri alınmamış, seferin açılışından en çok bir gün önce sevk edilmiş kayıtlar; yalnız kullanıcının Grid
-        // R'si olan proje tiplerinden (tip projeden; proje silinmişse kopyadan). Arama proje no, barkod ve ürün açıklamasında.
-        var tipler = gorunurProjeTipleri.ToArray();
-        var enErken = GridIrsaliyeKurali.BaglamaTarihSiniri(olusturma);
-        var sorgu = context.GridSevkKayitlari.AsNoTracking()
-            .Where(k => k.GridSeferiId == null && k.Durum != GridSevkKaydiDurum.GeriAlindi && k.SevkTarihi >= enErken &&
-                        tipler.Contains(k.Proje != null ? k.Proje.ProjeTipiId : k.ProjeTipiId));
+        var sorgu = IrsaliyesizKayitlar(context.GridSevkKayitlari.AsNoTracking());
         if (NakliyeTanimKurali.MetinNormalize(arama) is { } metin)
         {
             var desen = NakliyeTanimSorgusu.IcerenDesen(metin);
@@ -352,89 +279,25 @@ internal sealed class GridSeferService(
             .Select(k => new
             {
                 Kayit = k,
-                SevkEden = context.Kullanicilar.Where(u => u.Id == k.SevkEdenKullaniciId).Select(u => u.AdSoyad).FirstOrDefault(),
-                SefereEkleyen = context.Kullanicilar.Where(u => u.Id == k.SefereEkleyenKullaniciId).Select(u => u.AdSoyad).FirstOrDefault()
+                SevkEden = context.Kullanicilar.Where(u => u.Id == k.SevkEdenKullaniciId).Select(u => u.AdSoyad).FirstOrDefault()
             })
             .ToListAsync(cancellationToken);
         return new SayfaliSonuc<GridSevkKaydiModeli>
         {
-            Items = satirlar.Select(x => KayitModeli(x.Kayit, x.SevkEden, x.SefereEkleyen)).ToList(),
+            Items = satirlar.Select(x => KayitModeli(x.Kayit, x.SevkEden, null)).ToList(),
             PageNumber = gecerliSayfa,
             PageSize = sayfaBoyutu,
             TotalCount = toplam
         };
     }
 
-    public async Task<GridSeferDetayi> KayitBaglaAsync(
-        int id, IReadOnlyCollection<int> kayitIdler, uint version, IReadOnlyCollection<int> gorunurProjeTipleri,
-        CancellationToken cancellationToken)
-    {
-        if (!GridIrsaliyeKurali.BaglamaSecimiGecerli(kayitIdler))
-            throw new IsKuraliException(GridIrsaliyeKurali.BaglamaSayisiMesaji);
-        var idler = kayitIdler.Distinct().Order().ToArray();
-
-        // Commit sonrası uzlaştırmayla aynı model: kısa READ COMMITTED transaction; önce satır danışma kilitleri (satır
-        // kimliği sırasıyla), sonra kayıt satırları, sonra sefer satırı FOR UPDATE. Kilit beklendikten sonraki her okuma
-        // güncel değeri görür; aynı kaydı aynı anda başka sefere bağlayan ikinci istek bağlı kaydı görüp 409 alır.
-        // Hepsi ya da hiçbiri: herhangi bir ret transaction'ı commit etmeden kapatır (geri alınır).
-        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
-        var satirIdler = await context.GridSevkKayitlari.AsNoTracking()
-            .Where(k => idler.Contains(k.Id) && k.CekiSatiriId.HasValue)
-            .Select(k => k.CekiSatiriId!.Value)
-            .Distinct()
-            .ToListAsync(cancellationToken);
-        if (satirIdler.Count > 0)
-            await GridSevkKaydiUzlastirici.SatirKilidiAlAsync(context, satirIdler, cancellationToken);
-        var kayitlar = await context.GridSevkKayitlari
-            .FromSql($"SELECT * FROM \"GridSevkKayitlari\" WHERE \"Id\" = ANY({idler}) ORDER BY \"Id\" FOR UPDATE")
-            .ToListAsync(cancellationToken);
-        var sefer = (await context.GridSeferleri
-                .FromSql($"SELECT *, xmin FROM \"GridSeferleri\" WHERE \"Id\" = {id} FOR UPDATE")
-                .ToListAsync(cancellationToken))
-            .SingleOrDefault() ?? throw new KayitBulunamadiException(GridSeferKurali.BulunamadiMesaji);
-        if (sefer.Version != version)
-            throw IsKuraliException.Cakisma(NakliyeTanimKurali.KayitDegistiMesaji);
-        var simdi = TurkeyTime.Now;
-        var ekDurumu = GridIrsaliyeKurali.EkDurumu(sefer.Durum, sefer.CikisTarihi, simdi);
-        if (GridIrsaliyeKurali.EkRetMesaji(ekDurumu) is { } ret)
-            throw IsKuraliException.Cakisma(ret);
-
-        // Kayıtlardan biri yoksa ya da kullanıcının görmediği tipteyse 400 (hangisi olduğu söylenmez); başka sefere bağlanmış
-        // ya da geri alınmışsa 409; seferin açılışından bir günden daha önce sevk edildiyse 409. Hiçbiri bağlanmaz.
-        var tipler = gorunurProjeTipleri.ToArray();
-        var kayitTipleri = await context.GridSevkKayitlari.AsNoTracking()
-            .Where(k => idler.Contains(k.Id))
-            .Select(k => k.Proje != null ? k.Proje.ProjeTipiId : k.ProjeTipiId)
-            .ToListAsync(cancellationToken);
-        if (kayitlar.Count != idler.Length || kayitTipleri.Any(t => !tipler.Contains(t)))
-            throw new IsKuraliException(GridIrsaliyeKurali.BaglanamazKayitMesaji);
-        if (kayitlar.Any(k => k.GridSeferiId.HasValue || k.Durum == GridSevkKaydiDurum.GeriAlindi))
-            throw IsKuraliException.Cakisma(GridIrsaliyeKurali.BaglanmisKayitMesaji);
-        if (kayitlar.Any(k => !GridIrsaliyeKurali.BaglamaTarihiGecerli(k.SevkTarihi, sefer.CreatedDate)))
-            throw IsKuraliException.Cakisma(GridIrsaliyeKurali.BaglamaTarihMesaji);
-
-        // Bağlama yalnız sefer bağını ve ek izini yazar; miktar, durum, teslim ve satırın diğer kayıtları değişmez.
-        var irsaliyeyeEk = ekDurumu == GridSeferEkDurumu.IrsaliyeyeEk;
-        foreach (var kayit in kayitlar)
-        {
-            kayit.GridSeferiId = sefer.Id;
-            kayit.IrsaliyeSonrasiEklendi = irsaliyeyeEk;
-            kayit.SefereEklenmeTarihi = simdi;
-            kayit.SefereEkleyenKullaniciId = currentUser.UserId;
-        }
-        // Seferin yükü değişti: sürüm değişsin (ekranda eski yükle yola çıkış / iptal 409 alır); yola çıkmışsa revizyon artar.
-        sefer.UpdatedDate = simdi;
-        if (irsaliyeyeEk)
-            sefer.IrsaliyeRevizyonNo = GridIrsaliyeKurali.YeniRevizyonNo(sefer.IrsaliyeRevizyonNo, kayitlar.Count);
-        await KaydetAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        if (irsaliyeyeEk)
-            GridSevkKaydiUzlastirici.IrsaliyeRevizyonLogu(logger, sefer.Id, kayitlar.Count, sefer.IrsaliyeRevizyonNo, currentUser.UserId);
-        return await DetayAsync(sefer.Id, gorunurProjeTipleri, cancellationToken);
-    }
+    /// <summary>İrsaliyesiz (irsaliyeye bağlanabilir) sevk kayıtları (<see cref="GridIrsaliyeKurali.IrsaliyesizKayitIfadesi"/>).</summary>
+    internal static IQueryable<GridSevkKaydi> IrsaliyesizKayitlar(IQueryable<GridSevkKaydi> kayitlar) =>
+        kayitlar.Where(GridIrsaliyeKurali.IrsaliyesizKayitIfadesi);
 
     /// <summary>Araç aktif; şoför aktif ve kimliği kayıtlı olmalıdır (değilse 400).</summary>
-    private async Task<(Arac Arac, Sofor Sofor)> AracVeSoforAsync(int aracId, int soforId, CancellationToken cancellationToken)
+    internal static async Task<(Arac Arac, Sofor Sofor)> AracVeSoforAsync(
+        AppDbContext context, int aracId, int soforId, CancellationToken cancellationToken)
     {
         var arac = await context.Araclar.AsNoTracking().SingleOrDefaultAsync(a => a.Id == aracId, cancellationToken);
         if (arac is not { Aktif: true })
@@ -451,7 +314,7 @@ internal sealed class GridSeferService(
         return (arac, sofor);
     }
 
-    private static void AracVeSoforuKopyala(GridSeferi sefer, Arac arac, Sofor sofor)
+    internal static void AracVeSoforuKopyala(GridSeferi sefer, Arac arac, Sofor sofor)
     {
         sefer.AracId = arac.Id;
         sefer.AracPlaka = arac.Plaka;
@@ -469,7 +332,11 @@ internal sealed class GridSeferService(
         return sefer;
     }
 
-    private async Task KaydetAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Kaydeder; benzersizlik ve sürüm çakışmalarını anlaşılır 409'a çevirir (aynı anda verilen sefer ya da irsaliye
+    /// numarası, eskimiş sürüm). İrsaliye komutu da kullanır.
+    /// </summary>
+    internal static async Task KaydetAsync(IUnitOfWork unitOfWork, CancellationToken cancellationToken)
     {
         try
         {
@@ -546,7 +413,8 @@ internal sealed class GridSeferService(
         SevkEden = sevkEden,
         IrsaliyeSonrasiEklendi = k.IrsaliyeSonrasiEklendi,
         SefereEklenmeTarihi = k.SefereEklenmeTarihi,
-        SefereEkleyen = sefereEkleyen
+        SefereEkleyen = sefereEkleyen,
+        EklendigiRevizyonNo = k.EklendigiRevizyonNo
     };
 
     internal static string PlakaGosterim(string plaka) => AracPlakaKurali.Bicimle(plaka) ?? plaka;
@@ -556,8 +424,4 @@ internal sealed class GridSeferService(
         string? Aciklama, DateTime OlusturmaTarihi, DateTime? CikisTarihi, string? IrsaliyeNo, DateTime? IrsaliyeTarihi,
         int IrsaliyeRevizyonNo, int ProjeSayisi, int KalemSayisi, decimal ToplamMiktar, decimal TeslimAlinanMiktar,
         int YoldaKalemSayisi, uint Version);
-
-    private sealed record SecenekSatiri(
-        int Id, string SeferNo, GridSeferDurum Durum, string AracPlaka, string SoforAdSoyad, int KalemSayisi, string? IrsaliyeNo,
-        int IrsaliyeRevizyonNo, DateTime? CikisTarihi);
 }

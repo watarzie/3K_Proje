@@ -8,10 +8,12 @@ using _3K_API.Extensions;
 namespace _3K_API.Controllers
 {
     /// <summary>
-    /// Grid seferleri (Grid → 3K taşıması; grid-seferleri: R liste, detay, sefer raporu ve dönem raporu; W aç, düzenle, yola
-    /// çıktı, iptal, sefer penceresinin seçenekleri ve sefersiz kayıt bağlama). İrsaliye PDF'i şoförün TC kimlik numarasını
-    /// içerdiği için ayrıca grid-sefer-irsaliye R ister. Açık sefer listesi sevk penceresi içindir ve Grid modüllerinin W'siyle
-    /// de açılır. Detaydaki kayıtlar kullanıcının Grid R'si olan proje tipleriyle sınırlıdır. Silme ucu yoktur; onaya bağlanmaz.
+    /// Grid seferleri (Grid → 3K taşıması; Faz 5: sefer = irsaliye, yalnız Grid Sahası'ndan irsaliye oluşturulunca açılır).
+    /// grid-seferleri: R liste, detay, irsaliye kalemleri Excel'i, sefer raporu ve dönem raporu; W düzenle, iptal, irsaliye
+    /// penceresinin seçenekleri ve mevcut irsaliyeye ek seçenekleri. İrsaliye oluşturma ve mevcut irsaliyeye ek ayrıca her
+    /// satırın proje tipinin Grid W'sini ister. İrsaliye PDF'i şoförün TC kimlik numarasını içerdiği için ayrıca
+    /// grid-sefer-irsaliye R ister. Detaydaki kayıtlar kullanıcının Grid R'si olan proje tipleriyle sınırlıdır. Silme ucu
+    /// yoktur; onaya bağlanmaz.
     /// </summary>
     [Authorize]
     [ApiController]
@@ -23,15 +25,23 @@ namespace _3K_API.Controllers
         public async Task<ActionResult> Liste([FromQuery] GridSeferleriQuery query, CancellationToken ct) =>
             (await mediator.Send(query, ct)).ToActionResult();
 
-        /// <summary>Sevk penceresindeki seçim listesi: yüklenmekte olan seferler, sonra son 30 günde yola çıkmış seferler.</summary>
-        [HttpGet("acik")]
-        public async Task<ActionResult> Acik(CancellationToken ct) =>
-            (await mediator.Send(new AcikGridSeferleriQuery(), ct)).ToActionResult();
-
-        /// <summary>Sefer penceresinin seçenekleri: aktif araçlar, aktif ve kimliği kayıtlı şoförler.</summary>
+        /// <summary>İrsaliye ve düzenleme pencerelerinin seçenekleri: aktif araçlar, aktif ve kimliği kayıtlı şoförler.</summary>
         [HttpGet("secenekler")]
         public async Task<ActionResult> Secenekler(CancellationToken ct) =>
             (await mediator.Send(new GridSeferSecenekleriQuery(), ct)).ToActionResult();
+
+        /// <summary>"Mevcut irsaliyeye ekle" seçenekleri: çıkışı son 30 gün içindeki yola çıkmış seferler.</summary>
+        [HttpGet("eklenebilir")]
+        public async Task<ActionResult> Eklenebilir(CancellationToken ct) =>
+            (await mediator.Send(new EklenebilirGridSeferleriQuery(), ct)).ToActionResult();
+
+        /// <summary>
+        /// Grid Sahası'ndan irsaliye oluşturur (sefer = irsaliye): seçilen ürünler Grid sevk kurallarıyla sevk edilir,
+        /// irsaliyesiz kayıtlar bağlanır; hepsi ya da hiçbiri; tekrar anahtarıyla.
+        /// </summary>
+        [HttpPost("irsaliye")]
+        public async Task<ActionResult> IrsaliyeOlustur([FromBody] GridIrsaliyeOlusturCommand command, CancellationToken ct) =>
+            (await mediator.Send(command, ct)).ToActionResult();
 
         /// <summary>Dönem raporu; format "pdf" veya "excel", liste süzgeçleriyle (durum, baslangic, bitis, arama), en çok 1000 sefer.</summary>
         [HttpGet("rapor/{format}")]
@@ -46,12 +56,7 @@ namespace _3K_API.Controllers
         public async Task<ActionResult> Detay(int id, CancellationToken ct) =>
             (await mediator.Send(new GridSeferDetayQuery { Id = id }, ct)).ToActionResult();
 
-        /// <summary>Yeni sefer (Yükleniyor).</summary>
-        [HttpPost]
-        public async Task<ActionResult> Olustur([FromBody] GridSeferOlusturCommand command, CancellationToken ct) =>
-            (await mediator.Send(command, ct)).ToActionResult();
-
-        /// <summary>Düzenleme; yalnız Yükleniyor iken, sürüm uyuşmazlığında 409.</summary>
+        /// <summary>Düzenleme (araç, şoför, açıklama); yola çıkmış seferde revizyon artar; sürüm uyuşmazlığında 409.</summary>
         [HttpPut("{id:int}")]
         public async Task<ActionResult> Guncelle(int id, [FromBody] GridSeferGuncelleCommand command, CancellationToken ct)
         {
@@ -59,9 +64,9 @@ namespace _3K_API.Controllers
             return (await mediator.Send(command, ct)).ToActionResult();
         }
 
-        /// <summary>Yola çıktı; en az bir yolda kaydı olmalı, gövdedeki yük (kalem, miktar) seferinkiyle aynı olmalı; geri alınmaz.</summary>
-        [HttpPost("{id:int}/yola-cikti")]
-        public async Task<ActionResult> YolaCikti(int id, [FromBody] GridSeferYolaCiktiCommand command, CancellationToken ct)
+        /// <summary>Kesilmiş irsaliyeye ek (30 gün içinde; revizyon bir artar); hepsi ya da hiçbiri; tekrar anahtarıyla.</summary>
+        [HttpPost("{id:int}/irsaliyeye-ekle")]
+        public async Task<ActionResult> IrsaliyeyeEkle(int id, [FromBody] GridIrsaliyeyeEkleCommand command, CancellationToken ct)
         {
             command.Id = id;
             return (await mediator.Send(command, ct)).ToActionResult();
@@ -76,26 +81,15 @@ namespace _3K_API.Controllers
             return (await mediator.Send(new GridSeferIrsaliyeQuery { Id = id }, ct)).ToFileResult();
         }
 
+        /// <summary>İrsaliye kalemleri Excel'i (şablonla); revizyon boşsa tüm kalemler, doluysa yalnız o revizyonun ekleri.</summary>
+        [HttpGet("{id:int}/irsaliye-excel")]
+        public async Task<IActionResult> IrsaliyeExcel(int id, [FromQuery] int? revizyon, CancellationToken ct) =>
+            (await mediator.Send(new GridIrsaliyeExcelQuery { Id = id, Revizyon = revizyon }, ct)).ToFileResult();
+
         /// <summary>Sefer raporu PDF'i (her durumda, TC'siz).</summary>
         [HttpGet("{id:int}/rapor")]
         public async Task<IActionResult> Rapor(int id, CancellationToken ct) =>
             (await mediator.Send(new GridSeferRaporuQuery { Id = id }, ct)).ToFileResult();
-
-        /// <summary>Sefere bağlanabilecek sefersiz sevk kayıtları (sayfalı arama).</summary>
-        [HttpGet("{id:int}/baglanabilir-kayitlar")]
-        public async Task<ActionResult> BaglanabilirKayitlar(int id, [FromQuery] GridSeferBaglanabilirKayitlarQuery query, CancellationToken ct)
-        {
-            query.Id = id;
-            return (await mediator.Send(query, ct)).ToActionResult();
-        }
-
-        /// <summary>Sefersiz sevk kayıtlarını sefere bağlar (hepsi ya da hiçbiri; en çok 200).</summary>
-        [HttpPost("{id:int}/kayit-bagla")]
-        public async Task<ActionResult> KayitBagla(int id, [FromBody] GridSeferKayitBaglaCommand command, CancellationToken ct)
-        {
-            command.Id = id;
-            return (await mediator.Send(command, ct)).ToActionResult();
-        }
 
         /// <summary>İptal; yalnız etkin kaydı yokken, gerekçeyle.</summary>
         [HttpPost("{id:int}/iptal")]

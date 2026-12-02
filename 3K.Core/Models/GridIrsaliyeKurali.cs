@@ -1,15 +1,19 @@
 using System.Globalization;
+using System.Linq.Expressions;
 using _3K.Core.Enums;
 
 namespace _3K.Core.Models;
 
 /// <summary>
-/// Bir seferin sevk ya da kayıt bağlama için uygunluğu (<see cref="GridIrsaliyeKurali.EkDurumu"/>). Yalnız kural sonucudur;
+/// Bir seferin mevcut irsaliyeye ek için uygunluğu (<see cref="GridIrsaliyeKurali.EkDurumu"/>). Yalnız kural sonucudur;
 /// veritabanında saklanmaz.
 /// </summary>
 public enum GridSeferEkDurumu
 {
-    /// <summary>Sefer yükleniyor: sevk ve bağlama bugünkü gibi eklenir.</summary>
+    /// <summary>
+    /// Sefer yükleniyor (yalnız Faz 5 öncesi kayıt; Faz 5'ten beri sefer yalnız irsaliye oluşturmayla, doğrudan yolda doğar):
+    /// irsaliyesi olmadığı için ek yapılamaz.
+    /// </summary>
     Yukleniyor,
 
     /// <summary>Sefer yola çıkmış ve irsaliye ek süresi içinde: eklenen kalem irsaliyeye sonradan eklenmiş sayılır.</summary>
@@ -23,9 +27,10 @@ public enum GridSeferEkDurumu
 }
 
 /// <summary>
-/// Grid sefer irsaliyesinin kuralları (Grid Nakliye Faz 3): numara, sonradan ek süresi, revizyon, sınırlar ve mesajlar.
-/// İrsaliye sistem içi sevk belgesidir, resmi e-İrsaliye değildir. Numara seferin "yola çıktı" anında verilir ve sonradan
-/// eklenen kalemle değişmez; yalnız revizyon numarası artar.
+/// Grid sefer irsaliyesinin kuralları (Grid Nakliye Faz 3, Faz 5): numara, sonradan ek süresi, revizyon, sınırlar ve
+/// mesajlar. İrsaliye sistem içi sevk belgesidir, resmi e-İrsaliye değildir. Faz 5'ten beri sefer yalnız Grid Sahası'nda
+/// irsaliye oluşturulunca açılır: numara o anda verilir, sefer doğrudan yoldadır ve sonradan eklenen kalemle numara
+/// değişmez; yalnız revizyon numarası artar.
 /// </summary>
 public static class GridIrsaliyeKurali
 {
@@ -35,8 +40,20 @@ public static class GridIrsaliyeKurali
     /// <summary>Yola çıkmış seferin irsaliyesine çıkıştan sonra kaç gün içinde kalem eklenebilir.</summary>
     public const int EkSuresiGun = 30;
 
-    /// <summary>Sefer ekranından tek seferde sefere bağlanabilecek en çok sevk kaydı.</summary>
-    public const int BaglamaEnFazla = 200;
+    /// <summary>
+    /// Tek irsaliye isteğinde en çok yeni sevk kalemi (çeki satırı). İrsaliye kayıt tablosunu ve satırları tek Serializable
+    /// transaction'da tutar; izole PostgreSQL ölçümünde (03.12.2026) 200 kalem ~1,6-1,9 sn, 300 kalem ~3,3 sn, 500 kalem
+    /// ~8 sn sürdü. Bu sürede eşzamanlı Grid sevklerinin commit sonrası uzlaştırması tablo kilidini bekler (en çok iki kez
+    /// 5 sn) ve uzun transaction eşzamanlı Grid/3K yazımıyla Serializable çakışmasına (409) daha açıktır; sınır birkaç
+    /// saniyenin altında kalacak biçimde seçildi. Ön yüz aynı değeri kullanır.
+    /// </summary>
+    public const int KalemEnFazla = 200;
+
+    /// <summary>Tek irsaliye isteğinde en çok irsaliyesiz sevk kaydı (bağlama); kalem sınırıyla aynı sabit.</summary>
+    public const int KayitEnFazla = KalemEnFazla;
+
+    /// <summary>İrsaliye miktarlarının en çok ondalık basamağı (Grid sevk miktarıyla aynı, G-011).</summary>
+    public const int MiktarOndalikBasamak = 4;
 
     /// <summary>Dönem raporunda en çok sefer; aşılırsa süzgeç daraltılır.</summary>
     public const int RaporEnFazlaSefer = 1000;
@@ -44,26 +61,36 @@ public static class GridIrsaliyeKurali
     /// <summary>Dönem raporu Excel'inin "Kalemler" sayfasında en çok kalem; aşarsa ilk bu kadarı yazılır ve belirtilir.</summary>
     public const int RaporEnFazlaKalem = 50_000;
 
-    /// <summary>Bağlanacak sevk kaydı seferin açılışından en çok bu kadar gün önce yapılmış olabilir.</summary>
-    public const int BaglamaOncesiGun = 1;
+    /// <summary>"Mevcut irsaliyeye ekle" penceresinde listelenen en çok sefer (ek süresi içinde yola çıkmış seferler).</summary>
+    public const int EklenebilirSeferEnFazla = 100;
 
-    /// <summary>Sevk penceresinde yola çıkmış (irsaliyesi kesilmiş) seferlerin üst sınırı; yükleniyor seferlerden ayrıdır.</summary>
-    public const int AcikYoldaSeferEnFazla = 100;
-
-    public const string IptalSevkMesaji = "Sefer iptal edilmiş; sevk eklenemez.";
-    public static readonly string IrsaliyeEskiMesaji = $"İrsaliye {EkSuresiGun} günden eski; yeni sefer açın.";
-    public const string IrsaliyeyeEkOnayiMesaji =
-        "Seçilen sefer yola çıkmış; ürünü mevcut irsaliyeye eklemek için seçimi onaylayın.";
+    public const string IptalSevkMesaji = "Sefer iptal edilmiş; irsaliyeye ekleme yapılamaz.";
+    public static readonly string IrsaliyeEskiMesaji = $"İrsaliye {EkSuresiGun} günden eski; yeni irsaliye oluşturun.";
+    public const string IrsaliyesizSeferMesaji = "Bu seferin irsaliyesi yok; ekleme yapılamaz.";
     public const string IrsaliyeNoCakismasiMesaji =
-        "İrsaliye numarası aynı anda yola çıkan başka bir seferle çakıştı; tekrar deneyin.";
+        "İrsaliye numarası aynı anda oluşturulan başka bir irsaliyeyle çakıştı; tekrar deneyin.";
     public const string IrsaliyeYokMesaji = "İrsaliye yalnız yola çıkmış sefer için alınır.";
-    public const string BaglamaTarihMesaji = "Bu sevk kaydı seferin açılışından önce yapılmış; bu araçla gitmiş olamaz.";
     public const string GeriAlinanlarBasligi = "İrsaliye kesildikten sonra geri alınan kalemler";
     public static readonly string KalemSiniriMetni = $"İlk {RaporEnFazlaKalem.ToString("#,##0", CultureInfo.GetCultureInfo("tr-TR"))} kalem";
-    public static readonly string BaglamaSayisiMesaji = $"En az 1, en çok {BaglamaEnFazla} farklı sevk kaydı seçilmelidir.";
-    public const string BaglanamazKayitMesaji = "Seçilen sevk kayıtlarından biri bulunamadı ya da görüntüleme yetkiniz yok.";
-    public const string BaglanmisKayitMesaji =
-        "Seçilen sevk kayıtlarından biri başka bir sefere bağlanmış ya da geri alınmış; listeyi yenileyin.";
+    public static readonly string SecimMesaji =
+        $"En az bir kalem ya da irsaliyesiz sevk kaydı seçilmelidir (en çok {KalemEnFazla} kalem ve {KayitEnFazla} kayıt).";
+    public const string TekrarliKalemMesaji = "Aynı ürün irsaliyede birden çok kez seçilemez.";
+    public const string TekrarliKayitMesaji = "Aynı sevk kaydı birden çok kez seçilemez.";
+    public static readonly string MiktarMesaji =
+        $"Kalem miktarı 0'dan büyük olmalı ve en çok {MiktarOndalikBasamak} ondalık basamak içermelidir.";
+    public const string IslemAnahtariMesaji = "İşlem anahtarı zorunludur.";
+    public const string TekrarFarkliMesaji = "İşlem anahtarı farklı bir irsaliye isteği için kullanılmış.";
+    public const string EngelMesaji = "Seçilen kalemlerden bazıları irsaliyeye giremiyor; hiçbir şey kaydedilmedi.";
+    public const string EsZamanliMesaji =
+        "İrsaliye sırasında seçilen ürünler ya da sevk kayıtları başka bir işlemle değişti; hiçbir şey kaydedilmedi. Listeyi yenileyip tekrar deneyin.";
+    public const string KayitBulunamadiMesaji = "Sevk kaydı bulunamadı.";
+    public const string KilitMesgulMesaji = "Başka bir irsaliye işlemi sürüyor; birkaç saniye sonra tekrar deneyin. Hiçbir şey kaydedilmedi.";
+    public const string KayitBaglanmisMesaji =
+        "Sevk kaydı irsaliyeye eklenemez: başka bir irsaliyede, 3K'da (kısmen de olsa) teslim alınmış, kapanmış ya da geri alınmış; listeyi yenileyin.";
+    public const string GizliKalemExcelMesaji =
+        "Bu irsaliyede görüntüleme yetkiniz olmayan proje tiplerinden kalem var; irsaliye Excel'i alınamaz.";
+    public const string RevizyonEkiYokMesaji = "Bu revizyonda eklenen kalem yok.";
+    public const string RevizyonMesaji = "Revizyon 1 ya da daha büyük olmalıdır.";
     public const string RaporBosMesaji = "Seçilen süzgeçlere uyan sefer bulunamadı.";
     public const string RaporBicimiMesaji = "Rapor biçimi pdf veya excel olmalıdır.";
     public const string KimlikKayitliDegil = "Kayıtlı değil";
@@ -71,6 +98,22 @@ public static class GridIrsaliyeKurali
     public const string CikisYeri = "Grid sahası";
     public const string VarisYeri = "3K";
     public const string BelgeUyarisi = "Bu belge 3K sistem içi sevk belgesidir; resmi e-İrsaliye değildir.";
+
+    /// <summary>
+    /// İrsaliyesiz (irsaliyeye bağlanabilir) sevk kaydı: sefersiz, yolda (teslim alınan, eksik kapanan, teslim alınmayan ve
+    /// geri alınan değil), 3K'ya hiçbir kısmı ulaşmamış (açık partide kısmen teslim alınmış kayıt Yolda kalır ama araç 3K'ya
+    /// varmıştır; irsaliyeye eklenmez), partisi kapanmamış ve projesi duran. Grid Sahası listesi, kapsamı,
+    /// özet sayısı, satırın irsaliyesiz kayıt kimlikleri ve irsaliye komutunun kayıt denetimi bu tek tanımı kullanır (sorguda
+    /// SQL'e çevrilir; komutta <see cref="IrsaliyesizMi"/>).
+    /// </summary>
+    public static readonly Expression<Func<Entities.GridSevkKaydi, bool>> IrsaliyesizKayitIfadesi =
+        k => k.GridSeferiId == null && k.Durum == GridSevkKaydiDurum.Yolda && k.TeslimAlinanMiktar == 0 && !k.PartiKapandi &&
+             k.ProjeId != null;
+
+    private static readonly Func<Entities.GridSevkKaydi, bool> IrsaliyesizDerlenmis = IrsaliyesizKayitIfadesi.Compile();
+
+    /// <summary>Kayıt irsaliyesiz mi (<see cref="IrsaliyesizKayitIfadesi"/> ile aynı tanım, bellekteki kayıt için).</summary>
+    public static bool IrsaliyesizMi(Entities.GridSevkKaydi kayit) => IrsaliyesizDerlenmis(kayit);
 
     public static string RaporSiniriMesaji(int seferSayisi) =>
         $"Süzgece uyan {seferSayisi} sefer var; bir raporda en çok {RaporEnFazlaSefer} sefer olabilir. Süzgeci daraltın.";
@@ -92,9 +135,9 @@ public static class GridIrsaliyeKurali
     }
 
     /// <summary>
-    /// Sefere sevk ya da kayıt eklenebilir mi: yükleniyor sefere her zaman; yola çıkmış sefere çıkıştan sonra
-    /// <see cref="EkSuresiGun"/> gün içinde, saat bazlı (<c>CikisTarihi + 30 gün ≥ şimdi</c>, sınır dahil; ön yüz aynı
-    /// denetimi yapar); iptal edilmiş sefere hiçbir zaman.
+    /// Seferin ek durumu: yola çıkmış sefere çıkıştan sonra <see cref="EkSuresiGun"/> gün içinde, saat bazlı
+    /// (<c>CikisTarihi + 30 gün ≥ şimdi</c>, sınır dahil; ön yüz aynı denetimi yapar) mevcut irsaliyeye eklenir; iptal
+    /// edilmiş sefere hiçbir zaman. Yükleniyor (Faz 5 öncesi) seferin irsaliyesi yoktur (<see cref="EkRetMesaji"/>).
     /// </summary>
     public static GridSeferEkDurumu EkDurumu(GridSeferDurum durum, DateTime? cikisTarihi, DateTime simdi) => durum switch
     {
@@ -104,38 +147,45 @@ public static class GridIrsaliyeKurali
         _ => GridSeferEkDurumu.Iptal
     };
 
-    /// <summary>Eklenemeyen seferin ret mesajı (409); eklenebiliyorsa <c>null</c>.</summary>
+    /// <summary>
+    /// Mevcut irsaliyeye eklenemeyen seferin ret mesajı (409); eklenebiliyorsa <c>null</c>. Yalnız ek süresi içindeki yola
+    /// çıkmış sefere eklenir; irsaliyesi olmayan (Faz 5 öncesi yükleniyor) sefere eklenmez.
+    /// </summary>
     public static string? EkRetMesaji(GridSeferEkDurumu durum) => durum switch
     {
+        GridSeferEkDurumu.IrsaliyeyeEk => null,
         GridSeferEkDurumu.Iptal => IptalSevkMesaji,
         GridSeferEkDurumu.IrsaliyeEski => IrsaliyeEskiMesaji,
-        _ => null
+        _ => IrsaliyesizSeferMesaji
     };
-
-    /// <summary>
-    /// Sevk komutunun ön denetimi: <see cref="EkRetMesaji"/> ve ayrıca yola çıkmış sefere ek için kullanıcının açık onayı
-    /// (<paramref name="irsaliyeyeEkOnayi"/>; yoksa 409). Yükleniyor seferde onay yok sayılır.
-    /// </summary>
-    public static string? SevkRetMesaji(GridSeferEkDurumu durum, bool irsaliyeyeEkOnayi) =>
-        EkRetMesaji(durum) ?? (durum == GridSeferEkDurumu.IrsaliyeyeEk && !irsaliyeyeEkOnayi ? IrsaliyeyeEkOnayiMesaji : null);
 
     /// <summary>Ek süresi içindeki yola çıkmış seferin çıkışı bu andan önce olamaz (sorgu süzgeci; <see cref="EkDurumu"/> ile aynı sınır).</summary>
     public static DateTime EkSuresiBaslangici(DateTime simdi) => simdi.AddDays(-EkSuresiGun);
 
     /// <summary>
-    /// İrsaliyeye sonradan kalem eklenince revizyon bir artar; aynı uzlaştırmada ya da aynı bağlamada kaç kalem eklenirse
-    /// eklensin tek artıştır. Kalem eklenmediyse revizyon değişmez. İlk kesim revizyon 0'dır.
+    /// İrsaliyenin içeriği değişince revizyon bir artar; aynı uzlaştırmada, aynı ekte ya da aynı düzenlemede kaç kalem
+    /// değişirse değişsin tek artıştır. Değişiklik yoksa revizyon değişmez. İlk kesim revizyon 0'dır.
     /// </summary>
-    public static int YeniRevizyonNo(int mevcut, int eklenenKayitSayisi) => eklenenKayitSayisi > 0 ? mevcut + 1 : mevcut;
+    public static int YeniRevizyonNo(int mevcut, int degisenSayisi) => degisenSayisi > 0 ? mevcut + 1 : mevcut;
 
     /// <summary>
-    /// Bağlanabilecek kaydın en erken sevk anı: seferin açılışından <see cref="BaglamaOncesiGun"/> gün önce. Daha önce
-    /// sevk edilmiş ürün bu araçla gitmiş olamaz. Sorgu süzgeci ve bağlama denetimi bu sınırı kullanır.
+    /// İrsaliye isteğinin seçimi: en az bir kalem ya da kayıt; en çok <see cref="KalemEnFazla"/> kalem ve
+    /// <see cref="KayitEnFazla"/> kayıt; kimlikler pozitif.
     /// </summary>
-    public static DateTime BaglamaTarihSiniri(DateTime seferOlusturma) => seferOlusturma.AddDays(-BaglamaOncesiGun);
+    public static bool SecimGecerli(IReadOnlyCollection<int>? kalemSatirIdleri, IReadOnlyCollection<int>? kayitIdler)
+    {
+        var kalem = kalemSatirIdleri?.Count ?? 0;
+        var kayit = kayitIdler?.Count ?? 0;
+        return kalem + kayit > 0 && kalem <= KalemEnFazla && kayit <= KayitEnFazla &&
+               (kalemSatirIdleri ?? []).All(id => id > 0) && (kayitIdler ?? []).All(id => id > 0);
+    }
 
-    /// <summary>Kayıt sefere bağlanabilir mi (tarih): sevk tarihi <see cref="BaglamaTarihSiniri"/>'ndan önce olamaz.</summary>
-    public static bool BaglamaTarihiGecerli(DateTime sevkTarihi, DateTime seferOlusturma) => sevkTarihi >= BaglamaTarihSiniri(seferOlusturma);
+    /// <summary>Kimlikler tekrarsız mı (aynı çeki satırı ya da aynı kayıt iki kez seçilemez).</summary>
+    public static bool Tekrarsiz(IReadOnlyCollection<int>? idler) => idler is null || idler.Distinct().Count() == idler.Count;
+
+    /// <summary>Kalem miktarı: 0'dan büyük, en çok <see cref="MiktarOndalikBasamak"/> ondalık basamak.</summary>
+    public static bool MiktarGecerli(decimal miktar) =>
+        miktar > 0m && decimal.Round(miktar, MiktarOndalikBasamak) == miktar;
 
     /// <summary>
     /// Kesilmiş irsaliyenin içeriği değişti mi: kaydın miktarı değişti ya da kayıt geri alındı / geri alınmışlıktan çıktı.
@@ -145,13 +195,17 @@ public static class GridIrsaliyeKurali
         eskiMiktar != yeniMiktar || (eskiDurum == GridSevkKaydiDurum.GeriAlindi) != (yeniDurum == GridSevkKaydiDurum.GeriAlindi);
 
     /// <summary>
-    /// İrsaliye PDF'inin "geri alınan kalemler" bölümü: kayıt geri alınmış, irsaliyede yer almış (kesimde vardı ya da
-    /// sonradan eklendi) ve geri alma anı (<c>GeriAlinmaTarihi</c>) kesimden sonradır. Kesimden önce geri alınmış kayıt,
-    /// sonradan başka bir alanı (ör. parti kapanışı) yazılsa da bölüme girmez.
+    /// İrsaliye PDF'inin "geri alınan kalemler" bölümü: kayıt geri alınmış, irsaliyede yer almış (kesimde vardı, sonradan
+    /// eklendi ya da irsaliyeye girdiği revizyon yazılı) ve geri alma anı (<c>GeriAlinmaTarihi</c>) kesimden sonradır.
+    /// Faz 5'te irsaliyeyle aynı işlemde yazılan kaydın oluşturma anı kesimden birkaç milisaniye sonra olabildiği için
+    /// <paramref name="eklendigiRevizyonNo"/> ayrıca sayılır. Kesimden önce geri alınmış kayıt, sonradan başka bir alanı
+    /// (ör. parti kapanışı) yazılsa da bölüme girmez.
     /// </summary>
     public static bool KesimSonrasiGeriAlindi(
-        GridSevkKaydiDurum durum, DateTime olusturma, DateTime? geriAlinmaTarihi, bool irsaliyeSonrasiEklendi, DateTime irsaliyeTarihi) =>
-        durum == GridSevkKaydiDurum.GeriAlindi && (olusturma <= irsaliyeTarihi || irsaliyeSonrasiEklendi) &&
+        GridSevkKaydiDurum durum, DateTime olusturma, DateTime? geriAlinmaTarihi, bool irsaliyeSonrasiEklendi, int? eklendigiRevizyonNo,
+        DateTime irsaliyeTarihi) =>
+        durum == GridSevkKaydiDurum.GeriAlindi &&
+        (olusturma <= irsaliyeTarihi || irsaliyeSonrasiEklendi || eklendigiRevizyonNo.HasValue) &&
         geriAlinmaTarihi > irsaliyeTarihi;
 
     /// <summary>
@@ -165,11 +219,6 @@ public static class GridIrsaliyeKurali
             (true, false) => null,
             _ => mevcut
         };
-
-    /// <summary>Kayıt bağlama seçimi: 1–<see cref="BaglamaEnFazla"/> kimlik; hepsi pozitif ve tekrarsız.</summary>
-    public static bool BaglamaSecimiGecerli(IReadOnlyCollection<int>? kayitIdler) =>
-        kayitIdler is { Count: > 0 and <= BaglamaEnFazla } && kayitIdler.All(id => id > 0) &&
-        kayitIdler.Distinct().Count() == kayitIdler.Count;
 }
 
 /// <summary>Grid sefer ve sevk kaydı enum'larının rapor etiketleri (raporda enum adı yazılmaz).</summary>

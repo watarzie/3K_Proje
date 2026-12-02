@@ -14,16 +14,9 @@ public static class GridSeferKurali
     public const int GerekceEnAz = 5;
     public const int GerekceEnFazla = 500;
 
-    /// <summary>Açık sefer seçim listesinin üst sınırı (sevk penceresi).</summary>
-    public const int AcikSeferEnFazla = 100;
-
     public const string BulunamadiMesaji = "Grid seferi bulunamadı.";
-    public const string DuzenlenemezMesaji = "Yola çıkmış ya da iptal edilmiş sefer düzenlenemez.";
-    public const string YolaCikamazDurumMesaji = "Yalnız yüklenmekte olan sefer yola çıkabilir.";
-    public const string YolaCikamazBosMesaji = "Seferde yolda olan ürün yok; boş sefer yola çıkamaz.";
-    public const string YolaCikisUyusmazlikMesaji = "Sefere arada kalem eklendi ya da çıkarıldı; ekranı yenileyin.";
-    public const string YolaCikisOzetMesaji = "Ekranda görülen kalem sayısı ve toplam miktar gönderilmelidir.";
-    public const string IptalDurumMesaji = "Yalnız yüklenmekte olan sefer iptal edilebilir.";
+    public const string DuzenlenemezMesaji = "İptal edilmiş sefer düzenlenemez.";
+    public const string IptalDurumMesaji = "Sefer zaten iptal edilmiş.";
     public const string IptalKayitVarMesaji = "Seferde sevk edilmiş ürün var; önce sevkleri geri alın, sonra seferi iptal edin.";
     public const string AracGecersizMesaji = "Araç bulunamadı ya da pasif; aktif bir araç seçin.";
     public const string SoforGecersizMesaji = "Şoför bulunamadı ya da pasif; aktif bir şoför seçin.";
@@ -113,33 +106,18 @@ public sealed class GridSeferDetayi : GridSeferOzeti
     /// </summary>
     public int GizliKalemSayisi { get; init; }
 
+    /// <summary>
+    /// Ek kalemi (etkin) olan irsaliye revizyonları, artan: "Rev. N ekleri" Excel'i yalnız bunlar için alınır.
+    /// </summary>
+    public IReadOnlyList<int> EkRevizyonlari { get; init; } = [];
+
     public string? IptalGerekcesi { get; init; }
     public string? Olusturan { get; init; }
     public string? Cikaran { get; init; }
     public IReadOnlyList<GridSevkKaydiModeli> Kayitlar { get; init; } = [];
 }
 
-/// <summary>
-/// Sevk penceresindeki sefer seçeneği: yüklenmekte olan sefer ya da çıkışı ek süresi içindeki yola çıkmış sefer (seçilirse
-/// kalem kesilmiş irsaliyeye sonradan eklenir).
-/// </summary>
-public sealed class GridSeferSecenegi
-{
-    public int Id { get; init; }
-    public string SeferNo { get; init; } = string.Empty;
-    public GridSeferDurum Durum { get; init; }
-    public string AracPlaka { get; init; } = string.Empty;
-    public string SoforAdSoyad { get; init; } = string.Empty;
-    public int KalemSayisi { get; init; }
-    public string? IrsaliyeNo { get; init; }
-
-    /// <summary>Yola çıkmış seferin irsaliye revizyonu (ön yüz uyarısında "Rev. N+1" için); yükleniyor seferde 0.</summary>
-    public int IrsaliyeRevizyonNo { get; init; }
-
-    public DateTime? CikisTarihi { get; init; }
-}
-
-/// <summary>Sefer açma/düzenleme penceresinin seçenekleri: aktif araçlar, aktif ve kimliği kayıtlı şoförler.</summary>
+/// <summary>İrsaliye ve sefer düzenleme pencerelerinin seçenekleri: aktif araçlar, aktif ve kimliği kayıtlı şoförler.</summary>
 public sealed class GridSeferSecenekleri
 {
     public IReadOnlyList<GridSeferAracSecenegi> Araclar { get; init; } = [];
@@ -188,6 +166,12 @@ public sealed class GridSevkKaydiModeli
 
     /// <summary>Sefere sonradan ekleyen ya da bağlayan kullanıcının adı.</summary>
     public string? SefereEkleyen { get; init; }
+
+    /// <summary>
+    /// Kaydın irsaliyeye girdiği revizyon: kesimde 0, sonradan eklenende eklendiği revizyon; Faz 5 öncesi sonradan eklenmiş
+    /// kayıtta boş.
+    /// </summary>
+    public int? EklendigiRevizyonNo { get; init; }
 }
 
 /// <summary>

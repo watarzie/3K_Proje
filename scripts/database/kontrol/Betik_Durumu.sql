@@ -39,6 +39,8 @@
 -- 42 numaralı betik GridSeferleri.IrsaliyeNo ve GridSevkKayitlari.IrsaliyeSonrasiEklendi kolonlarını ve menü düğümünü
 -- (grid-sefer-irsaliye) birlikte arar.
 -- 43 numaralı betik SandikKaliteOnaylari.KaldirmaTuruId kolonunu ve menü düğümünü (sandik-kalite-onayi) birlikte arar.
+-- 44 numaralı betik GridSeferleri.IslemAnahtari, GridSevkKayitlari.EklendigiRevizyonNo kolonlarını ve GridIrsaliyeEkleri
+-- tablosunu birlikte arar (izin eklemez).
 -- Yeni betik eklenince buraya satır eklenir (CanliyaAlimBetikleriTests dosya listesiyle karşılaştırır); betiğin sonunda
 -- README'deki "Betik kaydı" bloğu bulunur. İz satırı yine yazılır: kayıt bloğundan önce elle uygulanmış veritabanı için.
 -- =====================================================================================
@@ -174,7 +176,10 @@ FROM (VALUES
                                                     AND EXISTS (SELECT 1 FROM kolon WHERE tablo = 'GridSevkKayitlari' AND ad = 'IrsaliyeSonrasiEklendi')
                                                     AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'grid-sefer-irsaliye')),
     (43, '20261128_02_Sandik_Kalite_Onayi',         EXISTS (SELECT 1 FROM kolon WHERE tablo = 'SandikKaliteOnaylari' AND ad = 'KaldirmaTuruId')
-                                                    AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'sandik-kalite-onayi'))
+                                                    AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'sandik-kalite-onayi')),
+    (44, '20261203_01_Grid_Irsaliye_Sahadan',       EXISTS (SELECT 1 FROM kolon WHERE tablo = 'GridSeferleri' AND ad = 'IslemAnahtari')
+                                                    AND EXISTS (SELECT 1 FROM kolon WHERE tablo = 'GridSevkKayitlari' AND ad = 'EklendigiRevizyonNo')
+                                                    AND EXISTS (SELECT 1 FROM kolon WHERE tablo = 'GridIrsaliyeEkleri' AND ad = 'IslemAnahtari'))
 ) AS t(sira, betik, uygulandi)
 LEFT JOIN kayit k ON k.ad = t.betik
 ORDER BY t.sira;

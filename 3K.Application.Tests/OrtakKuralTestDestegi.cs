@@ -191,7 +191,6 @@ internal sealed class OrtakSaha : ISahaTamamlamaService
 internal sealed class OrtakSevkBaglami : IGridSevkBaglami
 {
     public List<(int SatirId, GridSevkPartiTuru Tur, decimal? Onceki)> Sevkler { get; } = [];
-    public Task SeferSecAsync(int gridSeferiId, bool irsaliyeyeEkOnayi, CancellationToken cancellationToken) => Task.CompletedTask;
     public void SatirSevkEdildi(int cekiSatiriId, GridSevkPartiTuru partiTuru, decimal? oncekiGridSevkMiktari) =>
         Sevkler.Add((cekiSatiriId, partiTuru, oncekiGridSevkMiktari));
 }
@@ -202,6 +201,12 @@ internal sealed class OrtakSatirSeferOkuyucu : IGridSatirSeferOkuyucu
     public Task<IReadOnlyDictionary<int, IReadOnlyList<GridSatirSeferi>>> SatirSeferleriAsync(
         IReadOnlyCollection<int> cekiSatiriIdler, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyDictionary<int, IReadOnlyList<GridSatirSeferi>>>(new Dictionary<int, IReadOnlyList<GridSatirSeferi>>());
+
+    public Task<IReadOnlyDictionary<int, IReadOnlyList<GridIrsaliyesizKayit>>> IrsaliyesizKayitlarAsync(
+        IReadOnlyCollection<int> cekiSatiriIdler, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyDictionary<int, IReadOnlyList<GridIrsaliyesizKayit>>>(new Dictionary<int, IReadOnlyList<GridIrsaliyesizKayit>>());
+
+    public Task<int> IrsaliyesizSevkSayisiAsync(CancellationToken cancellationToken) => Task.FromResult(0);
 }
 
 /// <summary>Satır silmede kapatılacak sevk kaydı yok (bellek testleri).</summary>

@@ -28,8 +28,6 @@ namespace _3K.Application.Features.GridIslemleri.Validators
                            x.SevkMiktari.Value <= 0 ||
                            x.GridSevkDurumuId == (int)GridSevkDurum.SevkEdildi)
                 .WithMessage("Sevk adeti girildiyse Grid sevk durumu 'Sevk Edildi' seçilmelidir.");
-            RuleFor(x => x.GridSeferiId).GreaterThan(0).When(x => x.GridSeferiId.HasValue)
-                .WithMessage("Geçerli bir Grid seferi seçilmelidir.");
         }
     }
 
@@ -39,8 +37,6 @@ namespace _3K.Application.Features.GridIslemleri.Validators
         {
             RuleFor(x => x.ProjeId).GreaterThan(0).WithMessage("Geçerli bir proje ID belirtilmeli.");
             RuleFor(x => x.CekiSatiriIdler).NotEmpty().WithMessage("En az bir ürün seçilmeli.");
-            RuleFor(x => x.GridSeferiId).GreaterThan(0).When(x => x.GridSeferiId.HasValue)
-                .WithMessage("Geçerli bir Grid seferi seçilmelidir.");
         }
     }
 

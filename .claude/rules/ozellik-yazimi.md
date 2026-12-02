@@ -17,6 +17,7 @@ Finans'a özgü tabanlar ve yardımcılar `.claude/rules/finans.md`'dedir.
   - `ISecuredRequest` + `IRequiresMenuPermission` (`RequiredMenuKod`, `RequiredYetkiTipi` = `YetkiTipi.R` görüntüleme / `YetkiTipi.W` işlem).
   - Birden çok izin gerekiyorsa `IRequiresMenuPermissions.RequiredMenuPermissions` (`MenuPermissionRequirement.Read(kod)` / `.Write(kod)`; varsayılan AND, `PermissionMatch => MenuPermissionMatch.Any` açıkça belirtilir).
   - Proje/sandık bağlamlı izinler `IRequiresProjectMenuPermission` / `IRequiresSandikMenuPermission` ile ya da `RequestMenuPermissionResolver` içinde tanımlanır (proje tipi DB'den okunur, istemciden değil).
+    Birden çok projeden satır/kayıt taşıyan istekte (ör. `GridIrsaliyeOlusturCommand`) izin kimliklerden tipe çözülür (AND); olmayan ya da silinmiş kimlik 403'tür (kapalı başarısız), geçersiz seçimde yalnız sabit ekran izni istenir ki doğrulayıcının 400'ü korunsun.
   - `ISecuredRequest` olmayan istek, açık istisna listesinde (`MenuAuthorizationExceptions`) değilse 403 alır.
 
 ## Handler

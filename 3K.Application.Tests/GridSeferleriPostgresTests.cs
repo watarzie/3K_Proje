@@ -8,6 +8,7 @@ using _3K.Application.Common;
 using _3K.Application.Features.CekiIslemleri.Commands;
 using _3K.Application.Features.GridIslemleri.Commands;
 using _3K.Application.Features.GridIslemleri.Queries;
+using _3K.Application.Features.GridSeferIslemleri.Commands;
 using _3K.Application.Features.SandikIslemleri.Commands;
 using _3K.Application.Features.UcKIslemleri.Commands;
 using _3K.Application.Features.UcKIslemleri.Queries;
@@ -26,12 +27,14 @@ using _3K.Infrastructure.Services.GridNakliye;
 namespace _3K.Application.Tests;
 
 /// <summary>
-/// Grid Nakliye Faz 2, gerçek PostgreSQL şemasıyla, gerçek Grid/3K handler'larıyla ve üretimdeki interceptor zinciriyle
-/// (<c>SandikDurumOlay</c> → <c>GridSevkKaydi</c> → <c>Audit</c> → <c>ProjectLock</c>): sevk kayıtları iş commit'inden
-/// SONRA ayrı bağlantıda uzlaştırılır; iş transaction'ı kayıt tablosuna dokunmaz. Kayıtlar sayaçların girdisi değildir:
-/// aynı komutlar kayıt interceptor'ı olmadan koşan ikiz satırla aynı sayaçları, aynı sonucu ve aynı hareket açıklamasını
-/// üretir. Eşzamanlı Grid/3K işlemlerinde bu değişiklik kaynaklı 409 olmadığı, ters sırada koşan uzlaştırmanın ve
-/// kayıt tablosu yokken Grid/3K işlemlerinin bozulmadığı ölçülür. Uygulama veritabanı kullanılmaz.
+/// Grid Nakliye, gerçek PostgreSQL şemasıyla, gerçek Grid/3K handler'larıyla ve üretimdeki interceptor zinciriyle
+/// (<c>SandikDurumOlay</c> → <c>GridSevkKaydi</c> → <c>Audit</c> → <c>ProjectLock</c>). Faz 5: sefer = irsaliye; seferli kayıt
+/// yalnız Grid Sahası irsaliye komutunun kendi transaction'ında yazılır, Grid ürünler ekranının tekil/toplu sevki sefersiz
+/// kayıt bırakır (iş commit'inden SONRA, ayrı bağlantıda uzlaştırılır; iş transaction'ı kayıt tablosuna dokunmaz). Kayıtlar
+/// sayaçların girdisi değildir: irsaliyeyle sevk edilen satır, aynı mutlak miktarları tekil Grid sevkiyle alan ikiz satırla
+/// aynı sayaçları ve aynı hareket açıklamasını üretir. Eşzamanlı Grid/3K işlemlerinde bu değişiklik kaynaklı 409 olmadığı,
+/// ters sırada koşan uzlaştırmanın ve kayıt tablosu yokken Grid/3K işlemlerinin bozulmadığı ölçülür. Uygulama veritabanı
+/// kullanılmaz.
 /// </summary>
 public sealed partial class GridSeferleriPostgresTests(ITestOutputHelper cikti)
 {
@@ -40,78 +43,71 @@ public sealed partial class GridSeferleriPostgresTests(ITestOutputHelper cikti)
     private static readonly OrtakUser Kullanici = new(7);
     private static readonly IReadOnlyCollection<int> TumTipler = [(int)ProjeTipi.Normal, (int)ProjeTipi.Saha, (int)ProjeTipi.Yedek];
 
+    /// <summary>
+    /// Aynı satıra iki irsaliye (6 + 4; ikincisi aynı partiye ek, G-031 mutlak 10), 3K Eksik Geldi 7 FIFO teslim, yeniden
+    /// sevk partisi üçüncü irsaliyeyle. Her adımda sayaçlar ve hareket açıklaması aynı mutlak miktarları tekil Grid sevkiyle
+    /// alan ikiz satırla aynıdır.
+    /// </summary>
     [PostgresRaporFact, Trait("Category", "Postgres")]
-    public async Task Postgres_TekilSevk_SefersizVeIkiSefereBolunur_3KFifo_DevamPartisi_SayaclarVeHareketDegismez()
+    public async Task Postgres_IkiIrsaliyeAltiArtiDort_3KFifo_YenidenSevkPartisi_SayaclarVeHareketTekilIkizleAyni()
     {
         await FinansPostgresTests.InDatabase(async options =>
         {
             var (aracId, soforId) = await TohumAsync(options);
-            var s1 = await SatirAsync(options, ProjeA, 1);
-            var ikiz1 = await SatirAsync(options, ProjeB, 1);
+            var yil = TurkeyTime.Now.Year;
             var s2 = await SatirAsync(options, ProjeA, 3);
             var ikiz2 = await SatirAsync(options, ProjeB, 3);
-            var seferA = await SeferAcAsync(options, aracId, soforId);
-            var seferB = await SeferAcAsync(options, aracId, soforId);
-            var seferC = await SeferAcAsync(options, aracId, soforId);
+            Basarili(await GridDurumAsync(options, s2, GridDurum.TamGeldi));
+            Basarili(await GridDurumAsync(options, ikiz2, GridDurum.TamGeldi));
 
-            // (a) Sefersiz tekil sevk: bir kayıt; sayaçlar, sonuç ve hareket açıklaması kayıtsız ikizle aynı.
-            var sonuc = await TekilSevkAsync(options, s1, 10m, sefer: null);
-            var ikizSonuc = await TekilSevkAsync(options, ikiz1, 10m, sefer: null, kayitli: false);
-            Assert.Equal((true, ikizSonuc.StatusCode), (sonuc.IsSuccess, sonuc.StatusCode));
-            var a = Assert.Single(await KayitlarAsync(options, s1.SatirId));
-            Assert.Equal((1, GridSevkPartiTuru.IlkSevk, 10m, 0m, GridSevkKaydiDurum.Yolda, (int?)null, "PA-500", "B-1", "1", "7"),
-                (a.PartiNo, a.PartiTuru, a.Miktar, a.TeslimAlinanMiktar, a.Durum, a.GridSeferiId, a.ProjeNo, a.BarkodNo, a.SandikNo, a.CreatedBy));
-            Assert.Equal(await SayaclarAsync(options, ikiz1.SatirId), await SayaclarAsync(options, s1.SatirId));
-            Assert.Equal(await HareketlerAsync(options, ikiz1.SatirId), await HareketlerAsync(options, s1.SatirId));
-            Assert.Empty(await KayitlarAsync(options, ikiz1.SatirId));
-
-            // (b) 10'un 6'sı sefer A; 3K almadan 10'a düzeltme sefer B → 6 A + 4 B, aktif sevk 10 (mutlak, G-031).
-            Basarili(await TekilSevkAsync(options, s2, 6m, seferA));
-            Basarili(await TekilSevkAsync(options, s2, 10m, seferB));
-            Basarili(await TekilSevkAsync(options, ikiz2, 6m, null, kayitli: false));
-            Basarili(await TekilSevkAsync(options, ikiz2, 10m, null, kayitli: false));
-            Assert.Equal([(1, 6m, (int?)seferA, GridSevkKaydiDurum.Yolda), (1, 4m, seferB, GridSevkKaydiDurum.Yolda)],
-                (await KayitlarAsync(options, s2.SatirId)).Select(k => (k.PartiNo, k.Miktar, k.GridSeferiId, k.Durum)));
+            // İrsaliye A: 6. İrsaliye B: aynı partiye 4 (mutlak 10) → 6 A + 4 B, aynı parti.
+            var a = await IrsaliyeIdAsync(options, aracId, soforId, (s2, 6m));
+            Basarili(await TekilSevkAsync(options, ikiz2, 6m));
+            var b = await IrsaliyeIdAsync(options, aracId, soforId, (s2, 4m));
+            Basarili(await TekilSevkAsync(options, ikiz2, 10m));
+            Assert.Equal([(1, 6m, (int?)a, GridSevkKaydiDurum.Yolda, (int?)0, false), (1, 4m, b, GridSevkKaydiDurum.Yolda, 0, false)],
+                (await KayitlarAsync(options, s2.SatirId)).Select(k => (k.PartiNo, k.Miktar, k.GridSeferiId, k.Durum, k.EklendigiRevizyonNo, k.IrsaliyeSonrasiEklendi)));
             Assert.Equal(await SayaclarAsync(options, ikiz2.SatirId), await SayaclarAsync(options, s2.SatirId));
             Assert.Equal(await HareketlerAsync(options, ikiz2.SatirId), await HareketlerAsync(options, s2.SatirId));
+            // İkizin (Grid ürünler ekranı) kayıtları sefersiz.
+            Assert.All(await KayitlarAsync(options, ikiz2.SatirId), k => Assert.Null(k.GridSeferiId));
 
             // Ürün listeleri satırın aktif partisinin kayıtlarını gösterir (iki liste de aynı).
             var gridListesi = await GridUrunleriAsync(options, ProjeA);
             Assert.Equal([("GS", "34 ABC 123", 6m), ("GS", "34 ABC 123", 4m)],
                 gridListesi.Single(u => u.CekiSatiriId == s2.SatirId).AktifSevkSeferleri.Select(x => (x.SeferNo![..2], x.AracPlaka!, x.Miktar)));
-            Assert.Equal([(int?)null], gridListesi.Single(u => u.CekiSatiriId == s1.SatirId).AktifSevkSeferleri.Select(x => x.SeferId));
-            Assert.Empty((await GridUrunleriAsync(options, ProjeB)).Single(u => u.CekiSatiriId == ikiz1.SatirId).AktifSevkSeferleri);
-            var uckListesi = await UcKUrunleriAsync(options, ProjeA);
-            Assert.Equal([seferA, seferB], uckListesi.Single(u => u.CekiSatiriId == s2.SatirId).AktifSevkSeferleri.Select(x => x.SeferId!.Value));
+            Assert.Equal([a, b], (await UcKUrunleriAsync(options, ProjeA)).Single(u => u.CekiSatiriId == s2.SatirId)
+                .AktifSevkSeferleri.Select(x => x.SeferId!.Value));
 
-            // (c) 3K Eksik Geldi 7: FIFO → A 6 Teslim Alındı, B 1/4 Eksik Teslim.
+            // 3K Eksik Geldi 7: FIFO → A 6 Teslim Alındı, B 1/4 Eksik Teslim.
             Basarili(await UcKAsync(options, s2, UcKDurum.EksikGeldi, 7m));
-            Basarili(await UcKAsync(options, ikiz2, UcKDurum.EksikGeldi, 7m, kayitli: false));
+            Basarili(await UcKAsync(options, ikiz2, UcKDurum.EksikGeldi, 7m));
             Assert.Equal([(6m, 6m, GridSevkKaydiDurum.TeslimAlindi), (4m, 1m, GridSevkKaydiDurum.EksikTeslim)],
                 (await KayitlarAsync(options, s2.SatirId)).Select(k => (k.Miktar, k.TeslimAlinanMiktar, k.Durum)));
             Assert.Equal(await SayaclarAsync(options, ikiz2.SatirId), await SayaclarAsync(options, s2.SatirId));
 
-            // Yeniden sevk partisi sefer C: yeni parti numarası, eski parti son hâlinde kapanır.
-            Basarili(await TekilSevkAsync(options, s2, 3m, seferC));
-            Basarili(await TekilSevkAsync(options, ikiz2, 3m, null, kayitli: false));
+            // Yeniden sevk partisi üçüncü irsaliyeyle: yeni parti numarası, eski parti son hâlinde kapanır.
+            Assert.Equal(GridSevkPartiTuru.YenidenSevk, await DevamTuruAsync(options, s2));
+            var c = await IrsaliyeIdAsync(options, aracId, soforId, (s2, 3m));
+            Basarili(await TekilSevkAsync(options, ikiz2, 3m));
             Assert.Equal(
-                [(1, 6m, GridSevkKaydiDurum.TeslimAlindi, (int?)seferA, GridSevkPartiTuru.IlkSevk, true),
-                 (1, 4m, GridSevkKaydiDurum.EksikTeslim, seferB, GridSevkPartiTuru.IlkSevk, true),
-                 (2, 3m, GridSevkKaydiDurum.Yolda, seferC, GridSevkPartiTuru.YenidenSevk, false)],
+                [(1, 6m, GridSevkKaydiDurum.TeslimAlindi, (int?)a, GridSevkPartiTuru.IlkSevk, true),
+                 (1, 4m, GridSevkKaydiDurum.EksikTeslim, b, GridSevkPartiTuru.IlkSevk, true),
+                 (2, 3m, GridSevkKaydiDurum.Yolda, c, GridSevkPartiTuru.YenidenSevk, false)],
                 (await KayitlarAsync(options, s2.SatirId)).Select(k => (k.PartiNo, k.Miktar, k.Durum, k.GridSeferiId, k.PartiTuru, k.PartiKapandi)));
             Assert.Equal(await SayaclarAsync(options, ikiz2.SatirId), await SayaclarAsync(options, s2.SatirId));
             Assert.Equal(await HareketlerAsync(options, ikiz2.SatirId), await HareketlerAsync(options, s2.SatirId));
-            Assert.Equal([seferC], (await GridUrunleriAsync(options, ProjeA)).Single(u => u.CekiSatiriId == s2.SatirId)
-                .AktifSevkSeferleri.Select(x => x.SeferId!.Value));
 
-            // Sefer özetleri etkin kayıtlardandır.
+            // Sefer = irsaliye: numaralar aynı işlemde, yolda, revizyon 0; özetler etkin kayıtlardan.
             await using var db = new AppDbContext(options);
-            var a1 = await SeferServisi(db).DetayAsync(seferA, TumTipler, Ct);
+            var a1 = await SeferServisi(db).DetayAsync(a, TumTipler, Ct);
+            Assert.Equal((GridSeferKurali.SeferNo(yil, 1), GridIrsaliyeKurali.IrsaliyeNo(yil, 1), GridSeferDurum.Yolda, 0, a1.CikisTarihi),
+                (a1.SeferNo, a1.IrsaliyeNo, a1.Durum, a1.IrsaliyeRevizyonNo, a1.IrsaliyeTarihi));
             Assert.Equal((1, 1, 6m, 6m, 0, 0), (a1.ProjeSayisi, a1.KalemSayisi, a1.ToplamMiktar, a1.TeslimAlinanMiktar, a1.YoldaKalemSayisi, a1.GizliKalemSayisi));
-            var c1 = await SeferServisi(db).DetayAsync(seferC, TumTipler, Ct);
-            var kalem = Assert.Single(c1.Kayitlar);
-            Assert.Equal((s2.SatirId, "PA-500", "Adet", GridSevkPartiTuru.YenidenSevk, "Test Kullanıcısı"),
-                (kalem.CekiSatiriId!.Value, kalem.ProjeNo, kalem.Birim, kalem.PartiTuru, kalem.SevkEden));
+            Assert.Equal(GridIrsaliyeKurali.IrsaliyeNo(yil, 3), (await SeferServisi(db).DetayAsync(c, TumTipler, Ct)).IrsaliyeNo);
+            var kalem = Assert.Single((await SeferServisi(db).DetayAsync(c, TumTipler, Ct)).Kayitlar);
+            Assert.Equal((s2.SatirId, "PA-500", "Adet", GridSevkPartiTuru.YenidenSevk, "Test Kullanıcısı", (int?)0),
+                (kalem.CekiSatiriId!.Value, kalem.ProjeNo, kalem.Birim, kalem.PartiTuru, kalem.SevkEden, kalem.EklendigiRevizyonNo));
         });
     }
 
@@ -121,23 +117,22 @@ public sealed partial class GridSeferleriPostgresTests(ITestOutputHelper cikti)
         await FinansPostgresTests.InDatabase(async options =>
         {
             var (aracId, soforId) = await TohumAsync(options);
-            var seferA = await SeferAcAsync(options, aracId, soforId);
             var s3 = await SatirAsync(options, ProjeA, 1);
             var gelmedi = await SatirAsync(options, ProjeA, 2);
             var iptal = await SatirAsync(options, ProjeA, 3);
             var sifirla = await SatirAsync(options, ProjeA, 4);
             var saha = await SatirAsync(options, SahaProje, 5);
+            // Çok projeli tek irsaliye (normal ve saha).
+            var seferA = await IrsaliyeIdAsync(options, aracId, soforId, (s3, 10m), (gelmedi, 5m), (iptal, 5m), (sifirla, 5m), (saha, 10m));
 
             // (d) 3K tam geldi → Teslim Alındı; 3K sıfırla → Yolda'ya döner.
-            Basarili(await TekilSevkAsync(options, s3, 10m, seferA));
             Basarili(await UcKAsync(options, s3, UcKDurum.TamGeldi, null));
             Assert.Equal([(10m, GridSevkKaydiDurum.TeslimAlindi)], (await KayitlarAsync(options, s3.SatirId)).Select(k => (k.TeslimAlinanMiktar, k.Durum)));
             Basarili(await UcKSifirlaAsync(options, s3));
             Assert.Equal([(0m, GridSevkKaydiDurum.Yolda)], (await KayitlarAsync(options, s3.SatirId)).Select(k => (k.TeslimAlinanMiktar, k.Durum)));
 
-            // (e) Grid Gelmedi, İptal ve Grid sıfırla → karşılanmamış kayıt Geri Alındı, parti kapanır.
-            foreach (var satir in new[] { gelmedi, iptal, sifirla })
-                Basarili(await TekilSevkAsync(options, satir, 5m, seferA));
+            // (e) Grid Gelmedi, İptal ve Grid sıfırla → karşılanmamış kayıt Geri Alındı, parti kapanır; kesilmiş irsaliye her
+            // içerik değişikliğinde bir revizyon alır.
             Basarili(await GridDurumAsync(options, gelmedi, GridDurum.Gelmedi));
             Basarili(await GridDurumAsync(options, iptal, GridDurum.Iptal));
             Basarili(await GridSifirlaAsync(options, sifirla));
@@ -147,15 +142,15 @@ public sealed partial class GridSeferleriPostgresTests(ITestOutputHelper cikti)
             await using (var db = new AppDbContext(options))
             {
                 var ozet = await SeferServisi(db).DetayAsync(seferA, TumTipler, Ct);
-                Assert.Equal((1, 10m, 1, 4), (ozet.KalemSayisi, ozet.ToplamMiktar, ozet.YoldaKalemSayisi, ozet.Kayitlar.Count));
+                Assert.Equal((2, 20m, 2, 5, 3), (ozet.KalemSayisi, ozet.ToplamMiktar, ozet.YoldaKalemSayisi, ozet.Kayitlar.Count, ozet.IrsaliyeRevizyonNo));
             }
-            // Gelmedi sonrası yeniden sevk yeni partidir (önceki parti temizlendi).
-            Basarili(await TekilSevkAsync(options, gelmedi, 5m, seferA));
-            Assert.Equal([(1, GridSevkKaydiDurum.GeriAlindi), (2, GridSevkKaydiDurum.Yolda)],
-                (await KayitlarAsync(options, gelmedi.SatirId)).Select(k => (k.PartiNo, k.Durum)));
+            // Gelmedi sonrası yeniden mal kabul ve irsaliye yeni partidir (önceki parti temizlendi).
+            Basarili(await GridDurumAsync(options, gelmedi, GridDurum.TamGeldi));
+            var ikinci = await IrsaliyeIdAsync(options, aracId, soforId, (gelmedi, 5m));
+            Assert.Equal([(1, GridSevkKaydiDurum.GeriAlindi, (int?)seferA), (2, GridSevkKaydiDurum.Yolda, ikinci)],
+                (await KayitlarAsync(options, gelmedi.SatirId)).Select(k => (k.PartiNo, k.Durum, k.GridSeferiId)));
 
             // (i) Sevk dışı yol: saha ürün güncellemesi aktif sevki konulan adede çeker; ardışık iki düzenleme tek partide kalır.
-            Basarili(await TekilSevkAsync(options, saha, 10m, seferA));
             Basarili(await SahaUrunGuncelleAsync(options, saha, konulan: 6));
             Basarili(await SahaUrunGuncelleAsync(options, saha, konulan: 8));
             var sayac = await SayaclarAsync(options, saha.SatirId);
@@ -169,70 +164,72 @@ public sealed partial class GridSeferleriPostgresTests(ITestOutputHelper cikti)
         });
     }
 
+    /// <summary>
+    /// Grid ürünler ekranının toplu sevki Faz 1 öncesindeki gibidir (sefersiz kayıt; sonuç, sayaçlar ve toplu hareket kayıtsız
+    /// ikizle aynı). Bu irsaliyesiz kayıtlar Grid Sahası'nda listelenir ve iki projeden tek irsaliyeye bağlanır: yalnız sefer
+    /// bağı ve iz yazılır, miktar/durum/teslim ve satır sayaçları değişmez.
+    /// </summary>
     [PostgresRaporFact, Trait("Category", "Postgres")]
-    public async Task Postgres_TopluSevk_SefersizIkizleAyni_SeferleBirdenCokProje_OlmayanSefer404_SevkDisiSeferYokSayilir()
+    public async Task Postgres_TopluSevk_SefersizIkizleAyni_IrsaliyesizKayitlarIrsaliyeyeBaglanir()
     {
         await FinansPostgresTests.InDatabase(async options =>
         {
             var (aracId, soforId) = await TohumAsync(options);
-            var seferB = await SeferAcAsync(options, aracId, soforId);
             var p1 = await SatirAsync(options, ProjeA, 1);
             var p2 = await SatirAsync(options, ProjeA, 2);
             var q1 = await SatirAsync(options, ProjeB, 3);
-            var bekleyen = await SatirAsync(options, ProjeB, 4);
             var sefersiz = await SatirAsync(options, ProjeA, 5);
             var ikiz = await SatirAsync(options, ProjeB, 5);
 
-            // Sefersiz toplu sevk: sonuç, sayaçlar ve toplu hareket açıklaması kayıtsız ikizle aynı.
-            var sonuc = await TopluSevkAsync(options, ProjeA, [sefersiz.SatirId], null);
-            var ikizSonuc = await TopluSevkAsync(options, ProjeB, [ikiz.SatirId], null, kayitli: false);
+            var sonuc = await TopluSevkAsync(options, ProjeA, [sefersiz.SatirId]);
+            var ikizSonuc = await TopluSevkAsync(options, ProjeB, [ikiz.SatirId], kayitli: false);
             Assert.Equal((true, ikizSonuc.StatusCode), (sonuc.IsSuccess, sonuc.StatusCode));
             Assert.Equal(await SayaclarAsync(options, ikiz.SatirId), await SayaclarAsync(options, sefersiz.SatirId));
             Assert.Equal(await TopluHareketAsync(options, ProjeB), await TopluHareketAsync(options, ProjeA));
             Assert.Equal([(10m, (int?)null)], (await KayitlarAsync(options, sefersiz.SatirId)).Select(k => (k.Miktar, k.GridSeferiId)));
 
-            // (f) Toplu sevk aynı seferle iki projeden.
-            Basarili(await TopluSevkAsync(options, ProjeA, [p1.SatirId, p2.SatirId], seferB));
-            Basarili(await TopluSevkAsync(options, ProjeB, [q1.SatirId], seferB));
+            Basarili(await TopluSevkAsync(options, ProjeA, [p1.SatirId, p2.SatirId]));
+            Basarili(await TopluSevkAsync(options, ProjeB, [q1.SatirId]));
+            var kayitIdler = new List<int>();
             foreach (var satir in new[] { p1, p2, q1 })
-                Assert.Equal([(10m, (int?)seferB, GridSevkPartiTuru.IlkSevk)],
-                    (await KayitlarAsync(options, satir.SatirId)).Select(k => (k.Miktar, k.GridSeferiId, k.PartiTuru)));
-            GridSeferDetayi detay;
+                kayitIdler.Add(Assert.Single(await KayitlarAsync(options, satir.SatirId)).Id);
             await using (var db = new AppDbContext(options))
             {
-                detay = await SeferServisi(db).DetayAsync(seferB, TumTipler, Ct);
+                // Grid Sahası irsaliyesiz listesi: en yeni sevk önce; arama barkodda.
+                var liste = await SeferServisi(db).IrsaliyesizSevklerAsync(null, null, null, Ct);
+                Assert.Equal(4, liste.TotalCount);
+                Assert.Equal([kayitIdler[2]], (await SeferServisi(db).IrsaliyesizSevklerAsync("b-3", null, null, Ct)).Items.Select(k => k.Id));
+            }
+            var sayacOnce = await SayaclarAsync(options, p1.SatirId);
+
+            var sefer = await IrsaliyeIdAsync(options, aracId, soforId, kayitIdler: kayitIdler);
+            foreach (var satir in new[] { p1, p2, q1 })
+                Assert.Equal([(10m, (int?)sefer, GridSevkPartiTuru.IlkSevk, GridSevkKaydiDurum.Yolda, (int?)0, false)],
+                    (await KayitlarAsync(options, satir.SatirId)).Select(k => (k.Miktar, k.GridSeferiId, k.PartiTuru, k.Durum, k.EklendigiRevizyonNo, k.IrsaliyeSonrasiEklendi)));
+            Assert.Equal(sayacOnce, await SayaclarAsync(options, p1.SatirId));
+            await using (var db = new AppDbContext(options))
+            {
+                var detay = await SeferServisi(db).DetayAsync(sefer, TumTipler, Ct);
                 Assert.Equal((2, 3, 30m, 3), (detay.ProjeSayisi, detay.KalemSayisi, detay.ToplamMiktar, detay.YoldaKalemSayisi));
                 Assert.Equal(["PA-500", "PA-500", "PA-501"], detay.Kayitlar.Select(k => k.ProjeNo));
-                Assert.Equal((seferB, 3), (Assert.Single(await SeferServisi(db).AcikSeferlerAsync(Ct)).Id, detay.KalemSayisi));
+                // Bağlanan kaydın sefere eklenme anı ve ekleyeni yazılır.
+                Assert.All(detay.Kayitlar, k => Assert.Equal("Test Kullanıcısı", k.SefereEkleyen));
+                Assert.Equal([kayitIdler.Count], new[] { detay.Kayitlar.Count(k => k.SefereEklenmeTarihi != null) });
+                Assert.Equal(1, (await SeferServisi(db).IrsaliyesizSevklerAsync(null, null, null, Ct)).TotalCount);
             }
-
-            // (g) Olmayan sefer 404; satır ve kayıtlar değişmez. Yola çıkmış sefere ek (Faz 3) ve iptal/eski sefere 409
-            // GridSeferleriPostgresTests.Irsaliye testlerindedir.
-            await using (var db = new AppDbContext(options))
-            {
-                var yolda = await SeferServisi(db).YolaCiktiAsync(seferB, detay.Version, detay.KalemSayisi, detay.ToplamMiktar, TumTipler, Ct);
-                Assert.Equal((GridSeferDurum.Yolda, "Test Kullanıcısı"), (yolda.Durum, yolda.Cikaran));
-            }
-            var once = await SayaclarAsync(options, bekleyen.SatirId);
-            await Assert.ThrowsAsync<KayitBulunamadiException>(() => TekilSevkAsync(options, bekleyen, 10m, 999_999));
-            await Assert.ThrowsAsync<KayitBulunamadiException>(() => TopluSevkAsync(options, ProjeB, [bekleyen.SatirId], 999_999));
-            Assert.Equal(once, await SayaclarAsync(options, bekleyen.SatirId));
-            Assert.Empty(await KayitlarAsync(options, bekleyen.SatirId));
-
-            // gridSeferiId yalnız gerçek sevkte işlenir: sevk olmayan istekte (Grid Gelmedi) yola çıkmış sefer yok sayılır.
-            Basarili(await GridDurumAsync(options, bekleyen, GridDurum.Gelmedi, sefer: seferB));
-            Assert.Empty(await KayitlarAsync(options, bekleyen.SatirId));
         });
     }
 
     [PostgresRaporFact, Trait("Category", "Postgres")]
-    public async Task Postgres_SeferKurallari_YolaCiktiIptalSurumYuk_Secenekler_ProjeTipiSiniri()
+    public async Task Postgres_SeferKurallari_IrsaliyeDenetimi_DuzenlemeRevizyonu_Iptal_Liste_ProjeTipiSiniri()
     {
         await FinansPostgresTests.InDatabase(async options =>
         {
             var (aracId, soforId) = await TohumAsync(options);
             var satir = await SatirAsync(options, ProjeA, 1);
             var sahaSatiri = await SatirAsync(options, SahaProje, 2);
+            Basarili(await GridDurumAsync(options, satir, GridDurum.TamGeldi));
+            Basarili(await GridDurumAsync(options, sahaSatiri, GridDurum.TamGeldi));
 
             int pasifAracId, kimliksizSoforId, ikinciAracId;
             await using (var db = new AppDbContext(options))
@@ -243,34 +240,40 @@ public sealed partial class GridSeferleriPostgresTests(ITestOutputHelper cikti)
                 db.AddRange(pasifArac, ikinciArac, kimliksiz);
                 await db.SaveChangesAsync();
                 (pasifAracId, kimliksizSoforId, ikinciAracId) = (pasifArac.Id, kimliksiz.Id, ikinciArac.Id);
-            }
-
-            GridSeferDetayi sefer;
-            await using (var db = new AppDbContext(options))
-            {
-                var servis = SeferServisi(db);
-                // Sefer penceresinin seçenekleri: yalnız aktif araçlar ve aktif, kimlikli şoförler.
-                var secenekler = await servis.SeceneklerAsync(Ct);
+                // Pencerenin seçenekleri: yalnız aktif araçlar ve aktif, kimlikli şoförler.
+                var secenekler = await SeferServisi(db).SeceneklerAsync(Ct);
                 Assert.Equal(["34 ABC 123", "35 KL 789"], secenekler.Araclar.Select(a => a.PlakaGosterim));
                 Assert.Equal(["Deneme Şoför"], secenekler.Soforler.Select(s => s.AdSoyad));
-                Assert.Equal((400, GridSeferKurali.AracGecersizMesaji),
-                    Hata(await Assert.ThrowsAsync<IsKuraliException>(() => servis.OlusturAsync(pasifAracId, soforId, null, TumTipler, Ct))));
-                Assert.Equal((400, GridSeferKurali.SoforKimliksizMesaji),
-                    Hata(await Assert.ThrowsAsync<IsKuraliException>(() => servis.OlusturAsync(aracId, kimliksizSoforId, null, TumTipler, Ct))));
-                sefer = await servis.OlusturAsync(aracId, soforId, "  ilk sefer ", TumTipler, Ct);
             }
-            Assert.Equal((GridSeferKurali.SeferNo(TurkeyTime.Now.Year, 1), GridSeferDurum.Yukleniyor, "34 ABC 123", "Deneme Şoför", "ilk sefer", "Test Kullanıcısı"),
-                (sefer.SeferNo, sefer.Durum, sefer.AracPlaka, sefer.SoforAdSoyad, sefer.Aciklama, sefer.Olusturan));
+
+            // Pasif araç ve kimliksiz şoför 400; hiçbir şey yazılmaz (sefer yok, satır ve kayıt değişmez).
+            var once = await SayaclarAsync(options, satir.SatirId);
+            Assert.Equal((400, GridSeferKurali.AracGecersizMesaji),
+                Hata(await Assert.ThrowsAsync<IsKuraliException>(() => IrsaliyeAsync(options, pasifAracId, soforId, [(satir, 10m)]))));
+            Assert.Equal((400, GridSeferKurali.SoforKimliksizMesaji),
+                Hata(await Assert.ThrowsAsync<IsKuraliException>(() => IrsaliyeAsync(options, aracId, kimliksizSoforId, [(satir, 10m)]))));
+            Assert.Equal(once, await SayaclarAsync(options, satir.SatirId));
+            Assert.Empty(await KayitlarAsync(options, satir.SatirId));
+            Assert.Equal(0, await SeferSayisiAsync(options));
+
+            var sefer = Assert.IsType<GridSeferDetayi>((await IrsaliyeAsync(options, aracId, soforId, [(satir, 10m), (sahaSatiri, 4m)],
+                aciklama: "  ilk sefer ")).Value);
+            Assert.Equal((GridSeferKurali.SeferNo(TurkeyTime.Now.Year, 1), GridSeferDurum.Yolda, "34 ABC 123", "Deneme Şoför", "ilk sefer",
+                    "Test Kullanıcısı", "Test Kullanıcısı"),
+                (sefer.SeferNo, sefer.Durum, sefer.AracPlaka, sefer.SoforAdSoyad, sefer.Aciklama, sefer.Olusturan, sefer.Cikaran));
 
             await using (var db = new AppDbContext(options))
             {
                 var servis = SeferServisi(db);
-                Assert.Equal((409, GridSeferKurali.YolaCikamazBosMesaji),
-                    Hata(await Assert.ThrowsAsync<IsKuraliException>(() => servis.YolaCiktiAsync(sefer.Id, sefer.Version, 0, 0m, TumTipler, Ct))));
-                // Araç sonradan pasife alınsa da araç/şoför değişmeden yalnız açıklama düzeltilebilir.
+                // Araç sonradan pasife alınsa da araç/şoför değişmeden açıklama düzeltilebilir; açıklama irsaliyede yoktur:
+                // revizyon artmaz (sürüm değişir).
                 await db.Araclar.Where(a => a.Id == aracId).ExecuteUpdateAsync(x => x.SetProperty(a => a.Aktif, false));
                 var duzenli = await servis.GuncelleAsync(sefer.Id, aracId, soforId, "düzenlendi", sefer.Version, TumTipler, Ct);
-                Assert.Equal(("düzenlendi", "34 ABC 123"), (duzenli.Aciklama, duzenli.AracPlaka));
+                Assert.Equal(("düzenlendi", "34 ABC 123", 0), (duzenli.Aciklama, duzenli.AracPlaka, duzenli.IrsaliyeRevizyonNo));
+                Assert.NotEqual(sefer.Version, duzenli.Version);
+                // Hiçbir şey değişmezse yazılmaz: revizyon ve sürüm aynı kalır.
+                var ayni = await servis.GuncelleAsync(sefer.Id, aracId, soforId, " düzenlendi ", duzenli.Version, TumTipler, Ct);
+                Assert.Equal((0, duzenli.Version), (ayni.IrsaliyeRevizyonNo, ayni.Version));
                 // Araç değişirse yenisi denetlenir.
                 Assert.Equal(400, (await Assert.ThrowsAsync<IsKuraliException>(() =>
                     servis.GuncelleAsync(sefer.Id, pasifAracId, soforId, null, duzenli.Version, TumTipler, Ct))).StatusCode);
@@ -279,32 +282,27 @@ public sealed partial class GridSeferleriPostgresTests(ITestOutputHelper cikti)
                     Hata(await Assert.ThrowsAsync<IsKuraliException>(() => servis.GuncelleAsync(sefer.Id, aracId, soforId, null, sefer.Version, TumTipler, Ct))));
                 Assert.Equal(400, (await Assert.ThrowsAsync<IsKuraliException>(() => servis.IptalAsync(sefer.Id, "kısa", duzenli.Version, TumTipler, Ct))).StatusCode);
                 var aracDegisti = await servis.GuncelleAsync(sefer.Id, ikinciAracId, soforId, "düzenlendi", duzenli.Version, TumTipler, Ct);
-                Assert.Equal("35 KL 789", aracDegisti.AracPlaka);
+                // Araç değişti (irsaliyede yazar): revizyon 1.
+                Assert.Equal(("35 KL 789", 1), (aracDegisti.AracPlaka, aracDegisti.IrsaliyeRevizyonNo));
                 sefer = aracDegisti;
-            }
 
-            // Proje tipi sınırı: kullanıcı yalnız Normal projelerin Grid R'sine sahipse saha kaydı detayda görünmez;
-            // özet sayılar ve yola çıkış karşılaştırması araç yükünün tamamıdır.
-            Basarili(await TekilSevkAsync(options, satir, 10m, sefer.Id));
-            Basarili(await TekilSevkAsync(options, sahaSatiri, 4m, sefer.Id));
-            await using (var db = new AppDbContext(options))
-            {
-                var servis = SeferServisi(db);
+                // Proje tipi sınırı: yalnız Normal projelerin Grid R'si olan kullanıcı saha kaydını detayda görmez; özet sayılar
+                // araç yükünün tamamıdır.
                 var yalnizNormal = await servis.DetayAsync(sefer.Id, [(int)ProjeTipi.Normal], Ct);
                 Assert.Equal((2, 14m, 1, 1), (yalnizNormal.KalemSayisi, yalnizNormal.ToplamMiktar, yalnizNormal.Kayitlar.Count, yalnizNormal.GizliKalemSayisi));
                 Assert.Equal("PA-500", Assert.Single(yalnizNormal.Kayitlar).ProjeNo);
                 Assert.Empty((await servis.ListeleAsync(new(null, null, null, "saha", null, null), [(int)ProjeTipi.Normal], Ct)).Items);
                 Assert.Equal([sefer.Id], (await servis.ListeleAsync(new(null, null, null, "saha", null, null), TumTipler, Ct)).Items.Select(s => s.Id));
+                // Liste irsaliye numarasıyla da aranır (sefer = irsaliye).
+                Assert.Equal([sefer.Id], (await servis.ListeleAsync(new(null, null, null, sefer.IrsaliyeNo, null, null), TumTipler, Ct)).Items.Select(s => s.Id));
 
                 // Etkin kaydı olan sefer iptal edilemez.
                 Assert.Equal((409, GridSeferKurali.IptalKayitVarMesaji),
                     Hata(await Assert.ThrowsAsync<IsKuraliException>(() => servis.IptalAsync(sefer.Id, "Araç arızalandı", yalnizNormal.Version, TumTipler, Ct))));
-                // Ekranda görülen yük seferinkinden farklıysa (arada kalem eklendi) yola çıkılmaz.
-                Assert.Equal((409, GridSeferKurali.YolaCikisUyusmazlikMesaji),
-                    Hata(await Assert.ThrowsAsync<IsKuraliException>(() => servis.YolaCiktiAsync(sefer.Id, yalnizNormal.Version, 1, 10m, TumTipler, Ct))));
             }
 
-            // Kayıtlar geri alınınca iptal edilebilir; iptal edilen sefer yola çıkmaz, düzenlenmez, sevk almaz.
+            // Kayıtlar geri alınınca iptal edilebilir; verilmiş irsaliye numarası kalır. İptal edilen sefer düzenlenmez, yeniden
+            // iptal edilmez ve irsaliyeye ek almaz.
             Basarili(await GridSifirlaAsync(options, satir));
             Basarili(await GridSifirlaAsync(options, sahaSatiri));
             await using (var db = new AppDbContext(options))
@@ -312,16 +310,17 @@ public sealed partial class GridSeferleriPostgresTests(ITestOutputHelper cikti)
                 var servis = SeferServisi(db);
                 var guncel = await servis.DetayAsync(sefer.Id, TumTipler, Ct);
                 var iptalEdilen = await servis.IptalAsync(sefer.Id, "  Araç arızalandı ", guncel.Version, TumTipler, Ct);
-                Assert.Equal((GridSeferDurum.Iptal, "Araç arızalandı", 0), (iptalEdilen.Durum, iptalEdilen.IptalGerekcesi, iptalEdilen.KalemSayisi));
-                Assert.Equal(409, (await Assert.ThrowsAsync<IsKuraliException>(() => servis.YolaCiktiAsync(sefer.Id, iptalEdilen.Version, 0, 0m, TumTipler, Ct))).StatusCode);
+                Assert.Equal((GridSeferDurum.Iptal, "Araç arızalandı", 0, sefer.IrsaliyeNo),
+                    (iptalEdilen.Durum, iptalEdilen.IptalGerekcesi, iptalEdilen.KalemSayisi, iptalEdilen.IrsaliyeNo));
                 Assert.Equal(409, (await Assert.ThrowsAsync<IsKuraliException>(() => servis.GuncelleAsync(sefer.Id, aracId, soforId, null, iptalEdilen.Version, TumTipler, Ct))).StatusCode);
                 Assert.Equal(409, (await Assert.ThrowsAsync<IsKuraliException>(() => servis.IptalAsync(sefer.Id, "tekrar iptal", iptalEdilen.Version, TumTipler, Ct))).StatusCode);
+                Basarili(await GridDurumAsync(options, satir, GridDurum.TamGeldi));
+                Assert.Equal((409, GridIrsaliyeKurali.IptalSevkMesaji),
+                    Hata(await Assert.ThrowsAsync<IsKuraliException>(() => EkleAsync(options, sefer.Id, iptalEdilen.Version, [(satir, 10m)]))));
             }
-            Assert.Equal(409, (await Assert.ThrowsAsync<IsKuraliException>(() => TekilSevkAsync(options, satir, 10m, sefer.Id))).StatusCode);
 
-            // Liste: en yeni önce, durum, tarih ve arama veritabanında; sayfalama; yola çıkış görülen yükle.
-            var ikinci = await SeferAcAsync(options, aracId, soforId);
-            Basarili(await TekilSevkAsync(options, satir, 10m, ikinci));
+            // Liste: en yeni önce, durum, tarih ve arama veritabanında; sayfalama.
+            var ikinci = await IrsaliyeIdAsync(options, aracId, soforId, (satir, 10m));
             await using (var db = new AppDbContext(options))
             {
                 var servis = SeferServisi(db);
@@ -334,47 +333,53 @@ public sealed partial class GridSeferleriPostgresTests(ITestOutputHelper cikti)
                 Assert.Equal(2, (await servis.ListeleAsync(new(null, bugun, bugun, null, null, null), TumTipler, Ct)).TotalCount);
                 Assert.Equal(400, (await Assert.ThrowsAsync<IsKuraliException>(() =>
                     servis.ListeleAsync(new(null, bugun, bugun.AddDays(-1), null, null, null), TumTipler, Ct))).StatusCode);
-                var ikinciDetay = await servis.DetayAsync(ikinci, TumTipler, Ct);
-                var yolda = await servis.YolaCiktiAsync(ikinci, ikinciDetay.Version, 1, 10m, TumTipler, Ct);
-                Assert.Equal(GridSeferDurum.Yolda, yolda.Durum);
             }
         });
     }
 
-    /// <summary>Devam türleri uçtan uca: Parçalı devam, Eksik tamamlama ve Transfer telafisi yeni parti numarasıyla kayda girer.</summary>
+    /// <summary>
+    /// Devam türleri uçtan uca: Parçalı devam irsaliyeyle; Eksik tamamlama (Grid'e geleni yükseltir) ve Grid'de bekleyeni
+    /// olmayan Transfer telafisi irsaliyeye kalem olarak giremez, Grid ürünler ekranından sevk edilip irsaliyesiz kayıt olarak
+    /// eklenir. Hepsi yeni parti numarasıyla kayda girer.
+    /// </summary>
     [PostgresRaporFact, Trait("Category", "Postgres")]
     public async Task Postgres_DevamTurleri_ParcaliEksikTamamlamaTransferTelafi()
     {
         await FinansPostgresTests.InDatabase(async options =>
         {
             var (aracId, soforId) = await TohumAsync(options);
-            var seferA = await SeferAcAsync(options, aracId, soforId);
-            var seferB = await SeferAcAsync(options, aracId, soforId);
 
             // Parçalı devam: Tam Geldi 10, ilk parti 6, 3K tam geldi → kalan 4 parçalı devamla.
             var parcali = await SatirAsync(options, ProjeA, 1);
-            Basarili(await TekilSevkAsync(options, parcali, 6m, seferA));
+            var seferA = await IrsaliyeIdAsync(options, aracId, soforId, (parcali, 6m));
             Basarili(await UcKAsync(options, parcali, UcKDurum.TamGeldi, null));
             Assert.Equal(GridSevkPartiTuru.ParcaliDevam, await DevamTuruAsync(options, parcali));
-            Basarili(await TekilSevkAsync(options, parcali, 4m, seferB));
+            var seferB = await IrsaliyeIdAsync(options, aracId, soforId, (parcali, 4m));
             Assert.Equal([(1, 6m, GridSevkKaydiDurum.TeslimAlindi, (int?)seferA, true), (2, 4m, GridSevkKaydiDurum.Yolda, seferB, false)],
                 (await KayitlarAsync(options, parcali.SatirId)).Select(k => (k.PartiNo, k.Miktar, k.Durum, k.GridSeferiId, k.PartiKapandi)));
             Assert.Equal(GridSevkPartiTuru.ParcaliDevam, (await KayitlarAsync(options, parcali.SatirId))[1].PartiTuru);
 
             // Eksik tamamlama: Grid Eksik Geldi 6, parti 6, 3K tam geldi → kalan 4 tamamlama partisiyle.
             var eksik = await SatirAsync(options, ProjeA, 2);
-            Basarili(await TekilSevkAsync(options, eksik, 6m, seferA, durum: GridDurum.EksikGeldi, gridGelen: 6m));
+            Basarili(await GridDurumAsync(options, eksik, GridDurum.EksikGeldi, gridGelen: 6m));
+            await IrsaliyeIdAsync(options, aracId, soforId, (eksik, 6m));
             Basarili(await UcKAsync(options, eksik, UcKDurum.TamGeldi, null));
             Assert.Equal(GridSevkPartiTuru.EksikTamamlama, await DevamTuruAsync(options, eksik));
-            Basarili(await TekilSevkAsync(options, eksik, 4m, seferB));
+            var eksikRed = await IrsaliyeAsync(options, aracId, soforId, [(eksik, 4m)]);
+            Assert.Equal((409, GridIrsaliyeGirebilirKurali.EksikTamamlamaMesaji),
+                (eksikRed.StatusCode, Assert.Single(Assert.IsAssignableFrom<IEnumerable<GridIrsaliyeEngeli>>(eksikRed.Error!.Issues)).Mesaj));
+            Basarili(await TekilSevkAsync(options, eksik, 4m));
+            var eksikKaydi = (await KayitlarAsync(options, eksik.SatirId))[^1].Id;
+            var eksikSefer = await IrsaliyeIdAsync(options, aracId, soforId, kayitIdler: [eksikKaydi]);
             Assert.Equal([(1, GridSevkPartiTuru.IlkSevk), (2, GridSevkPartiTuru.EksikTamamlama)],
                 (await KayitlarAsync(options, eksik.SatirId)).Select(k => (k.PartiNo, k.PartiTuru)));
+            Assert.Equal((int?)eksikSefer, (await KayitlarAsync(options, eksik.SatirId))[^1].GridSeferiId);
 
             // Transfer: teslim alınmış satırdan başka projeye 3 verilir. Bugünkü akış kaynağın kalanını yeniden sevk borcu
             // yapar (U-120), bu yüzden devam türü Yeniden Sevk'tir.
             var kaynak = await SatirAsync(options, ProjeA, 3);
             var hedef = await SatirAsync(options, ProjeB, 3);
-            Basarili(await TekilSevkAsync(options, kaynak, 10m, seferA));
+            await IrsaliyeIdAsync(options, aracId, soforId, (kaynak, 10m));
             Basarili(await UcKAsync(options, kaynak, UcKDurum.TamGeldi, null));
             Basarili(await GridDurumAsync(options, hedef, GridDurum.Gelmedi));
             Basarili(await UcKAsync(options, hedef, UcKDurum.ProjedenKarsilandi, 3m, kaynakSatirId: kaynak.SatirId, kaynakProjeNo: "PA-500"));
@@ -386,7 +391,10 @@ public sealed partial class GridSeferleriPostgresTests(ITestOutputHelper cikti)
                     .SetProperty(c => c.YenidenSevkGerekliAdet, 0m)
                     .SetProperty(c => c.GridSevkDurumuId, (int)GridSevkDurum.SevkEdildi));
             Assert.Equal(GridSevkPartiTuru.TransferTelafi, await DevamTuruAsync(options, kaynak));
-            Basarili(await TekilSevkAsync(options, kaynak, 3m, seferB));
+            // Grid'de bekleyen yok (gelen 10'un tamamı 3K'da): irsaliyeye kalem olarak giremez (girebilir 0).
+            Assert.Equal(409, (await IrsaliyeAsync(options, aracId, soforId, [(kaynak, 3m)])).StatusCode);
+            Basarili(await TekilSevkAsync(options, kaynak, 3m));
+            await IrsaliyeIdAsync(options, aracId, soforId, kayitIdler: [(await KayitlarAsync(options, kaynak.SatirId))[^1].Id]);
             Assert.Equal([(1, 10m, GridSevkPartiTuru.IlkSevk, true), (2, 3m, GridSevkPartiTuru.TransferTelafi, false)],
                 (await KayitlarAsync(options, kaynak.SatirId)).Select(k => (k.PartiNo, k.Miktar, k.PartiTuru, k.PartiKapandi)));
         });
@@ -399,15 +407,11 @@ public sealed partial class GridSeferleriPostgresTests(ITestOutputHelper cikti)
         await FinansPostgresTests.InDatabase(async options =>
         {
             var (aracId, soforId) = await TohumAsync(options);
-            var seferA = await SeferAcAsync(options, aracId, soforId);
-            var seferB = await SeferAcAsync(options, aracId, soforId);
-            var seferK = await SeferAcAsync(options, aracId, soforId);
             var silinecek = await SatirAsync(options, ProjeA, 1);
             var kismi = await SatirAsync(options, ProjeA, 2);
             var projeSatiri = await SatirAsync(options, ProjeB, 3);
-
-            Basarili(await TekilSevkAsync(options, silinecek, 10m, seferA));
-            Basarili(await TekilSevkAsync(options, kismi, 10m, seferK));
+            var seferA = await IrsaliyeIdAsync(options, aracId, soforId, (silinecek, 10m));
+            var seferK = await IrsaliyeIdAsync(options, aracId, soforId, (kismi, 10m));
             // Kısmen alınmış açık kayıt: son uzlaştırılan teslim 4 (doğrudan kurulur; 3K işlemi satır silmeyi engellemesin).
             await using (var db = new AppDbContext(options))
                 await db.GridSevkKayitlari.Where(k => k.CekiSatiriId == kismi.SatirId).ExecuteUpdateAsync(x => x.SetProperty(k => k.TeslimAlinanMiktar, 4m));
@@ -424,7 +428,7 @@ public sealed partial class GridSeferleriPostgresTests(ITestOutputHelper cikti)
                 Assert.Equal(409, (await Assert.ThrowsAsync<IsKuraliException>(() => SeferServisi(db).IptalAsync(seferK, "Satır silindi", k1.Version, TumTipler, Ct))).StatusCode);
             }
 
-            Basarili(await TekilSevkAsync(options, projeSatiri, 10m, seferB));
+            var seferB = await IrsaliyeIdAsync(options, aracId, soforId, (projeSatiri, 10m));
             await using (var db = new AppDbContext(options))
             {
                 var silme = new ProjeSilmeService(db, new SahaTamamlamaService(db), new SahaAktarimSilmeKorumaService(db),
@@ -440,7 +444,8 @@ public sealed partial class GridSeferleriPostgresTests(ITestOutputHelper cikti)
                 foreach (var sefer in new[] { seferA, seferB })
                 {
                     var detay = await servis.DetayAsync(sefer, TumTipler, Ct);
-                    Assert.Equal(GridSeferDurum.Iptal, (await servis.IptalAsync(sefer, "Satırlar silindi", detay.Version, TumTipler, Ct)).Durum);
+                    var iptal = await servis.IptalAsync(sefer, "Satırlar silindi", detay.Version, TumTipler, Ct);
+                    Assert.Equal((GridSeferDurum.Iptal, detay.IrsaliyeNo), (iptal.Durum, iptal.IrsaliyeNo));
                 }
             }
         });
@@ -459,12 +464,15 @@ public sealed partial class GridSeferleriPostgresTests(ITestOutputHelper cikti)
             var satir = await SatirAsync(options, ProjeA, 1);
             var ikiz = await SatirAsync(options, ProjeB, 1);
             await using (var db = new AppDbContext(options))
+            {
+                await db.Database.ExecuteSqlRawAsync("DROP TABLE \"GridIrsaliyeEkleri\"");
                 await db.Database.ExecuteSqlRawAsync("DROP TABLE \"GridSevkKayitlari\"");
+            }
 
             var logger = new ToplayanLogger<GridSevkKaydiInterceptor>();
-            Basarili(await TekilSevkAsync(options, satir, 10m, null, logger: logger));
+            Basarili(await TekilSevkAsync(options, satir, 10m, logger: logger));
             Basarili(await UcKAsync(options, satir, UcKDurum.TamGeldi, null, logger: logger));
-            Basarili(await TekilSevkAsync(options, ikiz, 10m, null, kayitli: false));
+            Basarili(await TekilSevkAsync(options, ikiz, 10m, kayitli: false));
             Basarili(await UcKAsync(options, ikiz, UcKDurum.TamGeldi, null, kayitli: false));
             Assert.Equal(await SayaclarAsync(options, ikiz.SatirId), await SayaclarAsync(options, satir.SatirId));
             Assert.True(logger.Kayitlar.Count(k => k.Seviye == LogLevel.Error) >= 2);
@@ -478,119 +486,50 @@ public sealed partial class GridSeferleriPostgresTests(ITestOutputHelper cikti)
 
     /// <summary>
     /// Commit sonrası uzlaştırmanın sırası (gerçek iki commit, uzlaştırmalar doğrudan çağrılır). Normal sıra, uzlaştırma
-    /// sürerken sonraki commit: T1 (sevk 6, sefer A) commit; T2'nin ipucu yakalanır; R1 satır henüz 6 iken koşar; T2 (10'a
-    /// düzeltme, sefer B) commit; R2 koşar → 6 A + 4 B (saat kullanılmaz; R1'in kaydı T2'nin yakalanmasından sonra yazılsa
-    /// da fark kaybolmaz). Ters sıra: R2 önce, R1 sonra → tek kayıt 10, sefer B (kabul edilen: ters sırada sefer dağılımı
-    /// son sevkin seferine yazılabilir); R1'in eskimiş ipucu ikinci parti açmaz. Tekrar çalıştırma bir şey yazmaz.
+    /// sürerken sonraki commit: T1 (sevk 6) commit; T2'nin ipucu yakalanır; R1 satır henüz 6 iken koşar; T2 (10'a düzeltme)
+    /// commit; R2 koşar → 6 + 4 (saat kullanılmaz; fark kaybolmaz). Ters sıra: R2 önce, R1 sonra → tek kayıt 10; R1'in eskimiş
+    /// ipucu ikinci parti açmaz. Faz 5: commit sonrası yazılan kayıt ipucunda sefer olsa da sefersizdir. Tekrar çalıştırma bir
+    /// şey yazmaz.
     /// </summary>
     [PostgresRaporFact, Trait("Category", "Postgres")]
-    public async Task Postgres_UzlastirmaSirasi_NormalSiradaFarkKaybolmaz_TersSiradaSonSevkinSeferi_TekrarYazmaz()
+    public async Task Postgres_UzlastirmaSirasi_NormalSiradaFarkKaybolmaz_TersSiradaTekParti_SefersizYazar_TekrarYazmaz()
     {
         await FinansPostgresTests.InDatabase(async options =>
         {
-            var (aracId, soforId) = await TohumAsync(options);
-            var seferA = await SeferAcAsync(options, aracId, soforId);
-            var seferB = await SeferAcAsync(options, aracId, soforId);
+            await TohumAsync(options);
             string baglanti;
             await using (var db = new AppDbContext(options))
                 baglanti = db.Database.GetConnectionString()!;
             var bekliyor = (int)UcKDurum.Bekliyor;
-            var birinci = GridSevkIpucu.Yakala(new(null, null, null, bekliyor, 0m), new(6m, 0m, false, bekliyor, 0m), GridSevkPartiTuru.IlkSevk, seferA);
-            var ikinci = GridSevkIpucu.Yakala(new(6m, 0m, false, bekliyor, 0m), new(10m, 0m, false, bekliyor, 0m), GridSevkPartiTuru.IlkSevk, seferB);
+            // İpucundaki sefer (artık yalnız irsaliye komutu sefere yazar) uzlaştırmada yok sayılır.
+            var birinci = GridSevkIpucu.Yakala(new(null, null, null, bekliyor, 0m), new(6m, 0m, false, bekliyor, 0m), GridSevkPartiTuru.IlkSevk, 777);
+            var ikinci = GridSevkIpucu.Yakala(new(6m, 0m, false, bekliyor, 0m), new(10m, 0m, false, bekliyor, 0m), GridSevkPartiTuru.IlkSevk, 778);
             Task UzlastirAsync(int satirId, GridSevkIpucu ipucu) => GridSevkKaydiUzlastirici.UzlastirAsync(
                 baglanti, new Dictionary<int, GridSevkIpucu> { [satirId] = ipucu }, Kullanici, NullLogger.Instance, Ct);
 
             // Normal sıra, R1 T2'den önce (T2'nin ipucu zaten yakalanmışken).
             var normal = await SatirAsync(options, ProjeA, 1);
-            Basarili(await TekilSevkAsync(options, normal, 6m, null, kayitli: false));
+            Basarili(await TekilSevkAsync(options, normal, 6m, kayitli: false));
             await UzlastirAsync(normal.SatirId, birinci);
-            Basarili(await TekilSevkAsync(options, normal, 10m, null, kayitli: false));
+            Basarili(await TekilSevkAsync(options, normal, 10m, kayitli: false));
             await UzlastirAsync(normal.SatirId, ikinci);
-            Assert.Equal([(1, 6m, (int?)seferA), (1, 4m, seferB)],
+            Assert.Equal([(1, 6m, (int?)null), (1, 4m, null)],
                 (await KayitlarAsync(options, normal.SatirId)).Select(k => (k.PartiNo, k.Miktar, k.GridSeferiId)));
 
             // Ters sıra.
             var ters = await SatirAsync(options, ProjeA, 2);
-            Basarili(await TekilSevkAsync(options, ters, 6m, null, kayitli: false));
-            Basarili(await TekilSevkAsync(options, ters, 10m, null, kayitli: false));
+            Basarili(await TekilSevkAsync(options, ters, 6m, kayitli: false));
+            Basarili(await TekilSevkAsync(options, ters, 10m, kayitli: false));
             await UzlastirAsync(ters.SatirId, ikinci);
             await UzlastirAsync(ters.SatirId, birinci);
             var kayitlar = await KayitlarAsync(options, ters.SatirId);
-            Assert.Equal([(1, 10m, GridSevkKaydiDurum.Yolda, (int?)seferB, false)],
+            Assert.Equal([(1, 10m, GridSevkKaydiDurum.Yolda, (int?)null, false)],
                 kayitlar.Select(k => (k.PartiNo, k.Miktar, k.Durum, k.GridSeferiId, k.PartiKapandi)));
 
             // İpuçsuz (yalnız güncel durum) tekrar: değişiklik yok.
             var surumOnce = kayitlar.Select(k => (k.Id, k.UpdatedDate)).ToList();
             await UzlastirAsync(ters.SatirId, GridSevkIpucu.Degismedi(new(10m, 0m, false, bekliyor, 0m)));
             Assert.Equal(surumOnce, (await KayitlarAsync(options, ters.SatirId)).Select(k => (k.Id, k.UpdatedDate)));
-        });
-    }
-
-    /// <summary>
-    /// Sevk commit'i ile uzlaştırma arasında sefer iptal edilirse kayıt sefersiz yazılır ve uyarı loglanır. Yüklenmekte
-    /// olan sefere kayıt yazan uzlaştırma sefer satırına dokunur: o arada seferi okumuş eşzamanlı Serializable iptal
-    /// serileştirme hatası (40001 → 409) alır, eski sürümle yapılan iptal de 409 alır.
-    /// </summary>
-    [PostgresRaporFact, Trait("Category", "Postgres")]
-    public async Task Postgres_Uzlastirma_IptalEdilenSefereYazmaz_YuklenenSefereDokunur()
-    {
-        await FinansPostgresTests.InDatabase(async options =>
-        {
-            var (aracId, soforId) = await TohumAsync(options);
-            var iptalEdilen = await SeferAcAsync(options, aracId, soforId);
-            var acik = await SeferAcAsync(options, aracId, soforId);
-            string baglanti;
-            await using (var db = new AppDbContext(options))
-                baglanti = db.Database.GetConnectionString()!;
-            var bekliyor = (int)UcKDurum.Bekliyor;
-            var logger = new ToplayanLogger<GridSevkKaydiInterceptor>();
-
-            // Sevk commit edildi (uzlaştırma henüz koşmadı); bu arada sefer iptal edildi.
-            var s1 = await SatirAsync(options, ProjeA, 1);
-            Basarili(await TekilSevkAsync(options, s1, 10m, iptalEdilen, kayitli: false));
-            await using (var db = new AppDbContext(options))
-            {
-                var detay = await SeferServisi(db).DetayAsync(iptalEdilen, TumTipler, Ct);
-                await SeferServisi(db).IptalAsync(iptalEdilen, "Araç arızalandı", detay.Version, TumTipler, Ct);
-            }
-            await GridSevkKaydiUzlastirici.UzlastirAsync(baglanti, new Dictionary<int, GridSevkIpucu>
-            {
-                [s1.SatirId] = GridSevkIpucu.Yakala(new(null, null, null, bekliyor, 0m), new(10m, 0m, false, bekliyor, 0m), GridSevkPartiTuru.IlkSevk, iptalEdilen)
-            }, Kullanici, logger, Ct);
-            Assert.Equal([(10m, (int?)null)], (await KayitlarAsync(options, s1.SatirId)).Select(k => (k.Miktar, k.GridSeferiId)));
-            Assert.Single(logger.Kayitlar, k => k.Seviye == LogLevel.Warning);
-
-            // Yüklenmekte olan sefer: iptal işlemi seferi ve kayıtları okumuşken uzlaştırma kayıt yazar.
-            var s2 = await SatirAsync(options, ProjeA, 2);
-            Basarili(await TekilSevkAsync(options, s2, 10m, acik, kayitli: false));
-            uint eskiSurum;
-            await using (var iptal = new AppDbContext(options))
-            {
-                await using var transaction = await iptal.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
-                var sefer = await iptal.GridSeferleri.SingleAsync(x => x.Id == acik);
-                eskiSurum = sefer.Version;
-                Assert.False(await iptal.GridSevkKayitlari.AnyAsync(k => k.GridSeferiId == acik && k.Durum != GridSevkKaydiDurum.GeriAlindi));
-
-                await GridSevkKaydiUzlastirici.UzlastirAsync(baglanti, new Dictionary<int, GridSevkIpucu>
-                {
-                    [s2.SatirId] = GridSevkIpucu.Yakala(new(null, null, null, bekliyor, 0m), new(10m, 0m, false, bekliyor, 0m), GridSevkPartiTuru.IlkSevk, acik)
-                }, Kullanici, logger, Ct);
-
-                sefer.Durum = GridSeferDurum.Iptal;
-                // Uygulamada UnitOfWork bunu ConcurrencyConflictException'a (409) çevirir.
-                var hata = await Assert.ThrowsAnyAsync<Exception>(() => iptal.SaveChangesAsync());
-                Assert.True(UnitOfWork.IsTransactionConcurrencyConflict(hata) || hata is DbUpdateConcurrencyException, hata.ToString());
-            }
-            await using (var db = new AppDbContext(options))
-            {
-                Assert.Equal([(10m, (int?)acik)], (await KayitlarAsync(options, s2.SatirId)).Select(k => (k.Miktar, k.GridSeferiId)));
-                var sefer = await db.GridSeferleri.AsNoTracking().SingleAsync(x => x.Id == acik);
-                Assert.Equal(GridSeferDurum.Yukleniyor, sefer.Durum);
-                Assert.NotEqual(eskiSurum, sefer.Version);
-                // Ekranda kalmış eski sürümle iptal de 409 (yük değişti).
-                Assert.Equal(409, (await Assert.ThrowsAsync<IsKuraliException>(() =>
-                    SeferServisi(db).IptalAsync(acik, "Araç arızalandı", eskiSurum, TumTipler, Ct))).StatusCode);
-            }
         });
     }
 
@@ -629,19 +568,19 @@ public sealed partial class GridSeferleriPostgresTests(ITestOutputHelper cikti)
     }
 
     /// <summary>
-    /// Ölçüm: aynı projede farklı satırlarda iki eşzamanlı Serializable Grid/3K işlemi (Grid tekil sevk + 3K tam geldi;
-    /// iki Grid sevki; aynı açık sefere tekil + toplu seferli sevk; Faz 3: aynı yola çıkmış sefere irsaliyeye ek olarak
-    /// tekil + toplu sevk), her çift 20 tur; planlayıcının sıralı taraması açık
-    /// (küçük test tablosu) ve kapalı (büyük tablodaki indeks taramasına yakın) iki ayrı koşu. Kayıt interceptor'ı kapalıyken
-    /// (taban çizgisi) ve açıkken 409 sayıları karşılaştırılır. Belirlenimci kanıt: kayıt açıkken hiçbir iş
-    /// transaction'ı kayıt tablosuna komut göndermez; uzlaştırma hatası yoktur ve başarılı her sevkin kaydı yazılmıştır.
+    /// Ölçüm: aynı projede farklı satırlarda iki eşzamanlı Serializable Grid/3K işlemi (Grid tekil sevk + 3K tam geldi; iki
+    /// Grid sevki), her çift 20 tur; planlayıcının sıralı taraması açık (küçük test tablosu) ve kapalı (büyük tablodaki indeks
+    /// taramasına yakın) iki ayrı koşu. Kayıt interceptor'ı kapalıyken (taban çizgisi) ve açıkken 409 sayıları
+    /// karşılaştırılır. Belirlenimci kanıt: kayıt açıkken hiçbir iş transaction'ı kayıt tablosuna komut göndermez; uzlaştırma
+    /// hatası yoktur ve başarılı her sevkin kaydı yazılmıştır. (Faz 5: tekil/toplu sevkte sefer yoktur; seferli çiftler
+    /// kaldırıldı. Kayıt tablosuna kendi transaction'ında yazan tek komut Grid Sahası irsaliyesidir.)
     /// </summary>
     [PostgresRaporFact, Trait("Category", "Postgres")]
     public async Task Postgres_Olcum_EsZamanliGridVe3KIslemleri_KayitKaynakli409Yok()
     {
         await FinansPostgresTests.InDatabase(async options =>
         {
-            var (aracId, soforId) = await TohumAsync(options);
+            await TohumAsync(options);
             const int Tur = 20;
             var sonuclar = new List<string>();
             var sira = 1000;
@@ -654,7 +593,7 @@ public sealed partial class GridSeferleriPostgresTests(ITestOutputHelper cikti)
                 ("sıralı tarama açık", baglanti),
                 ("sıralı tarama kapalı", new NpgsqlConnectionStringBuilder(baglanti) { Options = "-c enable_seqscan=off" }.ConnectionString)
             };
-            string[] ciftler = ["GridSevk+3KTamGeldi", "GridSevk+GridSevk", "AyniSefereTekil+Toplu", "YoldaSefereTekil+Toplu"];
+            string[] ciftler = ["GridSevk+3KTamGeldi", "GridSevk+GridSevk"];
 
             foreach (var (planAdi, planBaglantisi) in planlar)
             {
@@ -695,14 +634,10 @@ public sealed partial class GridSeferleriPostgresTests(ITestOutputHelper cikti)
 
                     if (kayitli)
                     {
-                        // Uzlaştırma hatası yok; başarılı her Grid sevkinin kaydı yazılmış.
+                        // Uzlaştırma hatası yok; başarılı her Grid sevkinin kaydı yazılmış (sefersiz).
                         Assert.DoesNotContain(logger.Kayitlar, k => k.Seviye == LogLevel.Error);
                         foreach (var satirId in basariliSevkler)
                             Assert.Equal(10m, (await KayitlarAsync(planOptions, satirId)).Where(GridSevkKaydiKurali.Etkin).Sum(k => k.Miktar));
-                        // Yola çıkmış sefere yazılan kayıtlar irsaliye eki olarak işaretlidir.
-                        await using var kontrol = new AppDbContext(planOptions);
-                        Assert.All(await kontrol.GridSevkKayitlari.AsNoTracking().Where(k => k.GridSeferi != null && k.GridSeferi.Durum == GridSeferDurum.Yolda).ToListAsync(),
-                            k => Assert.True(k.IrsaliyeSonrasiEklendi));
                     }
                 }
             }
@@ -718,37 +653,14 @@ public sealed partial class GridSeferleriPostgresTests(ITestOutputHelper cikti)
             {
                 var x = await SatirAsync(planOptions, ProjeA, sira++);
                 var y = await SatirAsync(planOptions, ProjeA, sira++);
-                int? sefer = null;
                 if (cift == "GridSevk+3KTamGeldi")
-                    Basarili(await TekilSevkAsync(planOptions, y, 10m, null, kayitli: kayitli, logger: logger));
-                if (cift is "AyniSefereTekil+Toplu" or "YoldaSefereTekil+Toplu")
-                    sefer = await SeferAcAsync(planOptions, aracId, soforId);
-                if (cift == "YoldaSefereTekil+Toplu")
-                {
-                    // Kesilmiş irsaliyeli sefer (taban turunda kayıt olmadığı için yola çıkış doğrudan kurulur).
-                    await using var db = new AppDbContext(planOptions);
-                    var simdi = TurkeyTime.Now;
-                    await db.GridSeferleri.Where(s => s.Id == sefer).ExecuteUpdateAsync(u => u
-                        .SetProperty(s => s.Durum, GridSeferDurum.Yolda).SetProperty(s => s.CikisTarihi, simdi)
-                        .SetProperty(s => s.IrsaliyeNo, $"IRS-1999-{sefer:D6}").SetProperty(s => s.IrsaliyeTarihi, simdi));
-                }
-                bool? ekOnayi = cift == "YoldaSefereTekil+Toplu" ? true : null;
+                    Basarili(await TekilSevkAsync(planOptions, y, 10m, kayitli: kayitli, logger: logger));
 
-                Func<Task<Result>> ilk = () => TekilSevkAsync(planOptions, x, 10m, sefer, kayitli: kayitli, logger: logger, ekOnayi: ekOnayi);
-                Func<Task<Result>> ikinci = cift switch
-                {
-                    "GridSevk+3KTamGeldi" => () => UcKAsync(planOptions, y, UcKDurum.TamGeldi, null, kayitli: kayitli, logger: logger),
-                    "GridSevk+GridSevk" => () => TekilSevkAsync(planOptions, y, 10m, null, kayitli: kayitli, logger: logger),
-                    _ => () => TopluSevkAsync(planOptions, ProjeA, [y.SatirId], sefer, kayitli: kayitli, logger: logger, ekOnayi: ekOnayi)
-                };
+                Func<Task<Result>> ilk = () => TekilSevkAsync(planOptions, x, 10m, kayitli: kayitli, logger: logger);
+                Func<Task<Result>> ikinci = cift == "GridSevk+3KTamGeldi"
+                    ? () => UcKAsync(planOptions, y, UcKDurum.TamGeldi, null, kayitli: kayitli, logger: logger)
+                    : () => TekilSevkAsync(planOptions, y, 10m, kayitli: kayitli, logger: logger);
                 var kodlar = await Task.WhenAll(HataKoduAsync(ilk), HataKoduAsync(ikinci));
-                if (cift == "YoldaSefereTekil+Toplu" && kayitli)
-                {
-                    // Aynı yola çıkmış sefere eşzamanlı iki ek: her başarılı sevkin uzlaştırması revizyonu bir artırır;
-                    // kayıp güncelleme yok (iki başarılıda tam +2).
-                    await using var db = new AppDbContext(planOptions);
-                    Assert.Equal(kodlar.Count(k => k is null), (await db.GridSeferleri.AsNoTracking().SingleAsync(s => s.Id == sefer)).IrsaliyeRevizyonNo);
-                }
                 return (kodlar, x.SatirId);
             }
         });
@@ -856,10 +768,10 @@ public sealed partial class GridSeferleriPostgresTests(ITestOutputHelper cikti)
         return new SatirBilgisi(satir.Id, projeId, sandik.Id, icerik.Id);
     }
 
-    private static async Task<int> SeferAcAsync(DbContextOptions<AppDbContext> options, int aracId, int soforId)
+    private static async Task<int> SeferSayisiAsync(DbContextOptions<AppDbContext> options)
     {
         await using var db = new AppDbContext(options);
-        return (await SeferServisi(db).OlusturAsync(aracId, soforId, null, TumTipler, Ct)).Id;
+        return await db.GridSeferleri.CountAsync();
     }
 
     private static GridSeferService SeferServisi(AppDbContext db) =>
@@ -873,46 +785,136 @@ public sealed partial class GridSeferleriPostgresTests(ITestOutputHelper cikti)
     {
         public Kapsam(DbContextOptions<AppDbContext> options, bool kayitli, ILogger<GridSevkKaydiInterceptor>? logger)
         {
-            var durum = new GridSevkBaglamDurumu();
+            Durum = new GridSevkBaglamDurumu();
             var zincir = new List<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor> { new SandikDurumOlayInterceptor(Kullanici) };
             if (kayitli)
-                zincir.Add(new GridSevkKaydiInterceptor(durum, Kullanici, logger ?? NullLogger<GridSevkKaydiInterceptor>.Instance));
+                zincir.Add(new GridSevkKaydiInterceptor(Durum, Kullanici, logger ?? NullLogger<GridSevkKaydiInterceptor>.Instance));
             zincir.Add(new AuditInterceptor(Kullanici));
             zincir.Add(new ProjectLockInterceptor());
             if (kayitli)
                 zincir.Add(new IsTransactionSqlDenetimi());
             Db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(options).AddInterceptors(zincir).Options);
             Uow = new UnitOfWork(Db, NullLogger<UnitOfWork>.Instance);
-            Baglam = new GridSevkBaglami(Db, durum);
+            Baglam = new GridSevkBaglami(Durum);
             Hareket = new HareketService(Uow, Db);
         }
 
         public AppDbContext Db { get; }
         public UnitOfWork Uow { get; }
+        public GridSevkBaglamDurumu Durum { get; }
         public IGridSevkBaglami Baglam { get; }
         public HareketService Hareket { get; }
 
         public ValueTask DisposeAsync() => Db.DisposeAsync();
     }
 
-    private static async Task<Result> TekilSevkAsync(DbContextOptions<AppDbContext> options, SatirBilgisi satir, decimal miktar, int? sefer,
-        bool kayitli = true, GridDurum durum = GridDurum.TamGeldi, decimal? gridGelen = null, ILogger<GridSevkKaydiInterceptor>? logger = null,
-        bool? ekOnayi = null)
+    /// <summary>
+    /// Üretim zinciriyle irsaliye komutları (kayıt interceptor'ı açık; irsaliye transaction'ı kayıt tablosuna yazar, bu yüzden
+    /// iş transaction'ı SQL denetimi eklenmez). Kullanıcı bütün tiplerin Grid R'sine sahiptir.
+    /// </summary>
+    private sealed class IrsaliyeKapsami : IAsyncDisposable
+    {
+        public IrsaliyeKapsami(DbContextOptions<AppDbContext> options, ILogger<GridSevkKaydiInterceptor>? logger = null)
+        {
+            Durum = new GridSevkBaglamDurumu();
+            Db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(options).AddInterceptors(
+                new SandikDurumOlayInterceptor(Kullanici),
+                new GridSevkKaydiInterceptor(Durum, Kullanici, logger ?? NullLogger<GridSevkKaydiInterceptor>.Instance),
+                new AuditInterceptor(Kullanici), new ProjectLockInterceptor()).Options);
+            Uow = new UnitOfWork(Db, NullLogger<UnitOfWork>.Instance);
+            Handler = new GridIrsaliyeCommandHandlers(
+                Uow,
+                new GridIrsaliyeKayitService(Db, Uow, Durum, Kullanici, NullLogger<GridIrsaliyeKayitService>.Instance),
+                new GridSeferService(Db, Uow, Kullanici, NullLogger<GridSeferService>.Instance),
+                Kullanici, new DurumHesaplaService(), new HareketService(Uow, Db), new Lookup(), new OrtakSaha(), new GridSevkBaglami(Durum),
+                OrtakRoller.TumIzinler());
+        }
+
+        public AppDbContext Db { get; }
+        public UnitOfWork Uow { get; }
+        public GridSevkBaglamDurumu Durum { get; }
+        public GridIrsaliyeCommandHandlers Handler { get; }
+
+        public ValueTask DisposeAsync() => Db.DisposeAsync();
+    }
+
+    /// <summary>Grid Sahası'ndan irsaliye oluşturur (komutun kendisi; hata Result ya da istisna olarak döner).</summary>
+    private static async Task<Result<GridSeferDetayi>> IrsaliyeAsync(
+        DbContextOptions<AppDbContext> options, int aracId, int soforId, IEnumerable<(SatirBilgisi Satir, decimal Miktar)> kalemler,
+        IEnumerable<int>? kayitIdler = null, Guid? anahtar = null, string? aciklama = null, ILogger<GridSevkKaydiInterceptor>? logger = null)
+    {
+        await using var k = new IrsaliyeKapsami(options, logger);
+        return await k.Handler.Handle(new GridIrsaliyeOlusturCommand
+        {
+            IslemAnahtari = anahtar ?? Guid.NewGuid(), AracId = aracId, SoforId = soforId, Aciklama = aciklama,
+            Kalemler = kalemler.Select(x => new GridIrsaliyeKalemi(x.Satir.SatirId, x.Miktar)).ToList(),
+            KayitIdler = kayitIdler?.ToList() ?? []
+        }, Ct);
+    }
+
+    /// <summary>
+    /// Bekliyor satırları önce Grid'de Tam Geldi yapar (mal kabul, sevksiz), sonra irsaliye oluşturur ve sefer kimliğini döndürür.
+    /// </summary>
+    private static async Task<int> IrsaliyeIdAsync(
+        DbContextOptions<AppDbContext> options, int aracId, int soforId, params (SatirBilgisi Satir, decimal Miktar)[] kalemler) =>
+        await IrsaliyeIdAsync(options, aracId, soforId, kalemler, null);
+
+    private static async Task<int> IrsaliyeIdAsync(
+        DbContextOptions<AppDbContext> options, int aracId, int soforId, (SatirBilgisi Satir, decimal Miktar)[]? kalemler = null,
+        IEnumerable<int>? kayitIdler = null)
+    {
+        kalemler ??= [];
+        await using (var db = new AppDbContext(options))
+        {
+            var idler = kalemler.Select(x => x.Satir.SatirId).ToList();
+            var bekleyenler = await db.CekiSatirlari.AsNoTracking()
+                .Where(s => idler.Contains(s.Id) && s.GridDurumuId == (int)GridDurum.Bekliyor).Select(s => s.Id).ToListAsync();
+            foreach (var (satir, _) in kalemler.Where(x => bekleyenler.Contains(x.Satir.SatirId)))
+                Basarili(await GridDurumAsync(options, satir, GridDurum.TamGeldi));
+        }
+        var sonuc = await IrsaliyeAsync(options, aracId, soforId, kalemler, kayitIdler);
+        Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
+        return sonuc.Value!.Id;
+    }
+
+    /// <summary>Mevcut irsaliyeye ek (komutun kendisi).</summary>
+    private static async Task<Result<GridSeferDetayi>> EkleAsync(
+        DbContextOptions<AppDbContext> options, int seferId, uint version, IEnumerable<(SatirBilgisi Satir, decimal Miktar)> kalemler,
+        IEnumerable<int>? kayitIdler = null, Guid? anahtar = null)
+    {
+        await using var k = new IrsaliyeKapsami(options);
+        return await k.Handler.Handle(new GridIrsaliyeyeEkleCommand
+        {
+            Id = seferId, Version = version, IslemAnahtari = anahtar ?? Guid.NewGuid(),
+            Kalemler = kalemler.Select(x => new GridIrsaliyeKalemi(x.Satir.SatirId, x.Miktar)).ToList(),
+            KayitIdler = kayitIdler?.ToList() ?? []
+        }, Ct);
+    }
+
+    /// <summary>Grid ürünler ekranının tekil sevki (sefersiz; Faz 1 öncesi gövde).</summary>
+    private static async Task<Result> TekilSevkAsync(DbContextOptions<AppDbContext> options, SatirBilgisi satir, decimal miktar,
+        bool kayitli = true, GridDurum durum = GridDurum.TamGeldi, decimal? gridGelen = null, decimal? trafo = null,
+        ILogger<GridSevkKaydiInterceptor>? logger = null)
     {
         await using var k = new Kapsam(options, kayitli, logger);
         return await new GridDurumGuncelleCommandHandler(k.Uow, Kullanici, new DurumHesaplaService(), k.Hareket, new Lookup(), new OrtakSaha(), k.Baglam)
             .Handle(new GridDurumGuncelleCommand
             {
                 CekiSatiriId = satir.SatirId, ProjeId = satir.ProjeId, YeniDurumId = (int)durum, GridGelenAdet = gridGelen,
-                GridSevkDurumuId = (int)GridSevkDurum.SevkEdildi, SevkMiktari = miktar, GridSeferiId = sefer, IrsaliyeyeEkOnayi = ekOnayi
+                TrafoSevkAdet = trafo, GridSevkDurumuId = (int)GridSevkDurum.SevkEdildi, SevkMiktari = miktar
             }, Ct);
     }
 
-    private static async Task<Result> GridDurumAsync(DbContextOptions<AppDbContext> options, SatirBilgisi satir, GridDurum durum, int? sefer = null)
+    /// <summary>Grid durumu (sevksiz): mal kabul (Tam/Eksik Geldi, Trafo Sevk, Grid Kapandı) ya da Gelmedi/İptal.</summary>
+    private static async Task<Result> GridDurumAsync(DbContextOptions<AppDbContext> options, SatirBilgisi satir, GridDurum durum,
+        decimal? gridGelen = null, decimal? trafo = null)
     {
         await using var k = new Kapsam(options, true, null);
         return await new GridDurumGuncelleCommandHandler(k.Uow, Kullanici, new DurumHesaplaService(), k.Hareket, new Lookup(), new OrtakSaha(), k.Baglam)
-            .Handle(new GridDurumGuncelleCommand { CekiSatiriId = satir.SatirId, ProjeId = satir.ProjeId, YeniDurumId = (int)durum, GridSeferiId = sefer }, Ct);
+            .Handle(new GridDurumGuncelleCommand
+            {
+                CekiSatiriId = satir.SatirId, ProjeId = satir.ProjeId, YeniDurumId = (int)durum, GridGelenAdet = gridGelen, TrafoSevkAdet = trafo
+            }, Ct);
     }
 
     private static async Task<Result> GridSifirlaAsync(DbContextOptions<AppDbContext> options, SatirBilgisi satir)
@@ -922,12 +924,12 @@ public sealed partial class GridSeferleriPostgresTests(ITestOutputHelper cikti)
             .Handle(new GridDurumSifirlaCommand { CekiSatiriId = satir.SatirId, ProjeId = satir.ProjeId }, Ct);
     }
 
-    private static async Task<Result> TopluSevkAsync(DbContextOptions<AppDbContext> options, int projeId, List<int> satirlar, int? sefer,
-        bool kayitli = true, ILogger<GridSevkKaydiInterceptor>? logger = null, bool? ekOnayi = null)
+    private static async Task<Result> TopluSevkAsync(DbContextOptions<AppDbContext> options, int projeId, List<int> satirlar,
+        bool kayitli = true, ILogger<GridSevkKaydiInterceptor>? logger = null)
     {
         await using var k = new Kapsam(options, kayitli, logger);
         return await new GridTopluSevkCommandHandler(k.Uow, Kullanici, new DurumHesaplaService(), k.Hareket, new Lookup(), new OrtakSaha(), k.Baglam)
-            .Handle(new GridTopluSevkCommand { ProjeId = projeId, CekiSatiriIdler = satirlar, GridSeferiId = sefer, IrsaliyeyeEkOnayi = ekOnayi }, Ct);
+            .Handle(new GridTopluSevkCommand { ProjeId = projeId, CekiSatiriIdler = satirlar }, Ct);
     }
 
     private static async Task<Result> UcKAsync(DbContextOptions<AppDbContext> options, SatirBilgisi satir, UcKDurum tip, decimal? adet,

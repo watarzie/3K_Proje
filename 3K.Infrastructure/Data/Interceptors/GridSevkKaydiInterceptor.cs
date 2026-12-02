@@ -17,10 +17,11 @@ namespace _3K.Infrastructure.Data.Interceptors
     /// İş transaction'ı kayıt tablosunu ne okur ne yazar: Grid/3K handler'ları Serializable çalışır ve ortak bir tabloya
     /// dokunmak, farklı satırlardaki eşzamanlı işlemleri birbirine 409 ile düşürebilirdi. Bu sınıf kaydetme anında yalnız
     /// değişen satırların kimliğini ve ipucunu (<see cref="GridSevkIpucu"/>; eski/yeni parti miktarı, sevk bağlamındaki
-    /// sefer ve parti türü) bellekte yakalar; veritabanına gitmez. İş commit'i tamamlanınca (transaction yoksa kaydetmeden
+    /// parti türü) bellekte yakalar; veritabanına gitmez. Kayıtlar sefersiz yazılır; irsaliye komutunun satırlarının
+    /// kayıtları ise o komutun kendi transaction'ında yazılır (<see cref="GridSevkBaglamDurumu.IslemdeMi"/>). İş commit'i tamamlanınca (transaction yoksa kaydetmeden
     /// sonra) <see cref="GridSevkKaydiUzlastirici"/> ayrı bir bağlantıda satırların güncel değerleriyle kayıtları uzlaştırır.
-    /// Uzlaştırma hatası (kayıt tablosu yoksa dahil) Grid/3K isteğini bozmaz; Error loglanır ve satırın sonraki
-    /// Grid/3K kaydetmesi kayıtları güncel durumdan onarır.
+    /// Uzlaştırma hatası (kayıt tablosu yoksa dahil) Grid/3K isteğini bozmaz; Error loglanır. Eksik kalan kayıt ancak
+    /// satırın sonraki Grid sevk miktarı değişikliğinde güncel durumdan yeniden kurulur; yalnız 3K teslimi onu onarmaz.
     /// </para>
     /// Uygulamada senkron kaydetme ve senkron transaction yoktur; senkron yolda kayıt bakımı yapılmaz (iş akışı etkilenmez).
     /// </summary>
@@ -122,8 +123,14 @@ namespace _3K.Infrastructure.Data.Interceptors
                     entry.Property(s => s.AktifGridSevkPartisiErkenSonuclandirildiMi).OriginalValue,
                     entry.Property(s => s.UcKDurumuId).OriginalValue,
                     entry.Property(s => s.GelenMiktar).OriginalValue);
-                var ipucu = GridSevkIpucu.Yakala(eski, GridSevkPartiDegerleri.Satirdan(satir), sevk?.PartiTuru,
-                    sevk is null ? null : baglam.SeciliSeferId);
+                var ipucu = GridSevkIpucu.Yakala(eski, GridSevkPartiDegerleri.Satirdan(satir), sevk?.PartiTuru, seferId: null);
+                if (baglam.IslemdeMi(satir.Id))
+                {
+                    // Kayıtları irsaliye komutu kendi transaction'ında yazar (gerçek ipucuyla, irsaliyenin seferine). Commit
+                    // sonrası uzlaştırma yine koşar ama yalnız güncel durumu doğrular: tutarlı bulur, hiçbir şey yazmaz.
+                    baglam.IslemIpucuEkle(satir.Id, ipucu);
+                    ipucu = GridSevkIpucu.Degismedi(ipucu.Yeni);
+                }
                 yakalanan ??= new Dictionary<int, GridSevkIpucu>();
                 yakalanan[satir.Id] = yakalanan.TryGetValue(satir.Id, out var onceki) ? onceki.Birlestir(ipucu) : ipucu;
                 if (sevk is not null)
@@ -153,10 +160,10 @@ namespace _3K.Infrastructure.Data.Interceptors
             }
             catch (Exception ex)
             {
-                // Sonraki uzlaştırma güncel durumdan teslim durumunu ve parti toplamını onarır (sefersiz); bu commit'in sefer
-                // bilgisi ve sayaçsız yeni parti kaydı kaybolabilir.
+                // Eksik kalan kayıt yalnız satırın sonraki Grid sevk miktarı değişikliğinde (sefersiz) yeniden kurulur; 3K
+                // teslimi tek başına onarmaz. Bu commit'in sefer bilgisi ve parti ayrımı kaybolabilir.
                 logger.LogError(ex,
-                    "Grid sevk kayıtları iş commit'inden sonra uzlaştırılamadı ({SatirSayisi} satır). Grid/3K işlemi etkilenmedi; kayıtların toplamı ve teslim durumu satırın sonraki Grid/3K kaydetmesinde güncel durumdan onarılır; bu işlemin sefer ve parti ayrımı kaybolabilir.",
+                    "Grid sevk kayıtları iş commit'inden sonra uzlaştırılamadı ({SatirSayisi} satır). Grid/3K işlemi etkilenmedi; eksik kayıt satırın sonraki Grid sevk miktarı değişikliğinde yeniden kurulur, o zamana kadar sevk kaydı listelerinde görünmeyebilir; bu işlemin sefer ve parti ayrımı kaybolabilir.",
                     satirlar.Count);
             }
         }

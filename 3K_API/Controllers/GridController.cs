@@ -38,6 +38,17 @@ namespace _3K_API.Controllers
         }
 
         /// <summary>
+        /// Grid Sahası: irsaliyesiz (sefersiz, geri alınmamış) sevk kayıtları, en yeni sevk önce, sayfalı; irsaliyeye bağlanır.
+        /// </summary>
+        [HttpGet("saha/irsaliyesiz-sevkler")]
+        public async Task<ActionResult> GetGridSahaIrsaliyesizSevkler(
+            [FromQuery] GetGridSahaIrsaliyesizSevklerQuery query, CancellationToken cancellationToken)
+        {
+            var result = await _mediator.Send(query, cancellationToken);
+            return result.ToActionResult();
+        }
+
+        /// <summary>
         /// Grid Sahası: Grid personelinin mal kabul kayıtları (canlı ve arşiv hareketleri), sayfalı.
         /// </summary>
         [HttpGet("saha/mal-kabul")]

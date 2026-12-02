@@ -27,6 +27,22 @@ public sealed class GridSeferIrsaliyeQuery : IRequest<Result<DosyaIcerigi>>, ISe
 }
 
 /// <summary>
+/// İrsaliye kalemleri Excel'i (grid-seferleri R; TC yok): kullanıcının "İrsaliye Kalem Ekleme" şablonuyla, yalnız yola
+/// çıkmış sefer. <see cref="Revizyon"/> boşsa bütün etkin kalemler, doluysa (≥ 1) yalnız o revizyonda eklenenler. Kullanıcının
+/// göremediği proje tipinden kalem varsa 409 (eksik irsaliye üretilmez). Dışa aktarım hız sınırına tabidir.
+/// </summary>
+public sealed class GridIrsaliyeExcelQuery : IRequest<Result<DosyaIcerigi>>, ISecuredRequest, IRequiresMenuPermission
+{
+    /// <summary>Rotadan gelir.</summary>
+    public int Id { get; set; }
+
+    public int? Revizyon { get; set; }
+
+    public string RequiredMenuKod => YetkiKodlari.GridNakliye.GridSeferleri;
+    public YetkiTipi RequiredYetkiTipi => YetkiTipi.R;
+}
+
+/// <summary>
 /// Tek seferin raporu (grid-seferleri R, her durumda, TC'siz): kalemlerin teslim durumu, sevk eden, geri alınanlar ayrı
 /// bölümde; kalemler yalnız kullanıcının Grid R'si olan proje tiplerinden (görünmeyenlerin yalnız sayısı).
 /// </summary>
@@ -41,7 +57,7 @@ public sealed class GridSeferRaporuQuery : IRequest<Result<DosyaIcerigi>>, ISecu
 /// <summary>
 /// Sefer dönem raporu (grid-seferleri R): liste süzgeçleriyle (durum, oluşturma günü aralığı, arama) seçilen seferler, en
 /// çok 1000 (aşarsa 400). <see cref="Format"/> "pdf" özet (kutular, araç ve şoför özeti, sefer tablosu), "excel" döküm
-/// (Seferler, Araçlar, Şoförler, Kalemler). TC kimlik numarası yoktur; kalemler görünürlük kuralına uyar.
+/// (Seferler, Projeler, Araçlar, Şoförler, Kalemler). TC kimlik numarası yoktur; kalemler görünürlük kuralına uyar.
 /// </summary>
 public sealed class GridSeferDonemRaporuQuery : IRequest<Result<DosyaIcerigi>>, ISecuredRequest, IRequiresMenuPermission
 {
@@ -66,6 +82,7 @@ public sealed class GridSeferRaporQueryHandlers(
     IRolService rolService,
     ICurrentUserService currentUser) :
     IRequestHandler<GridSeferIrsaliyeQuery, Result<DosyaIcerigi>>,
+    IRequestHandler<GridIrsaliyeExcelQuery, Result<DosyaIcerigi>>,
     IRequestHandler<GridSeferRaporuQuery, Result<DosyaIcerigi>>,
     IRequestHandler<GridSeferDonemRaporuQuery, Result<DosyaIcerigi>>
 {
@@ -74,6 +91,16 @@ public sealed class GridSeferRaporQueryHandlers(
         var belge = await veri.IrsaliyeAsync(request.Id, cancellationToken);
         return Result<DosyaIcerigi>.Success(DosyaIcerigi.Pdf(
             dosyalar.IrsaliyePdf(belge, TurkeyTime.Now), $"Irsaliye_{belge.IrsaliyeNo}_{RaporDosyaAdi.TarihSaat()}.pdf"));
+    }
+
+    public async Task<Result<DosyaIcerigi>> Handle(GridIrsaliyeExcelQuery request, CancellationToken cancellationToken)
+    {
+        var veriler = await veri.IrsaliyeKalemleriAsync(
+            request.Id, request.Revizyon, await GridSeferGorunurlugu.ProjeTipleriAsync(rolService, currentUser, cancellationToken),
+            cancellationToken);
+        return Result<DosyaIcerigi>.Success(DosyaIcerigi.Excel(
+            dosyalar.IrsaliyeKalemleriExcel(veriler),
+            GridIrsaliyeExcelKurali.DosyaAdi(veriler.IrsaliyeNo, veriler.Revizyon, TurkeyTime.Now)));
     }
 
     public async Task<Result<DosyaIcerigi>> Handle(GridSeferRaporuQuery request, CancellationToken cancellationToken)
