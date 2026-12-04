@@ -197,12 +197,9 @@ internal static class EkipmanExcelDosyasi
     public static EkipmanExcelOkumasi Oku(Stream dosya, CancellationToken cancellationToken = default)
     {
         var sorunlar = new List<EkipmanIceAktarimSorunu>();
-        XLWorkbook wb;
-        try
-        {
-            wb = new XLWorkbook(dosya);
-        }
-        catch (Exception)
+        // Sıkıştırma bombası taraması ortak açıcıdadır; açılamayan ya da şüpheli dosya aynı mesajı alır.
+        var wb = YuklemeExcelOrtak.GuvenliAc(dosya);
+        if (wb == null)
         {
             sorunlar.Add(new(KonfigurasyonSayfasi, null, null, "Dosya okunamadı; şablondaki .xlsx biçimini kullanın."));
             return new EkipmanExcelOkumasi([], sorunlar);
@@ -369,22 +366,8 @@ internal static class EkipmanExcelDosyasi
         }
     }
 
-    private static IXLWorksheet SayfaKur(XLWorkbook wb, string ad, Sutun[] sutunlar)
-    {
-        var ws = wb.Worksheets.Add(ad);
-        for (var i = 0; i < sutunlar.Length; i++)
-        {
-            ws.Cell(BaslikSatiri, i + 1).Value = sutunlar[i].Baslik + (sutunlar[i].Zorunlu ? " *" : string.Empty);
-            ws.Cell(BaslikSatiri + 1, i + 1).Value = sutunlar[i].Ipucu;
-        }
-        ws.Row(BaslikSatiri).Style.Font.Bold = true;
-        ws.Row(BaslikSatiri).Style.Fill.BackgroundColor = XLColor.FromHtml("#E8F0EA");
-        ws.Row(BaslikSatiri + 1).Style.Font.Italic = true;
-        ws.Row(BaslikSatiri + 1).Style.Font.FontColor = XLColor.Gray;
-        ws.SheetView.FreezeRows(BaslikSatiri + 1);
-        ws.Columns(1, sutunlar.Length).Width = 18;
-        return ws;
-    }
+    private static IXLWorksheet SayfaKur(XLWorkbook wb, string ad, Sutun[] sutunlar) =>
+        YuklemeExcelOrtak.SayfaKur(wb, ad, sutunlar.Select(s => (s.Baslik, s.Ipucu, s.Zorunlu)).ToList());
 
     private static void SatirYaz(IXLWorksheet ws, int satir, params object?[] degerler)
     {
@@ -539,22 +522,7 @@ internal static class EkipmanExcelDosyasi
         return null;
     }
 
-    /// <summary>Türkçe harfleri ASCII karşılığına indirip küçültür; Excel'de "Sag", "SAĞ" ve "sağ" aynı etikettir.</summary>
-    private static string Sadelestir(string metin)
-    {
-        var kucuk = metin.Trim().ToLower(Tr);
-        return string.Create(kucuk.Length, kucuk, (hedef, kaynak) =>
-        {
-            for (var i = 0; i < kaynak.Length; i++)
-            {
-                hedef[i] = kaynak[i] switch
-                {
-                    'ç' => 'c', 'ğ' => 'g', 'ı' => 'i', 'ö' => 'o', 'ş' => 's', 'ü' => 'u',
-                    var c => c
-                };
-            }
-        });
-    }
+    private static string Sadelestir(string metin) => YuklemeExcelOrtak.Sadelestir(metin);
 
     /// <summary>Etiketli değer: Türkçe ad büyük/küçük harf ve Türkçe harf duyarsız eşlenir ("Sag" = "Sağ").</summary>
     private static TDeger? Etiket<TDeger>(

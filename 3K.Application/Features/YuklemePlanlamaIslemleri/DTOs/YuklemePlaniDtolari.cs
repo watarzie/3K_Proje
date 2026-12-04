@@ -51,3 +51,17 @@ public sealed record PlanManuelYukDto(
             BrutKg, Adet, ProjeId, LokasyonId, string.IsNullOrWhiteSpace(OzelTasimaNotu) ? null : OzelTasimaNotu.Trim(),
             (Birimler ?? []).Select(b => b.Model()).ToList());
 }
+
+/// <summary>Excel yük dosyasındaki sorun: satır numarası (dosya düzeyinde boş), varsa yük kodu ve mesaj.</summary>
+public sealed record PlanYukExcelSorunuDto(int? Satir, string? Kod, string Mesaj);
+
+/// <summary>
+/// Excel ile toplu yük girişinin önizlemesi (saha isteği, 4 Aralık 2026): yükler elle yük biçimindedir ve ekranın elle yük
+/// listesine eklenip tek adımlı hesaba gönderilir. Hepsi ya da hiçbiri: tek sorun varsa <see cref="Yukler"/> boştur ve
+/// bütün sorunlar satır numarasıyla listelenir. Hiçbir şey kaydedilmez.
+/// </summary>
+public sealed class PlanYukExcelOnizlemesiDto
+{
+    public IReadOnlyList<PlanManuelYukDto> Yukler { get; init; } = [];
+    public IReadOnlyList<PlanYukExcelSorunuDto> Sorunlar { get; init; } = [];
+}

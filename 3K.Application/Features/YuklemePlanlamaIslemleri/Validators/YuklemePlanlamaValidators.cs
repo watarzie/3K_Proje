@@ -7,8 +7,8 @@ using _3K.Core.Models;
 namespace _3K.Application.Features.YuklemePlanlamaIslemleri.Validators;
 
 /// <summary>
-/// Plan başlığının ortak kuralları (oluşturma ve kaydetme komutlarına <c>Include</c> edilir). İç sınıftır; tek başına
-/// kayda girmez.
+/// Plan başlığının ortak kuralları (oluşturma ve kaydetme komutlarına <c>Include</c> edilir; proje seçimi hariç). İç
+/// sınıftır; tek başına kayda girmez.
 /// </summary>
 internal sealed class YuklemePlaniBaslikValidator : AbstractValidator<IYuklemePlaniBasligi>
 {
@@ -23,10 +23,8 @@ internal sealed class YuklemePlaniBaslikValidator : AbstractValidator<IYuklemePl
         RuleFor(x => x.ProjeKarisimi).IsInEnum().WithMessage("Proje karışımı tercihi geçersiz.");
         RuleFor(x => x.Aciklama).MaximumLength(YuklemePlaniKurali.AciklamaEnFazla)
             .WithMessage($"Açıklama en fazla {YuklemePlaniKurali.AciklamaEnFazla} karakter olabilir.");
-        // Cascade Stop: gövdede null gelen liste Must'a ulaşıp 500 üretmesin, 400 dönsün.
-        RuleFor(x => x.ProjeIdleri).Cascade(CascadeMode.Stop).NotEmpty().WithMessage("En az bir proje seçilmelidir.")
-            .Must(p => p.Distinct().Count() <= YuklemePlaniKurali.EnFazlaProje).WithMessage(ProjeSayisiMesaji)
-            .Must(p => p.All(id => id > 0)).WithMessage("Proje kimliği geçersiz.");
+        // Proje seçimi kuralı komuta göre değişir (oluşturmada en az bir proje, kaydetmede projesiz plan da olabilir);
+        // her komut kendi doğrulayıcısında tanımlar.
     }
 }
 
@@ -40,7 +38,10 @@ public sealed class YuklemePlaniPlanHesaplaCommandValidator : AbstractValidator<
             .GreaterThan(0).WithMessage(RevizyonEksik)
             .When(x => x.PlanId != null);
         RuleFor(x => x.TasimaAilesiId).GreaterThan(0).WithMessage("Taşıma ailesi seçilmelidir.");
-        RuleFor(x => x.ProjeIdleri).ProjeSecimi();
+        // Projesiz hesap (saha isteği, 4 Aralık 2026): proje seçilmeden yalnız elle ya da Excel yükleriyle hesaplanabilir.
+        RuleFor(x => x.ProjeIdleri).ProjesizOlabilenProjeSecimi();
+        RuleFor(x => x).Must(x => YuklemePlaniKurali.ProjeYaDaYukVar(x.ProjeIdleri, x.ManuelYukler?.Count ?? 0))
+            .WithMessage(YuklemePlaniKurali.ProjeYaDaYukGerekliMesaji).When(x => x.ProjeIdleri != null);
         RuleFor(x => x.Ayarlar.TipIdleri).Cascade(CascadeMode.Stop)
             .NotNull().WithMessage(YuklemePlaniKurali.TipSecimiMesaji)
             .Must(YuklemePlaniKurali.TipIdleriGecerli).WithMessage(YuklemePlaniKurali.TipSecimiMesaji)
@@ -88,6 +89,15 @@ internal static class YuklemePlaniKuralUzantilari
         kural.Cascade(CascadeMode.Stop).NotEmpty().WithMessage("En az bir proje seçilmelidir.")
             .Must(p => p.Distinct().Count() <= YuklemePlaniKurali.EnFazlaProje).WithMessage(YuklemePlaniBaslikValidator.ProjeSayisiMesaji)
             .Must(p => p.All(id => id > 0)).WithMessage("Proje kimliği geçersiz.");
+
+    /// <summary>
+    /// Projesiz plana izin veren seçim (tek adımlı hesap ve kaydetme): boş liste geçerlidir, "proje ya da yük" kuralı
+    /// komutta ayrıca denetlenir. Sınır ve kimlik kuralları <see cref="ProjeSecimi{T}"/> ile aynıdır; null liste 400 olur.
+    /// </summary>
+    public static void ProjesizOlabilenProjeSecimi<T>(this IRuleBuilderInitial<T, List<int>> kural) =>
+        kural.Cascade(CascadeMode.Stop).NotNull().WithMessage("Proje listesi eksik.")
+            .Must(p => p.Distinct().Count() <= YuklemePlaniKurali.EnFazlaProje).WithMessage(YuklemePlaniBaslikValidator.ProjeSayisiMesaji)
+            .Must(p => p.All(id => id > 0)).WithMessage("Proje kimliği geçersiz.");
 }
 
 /// <summary>
@@ -112,7 +122,11 @@ public sealed class PlanSandikYukuDtoValidator : AbstractValidator<PlanSandikYuk
 
 public sealed class YuklemePlaniOlusturCommandValidator : AbstractValidator<YuklemePlaniOlusturCommand>
 {
-    public YuklemePlaniOlusturCommandValidator() => Include(new YuklemePlaniBaslikValidator());
+    public YuklemePlaniOlusturCommandValidator()
+    {
+        Include(new YuklemePlaniBaslikValidator());
+        RuleFor(x => x.ProjeIdleri).ProjeSecimi();
+    }
 }
 
 public sealed class YuklemePlaniKaydetCommandValidator : AbstractValidator<YuklemePlaniKaydetCommand>
@@ -125,6 +139,10 @@ public sealed class YuklemePlaniKaydetCommandValidator : AbstractValidator<Yukle
         RuleFor(x => x.PlanId).GreaterThan(0).WithMessage("Plan seçilmelidir.");
         RuleFor(x => x.BeklenenRevizyonNo).GreaterThan(0).WithMessage("Planın revizyon numarası eksik; sayfayı yenileyin.");
         Include(new YuklemePlaniBaslikValidator());
+        // Projesiz plan (tek adımlı hesapla aynı kural) ancak elle yüklerle kaydedilir.
+        RuleFor(x => x.ProjeIdleri).ProjesizOlabilenProjeSecimi();
+        RuleFor(x => x).Must(x => YuklemePlaniKurali.ProjeYaDaYukVar(x.ProjeIdleri, x.ManuelYukler?.Count ?? 0))
+            .WithMessage(YuklemePlaniKurali.ProjeYaDaYukGerekliMesaji).When(x => x.ProjeIdleri != null && x.ManuelYukler != null);
         RuleFor(x => x.RevizyonAciklamasi).MaximumLength(YuklemePlaniKurali.AciklamaEnFazla)
             .WithMessage($"Revizyon açıklaması en fazla {YuklemePlaniKurali.AciklamaEnFazla} karakter olabilir.");
         // Gövdede açık null gelen liste 500 değil doğrulama hatası olur (boş liste "araç yok" demektir).
@@ -253,6 +271,16 @@ internal static class EkipmanDosyaKurallari
 public sealed class EkipmanIceAktarOnizleQueryValidator : AbstractValidator<EkipmanIceAktarOnizleQuery>
 {
     public EkipmanIceAktarOnizleQueryValidator()
+    {
+        RuleFor(x => x.DosyaAdi).Must(EkipmanDosyaKurallari.UzantiGecerli).WithMessage(EkipmanDosyaKurallari.UzantiMesaji);
+        RuleFor(x => x.DosyaBoyutu).Must(EkipmanDosyaKurallari.BoyutGecerli).WithMessage(EkipmanDosyaKurallari.BoyutMesaji);
+    }
+}
+
+/// <summary>Excel yük dosyası: ekipman içe aktarımıyla aynı dosya kuralları (.xlsx, boş değil, en fazla 10 MB).</summary>
+public sealed class PlanYukExcelOnizleQueryValidator : AbstractValidator<PlanYukExcelOnizleQuery>
+{
+    public PlanYukExcelOnizleQueryValidator()
     {
         RuleFor(x => x.DosyaAdi).Must(EkipmanDosyaKurallari.UzantiGecerli).WithMessage(EkipmanDosyaKurallari.UzantiMesaji);
         RuleFor(x => x.DosyaBoyutu).Must(EkipmanDosyaKurallari.BoyutGecerli).WithMessage(EkipmanDosyaKurallari.BoyutMesaji);

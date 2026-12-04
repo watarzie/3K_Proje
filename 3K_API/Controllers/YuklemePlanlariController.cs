@@ -1,8 +1,10 @@
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using _3K.Application.Features.YuklemePlanlamaIslemleri.Commands;
 using _3K.Application.Features.YuklemePlanlamaIslemleri.Queries;
+using _3K.Core.Models;
 using _3K_API.Extensions;
 
 namespace _3K_API.Controllers
@@ -13,6 +15,10 @@ namespace _3K_API.Controllers
     [Route("api/yukleme-planlari")]
     public sealed class YuklemePlanlariController(IMediator mediator) : ControllerBase
     {
+        // Excel yük dosyası ekipman kitaplığıyla aynı sınırdadır: dosya (10 MB) ve form başlıkları kadar; daha büyüğü
+        // tamponlanmadan reddedilir.
+        private const long DosyaGovdeSiniri = EkipmanKitapligiKurali.DosyaEnFazlaBayt + 1024 * 1024;
+
         /// <summary>Taşıma aileleri, yük türleri ve lokasyonlar.</summary>
         [HttpGet("tanimlar")]
         public async Task<ActionResult> Tanimlar(CancellationToken ct) =>
@@ -93,10 +99,37 @@ namespace _3K_API.Controllers
         public async Task<ActionResult> YukOnizleme([FromBody] PlanYukOnizlemeQuery query, CancellationToken ct) =>
             (await mediator.Send(query, ct)).ToActionResult();
 
+        /// <summary>Excel ile toplu yük girişinin boş şablonu.</summary>
+        [HttpGet("yuk-sablonu")]
+        public async Task<IActionResult> YukSablonu(CancellationToken ct) =>
+            (await mediator.Send(new PlanYukSablonuQuery(), ct)).ToFileResult();
+
+        /// <summary>
+        /// Excel yük dosyasının önizlemesi: satırları elle yük kurallarıyla denetler, yazmaz. Sorun varsa yük dönmez,
+        /// sorunlar satır numarasıyla listelenir.
+        /// </summary>
+        [HttpPost("yuk-excel/onizle")]
+        [RequestSizeLimit(DosyaGovdeSiniri)]
+        [EnableRateLimiting(ApiServiceCollectionExtensions.DosyaYuklemeRateLimitPolicy)]
+        public async Task<ActionResult> YukExcelOnizle(IFormFile dosya, CancellationToken ct)
+        {
+            if (dosya == null || dosya.Length == 0)
+                return BadRequest(new { message = "Dosya seçilmedi." });
+
+            await using var akis = dosya.OpenReadStream();
+            return (await mediator.Send(new PlanYukExcelOnizleQuery
+            {
+                Dosya = akis,
+                DosyaAdi = dosya.FileName,
+                DosyaBoyutu = dosya.Length
+            }, ct)).ToActionResult();
+        }
+
         /// <summary>
         /// Tek adımlı plan hesabı: proje, sandık seçimleri, aile/tip, yükleme yeri tercihi ve yükler arası boşlukla planı kurar ve
         /// yerleşimi hesaplar; sonuç tek revizyondur. planId yoksa aynı projelerin en son planına (o da yoksa yeni plana)
-        /// yazılır; planId verildiyse arada başka biri hesapladıysa 409.
+        /// yazılır; proje seçilmeyen (yalnız elle/Excel yüklü) hesap her seferinde yeni plan açar. planId verildiyse arada
+        /// başka biri hesapladıysa 409.
         /// </summary>
         [HttpPost("yerlesim-hesapla")]
         public async Task<ActionResult> PlanHesapla([FromBody] YuklemePlaniPlanHesaplaCommand command, CancellationToken ct) =>

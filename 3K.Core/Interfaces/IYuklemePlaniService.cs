@@ -37,7 +37,7 @@ public interface IYuklemePlaniService
     /// Tek adımlı plan hesabı (saha geri bildirimi 19.11.2026 madde 5): planı (yoksa açar) seçilen projelerin güncel
     /// sandıklarıyla, kullanıcının sandık seçimleri, aile/tip, yükleme yeri tercihi ve yükler arası boşlukla yeniden kurar ve yerleşimi
     /// aynı revizyonda yazar. Plan verilmezse aynı proje kümesinin en son planına yazılır (elle yükler eşleşmeyi
-    /// etkilemez). Elle yük listesi gönderilirse önceki elle yüklerin yerine o yazılır, gönderilmezse öncekiler korunur.
+    /// etkilemez); proje kümesi boşsa (projesiz hesap) her seferinde "Projesiz yükler" adlı yeni plan açılır. Elle yük listesi gönderilirse önceki elle yüklerin yerine o yazılır, gönderilmezse öncekiler korunur.
     /// Kaydedilecek yerleşim yoksa (hesaplanabilir yük yok) ya da elle yük reddedilirse hiçbir şey yazılmaz.
     /// </summary>
     Task<YuklemePlaniDetayi> PlanHesaplaAsync(YuklemePlaniHesaplaModel model, int? kullaniciId, CancellationToken cancellationToken);
@@ -47,6 +47,15 @@ public interface IYuklemePlaniService
     /// değiştirmez. Proje bulunamazsa 404.
     /// </summary>
     Task<PlanYukOnizlemesi> YukOnizlemeAsync(IReadOnlyList<int> projeIdleri, CancellationToken cancellationToken);
+
+    /// <summary>Excel ile toplu yük girişinin boş şablonu (Yukler ve Aciklama sayfaları).</summary>
+    Task<byte[]> YukSablonuAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Excel yük dosyasını okur (yük türü adları kimliğe çevrilir); durum değiştirmez. Satır kuralları ve "hepsi ya da
+    /// hiçbiri" kararı çağıranındır.
+    /// </summary>
+    Task<PlanYukExcelOkumasi> YukExcelOkuAsync(Stream dosya, CancellationToken cancellationToken);
 
     /// <summary>Elle yerleşimi kaydetmeden denetler (sürükle-bırak sonrası anlık kontrol, isterler 22).</summary>
     Task<PlanYerlesimi> ElleDenetleAsync(int planId, IReadOnlyList<ElleAracModeli> araclar, CancellationToken cancellationToken);

@@ -8,6 +8,39 @@ koşum sayıları tarihsel kayıttır; depo dışında yönetilen 02–04 SQL'le
 bugünkü halini veya canlıda elle uygulanmasını doğrulamaz. Bu geçiş için
 ayrı staging provası ve DBA doğrulaması gerekir.
 
+## Yükleme planı: projesiz plan ve Excel ile yük girişi (YP-01–YP-02) — 4 Aralık 2026
+
+Değişiklik henüz commit edilmedi: arka uç `feature/grid-nakliye` dalında. Ön yüz bu işte yapılmadı. Şema ve izin değişmedi.
+
+**Davranış.**
+- **Projesiz hesap:** Proje seçmeden yalnız elle ya da Excel yükleriyle hesap yapılır. `planId`'siz her projesiz hesap "Projesiz yükler" adlı yeni plan açar; `planId` ve `beklenenRevizyonNo` ile yeniden hesap aynı plana revizyon yazar. Proje de yük de yoksa 400. Kaydetme de projesiz planı kabul eder; oluşturma ve yük önizlemesi en az bir proje ister.
+- **Excel girişi:** `GET api/yukleme-planlari/yuk-sablonu` (R) ve `POST .../yuk-excel/onizle` (W) eklendi. Önizleme satırları elle yük kurallarıyla denetler ve kaydetmez. Hepsi ya da hiçbiri: tek sorunda yük dönmez, sorunlar satır numarasıyla listelenir.
+- **Güvenlik ve sağlamlık (inceleme düzeltmeleri):** Dosya açılmadan zip girdileri taranır (açılmış toplam > 100 MB ya da 1 MB'tan büyük girdide oran > 100 → "Dosya okunamadı…"; ekipman içe aktarımında da). Sorun mesajı ve `kod` alanındaki hücre metni 50 karakter + "…"; sorun listesi ilk 200 + "… ve N sorun daha." özeti. Önizleme ucunda kullanıcı başına 20/dk (`dosya-yukleme`, 429). Formül, #REF!, DOĞRU/YANLIŞ ve tarih hücresi 500 yerine satır numaralı sorun. Kod tekrarı tr-TR harf duyarsız. Kaydetmenin projeli planı projesize çevirebilmesi katalogda yazıldı (kod değişmedi).
+
+- [YuklemePlanlamaTests](../../3K.Application.Tests/YuklemePlanlamaTests.cs) (bellek içi):
+  - Altı yeni metot: Excel okuma (Türkçe sayı, boş satır, yük türü, E/H ve bayraklar), hepsi ya da hiçbiri ve satır numaralı sorunlar, eksik sütun ve bozuk dosya, toplam adet sınırı, şablon ve indirme, Excel izin kuralı ve projesiz kaydetme doğrulaması.
+  - İnceleme düzeltmeleri için dört yeni metot: `ExcelYuk_SikistirmaBombasiAcilmaz_EkipmanDaAyniKural`, `ExcelYuk_FormulHataVeMantiksalHucreSorunOlur`, `ExcelYuk_KodTekrariTurkceHarfDuyarsiz`, `ExcelYuk_UzunMetinKisalir_SorunListesiSinirli`.
+  - Projesiz karara göre güncellenen beklentiler: `PlanHesapla_ElleYukDogrulamasi_KaydetmeIleAyniKurallarVeSinir`, `YukOnizleme_ProjeSecimiHesaplaIleAyniKural`, `KaydetDogrulamasi_NullListeler_IstisnaYerineHata` ("Proje listesi eksik.") ve `OtomatikPlanAdi_ProjeNumaralari`. İzin listesine iki yeni istek eklendi.
+- [HizSiniriTests](../../3K.Application.Tests/HizSiniriTests.cs): uç politikası listesine `dosya-yukleme` eklendi (`UcPolitikalari_YalnizGirisIkiFaktorVeDosyaYukleme`, önizleme ucundaki attribute dahil); `DosyaYukleme_KullaniciBasina20` ve 429 mesajı için yeni `InlineData`.
+- [YuklemePlanlamaPostgresTests](../../3K.Application.Tests/YuklemePlanlamaPostgresTests.cs) (izole PostgreSQL): `Postgres_PlanHesapla_ProjesizYuklerVeExcel` şunları sınar:
+  - Excel okuması lookup'tan eşler ve kayıt yazmaz.
+  - İki projesiz hesap iki ayrı plan açar; `planId` ile R2 yazılır, eski revizyonla 409; projeli hesap projesiz planla eşleşmez.
+  - Ret durumunda plan, revizyon ve yük satırı yazılmaz.
+  - Projesiz planın PDF'leri, plan listesi ve araç yükleme oturumu çalışır.
+
+**Koşum (Release, 4 Aralık 2026):**
+- Filtre `FullyQualifiedName~YuklemePlanlama` (`dotnet test ... -c Release --no-build`), PostgreSQL'siz: 90 test seçildi; 78 başarılı, 0 başarısız, 12 atlanan (PostgreSQL vakaları).
+- `postgres-test` skill'iyle izole sunucuda filtre `FullyQualifiedName~YuklemePlanlamaPostgresTests`: 12 başarılı, 0 başarısız, 0 atlanan.
+- Komşu sınıflar `ApiYanitSozlesmesiTests`, `DisaAktarimHizSiniriTests`, `HizSiniriTests`, `ServerAuthorizationRegressionTests`, `IsHatasiLoglamaBehaviorTests`, `ElleYerlesimTests`, `YuklemePlaniRaporTests` ve `AracYuklemeTests` birlikte koşuldu: 227 başarılı, 0 başarısız.
+- Kural–test eşleme doğrulayıcısı (`scripts/test/Test-IsKuraliEslemesi.ps1`): 606 kural doğrulandı (YP-01, YP-02 dahil).
+- İnceleme düzeltmelerinden sonra filtre `FullyQualifiedName~YuklemePlanlama|FullyQualifiedName~EkipmanKitapligi|FullyQualifiedName~HizSiniri` (ekipman Excel testleri `YuklemePlanlamaTests` içindedir; `EkipmanKitapligi` adlı sınıf yok): 110 test seçildi; 98 başarılı, 0 başarısız, 12 atlanan (PostgreSQL vakaları). `postgres-test` ile `FullyQualifiedName~YuklemePlanlamaPostgresTests`: 12 başarılı, 0 atlanan (iki koşu); eşleme doğrulayıcısı 606 kural.
+
+**Koşulmayanlar ve açık kalanlar:**
+- Tam paketler (.NET ve ön yüz) koşulmadı.
+- HTTP multipart bağlaması, gövde sınırı ve önizleme ucundaki 429'un HTTP hattında dönmesi testsiz (politika ve bölümleme birim testiyle).
+- Eşzamanlı iki projesiz hesapta plan numarası çakışmasının 409'u testsiz.
+- Projesiz plana sonradan proje eklenince adın proje numarasına dönmesi testsiz.
+
 ## Grid Nakliye, Faz 5 — 3 Aralık 2026: irsaliye Grid Sahası'ndan, sefer = irsaliye (GN-14–GN-42)
 
 Değişiklik henüz commit edilmedi: arka uç ve ön yüz `feature/grid-nakliye` dalında (arka uç `679fafe` üzerinde).

@@ -387,6 +387,31 @@ public sealed class PlanYukOnizlemesi
 }
 
 /// <summary>
+/// Excel yük dosyasının okunmuş bir satırı (saha isteği, 4 Aralık 2026). Yük türü kimliğe çevrilmiştir; E/H sütunları boşsa
+/// null'dır (yük türünün varsayılanı uygulanır). <see cref="UsteKonabilirMi"/> "başka yükün üstüne konabilir",
+/// <see cref="AltaKalabilirMi"/> "üstüne yük konabilir" sütunudur (motorun istif kuralındaki anlam).
+/// </summary>
+public sealed record PlanYukExcelSatiri(
+    int Satir,
+    string Kod,
+    string? Aciklama,
+    decimal BoyMm,
+    decimal EnMm,
+    decimal YukseklikMm,
+    decimal BrutKg,
+    int Adet,
+    int YukTuruId,
+    bool? DondurulebilirMi,
+    bool? UsteKonabilirMi,
+    bool? AltaKalabilirMi);
+
+/// <summary>Excel yük dosyasındaki sorun; dosya düzeyindeki sorunda satır boştur.</summary>
+public sealed record PlanYukExcelSorunu(int? Satir, string? Kod, string Mesaj);
+
+/// <summary>Excel yük dosyasının okuması: satırlar ve sorunlar (sorun varsa çağıran hiçbir satırı kullanmaz).</summary>
+public sealed record PlanYukExcelOkumasi(IReadOnlyList<PlanYukExcelSatiri> Satirlar, IReadOnlyList<PlanYukExcelSorunu> Sorunlar);
+
+/// <summary>
 /// Taşıma ailesinin tipi. <see cref="OtomatikSecilir"/>: tip seçilmeyen planda da kullanılır (sadelik sırası var);
 /// değilse (Reefer, Pallet Wide, frigo) yalnız açıkça seçilince.
 /// </summary>

@@ -67,6 +67,7 @@ public sealed class HizSiniriTests
     [Theory]
     [InlineData(ApiServiceCollectionExtensions.LoginRateLimitPolicy, "doğrulama")]
     [InlineData(ApiServiceCollectionExtensions.TwoFactorRateLimitPolicy, "doğrulama")]
+    [InlineData(ApiServiceCollectionExtensions.DosyaYuklemeRateLimitPolicy, "dosya yüklendi")]
     [InlineData(null, "Çok fazla istek")]
     public void Ret_MesajiTurkceVePolitikayaGore(string? politika, string beklenen)
     {
@@ -77,11 +78,11 @@ public sealed class HizSiniriTests
     }
 
     /// <summary>
-    /// Uç politikası yalnız giriş ve 2FA içindir; kaldırılmış ya da tanımsız bir politika adı kalmaz (dosya uçları
-    /// attribute değil, MediatR hattındaki dışa aktarım sınırıyla korunur).
+    /// Uç politikaları giriş, 2FA ve dosya yükleme önizlemesidir; kaldırılmış ya da tanımsız bir politika adı kalmaz
+    /// (dosya indirme uçları attribute değil, MediatR hattındaki dışa aktarım sınırıyla korunur).
     /// </summary>
     [Fact]
-    public void UcPolitikalari_YalnizGirisVeIkiFaktor()
+    public void UcPolitikalari_YalnizGirisIkiFaktorVeDosyaYukleme()
     {
         var politikalar = typeof(AuthController).Assembly.GetTypes()
             .Where(t => typeof(ControllerBase).IsAssignableFrom(t))
@@ -91,11 +92,30 @@ public sealed class HizSiniriTests
             .ToHashSet();
 
         Assert.Equal(
-            [ApiServiceCollectionExtensions.LoginRateLimitPolicy, ApiServiceCollectionExtensions.TwoFactorRateLimitPolicy],
+            [ApiServiceCollectionExtensions.LoginRateLimitPolicy, ApiServiceCollectionExtensions.DosyaYuklemeRateLimitPolicy,
+                ApiServiceCollectionExtensions.TwoFactorRateLimitPolicy],
             politikalar.Order());
         Assert.Equal(
             ApiServiceCollectionExtensions.LoginRateLimitPolicy,
             typeof(AuthController).GetMethod(nameof(AuthController.Login))!.GetCustomAttribute<EnableRateLimitingAttribute>()!.PolicyName);
+        Assert.Equal(
+            ApiServiceCollectionExtensions.DosyaYuklemeRateLimitPolicy,
+            typeof(YuklemePlanlariController).GetMethod(nameof(YuklemePlanlariController.YukExcelOnizle))!
+                .GetCustomAttribute<EnableRateLimitingAttribute>()!.PolicyName);
+    }
+
+    /// <summary>
+    /// Dosya yükleme önizlemesi kullanıcı başına dakikada 20'dir; aynı IP'deki başka kullanıcının kotası ayrıdır,
+    /// oturumsuz istek IP kovasına düşer.
+    /// </summary>
+    [Fact]
+    public void DosyaYukleme_KullaniciBasina20()
+    {
+        using var yukleme = PartitionedRateLimiter.Create<HttpContext, string>(c =>
+            HizSiniriBolumleri.KullaniciBasina(c, HizSiniriBolumleri.DosyaYuklemeDakikaLimiti));
+        Assert.Equal(20, Tuket(yukleme, Istek("10.0.0.1", kullaniciId: 1)));
+        Assert.True(yukleme.AttemptAcquire(Istek("10.0.0.1", kullaniciId: 2)).IsAcquired);
+        Assert.Equal(20, Tuket(yukleme, Istek("10.0.0.1")));
     }
 
     [Fact]
