@@ -200,6 +200,32 @@ namespace _3K_API.Controllers
             return result.ToActionResult();
         }
 
+        /// <summary>Sandığın malzeme listesi (C-19): satırlar, düzenlenebilirlik ve nedeni, kaydetmede gönderilecek sürüm.</summary>
+        [HttpGet("{sandikId}/malzemeler")]
+        public async Task<ActionResult> GetMalzemeler(int sandikId, CancellationToken cancellationToken)
+        {
+            var result = await _mediator.Send(new GetSandikMalzemeleriQuery { SandikId = sandikId }, cancellationToken);
+            return result.ToActionResult();
+        }
+
+        /// <summary>Sandığın bütün malzeme listesini kaydeder (ekle/güncelle/sil); sürüm güncel değilse 409.</summary>
+        [HttpPut("{sandikId}/malzemeler")]
+        public async Task<ActionResult> MalzemeleriKaydet(int sandikId, [FromBody] SandikMalzemeleriKaydetCommand command,
+            CancellationToken cancellationToken)
+        {
+            command.SandikId = sandikId;
+            var result = await _mediator.Send(command, cancellationToken);
+            return result.ToActionResult();
+        }
+
+        /// <summary>Daha önce girilmiş malzeme adları (en sık kullanılan önce, en fazla 20); yazım birliği için öneri.</summary>
+        [HttpGet("malzeme-adlari")]
+        public async Task<ActionResult> GetMalzemeAdlari([FromQuery] string? arama, CancellationToken cancellationToken)
+        {
+            var result = await _mediator.Send(new GetSandikMalzemeAdlariQuery { Arama = arama }, cancellationToken);
+            return result.ToActionResult();
+        }
+
         /// <summary>Sandığın açılış/kapanış zaman çizelgesi (en yeniden eskiye).</summary>
         [HttpGet("{sandikId}/durum-gecmisi")]
         public async Task<ActionResult> GetDurumGecmisi(int sandikId, CancellationToken cancellationToken)

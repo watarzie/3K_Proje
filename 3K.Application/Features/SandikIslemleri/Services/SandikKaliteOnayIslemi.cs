@@ -57,6 +57,16 @@ namespace _3K.Application.Features.SandikIslemleri.Services
             if (bayatKapandi)
                 await unitOfWork.SaveChangesAsync(cancellationToken);
 
+            // Onaylanan sandıkların malzeme satırları (C-19) bu transaction'da okunur ve sayısı harekete yazılır. Okuma
+            // yarış korumasıdır: malzeme kaydı da onay tablosunu okur; aynı sandığa eşzamanlı onay ile malzeme yazımından
+            // (danışma kilidini bekleyenin anlık görüntüsü kilitten öncedir) sonra commit eden Serializable denetimiyle
+            // 409 alır. Böylece onay, onaylanırken değişen bir malzeme listesiyle kalmaz.
+            var onaylananIdler = onaylanacaklar.Select(s => s.Id).ToList();
+            var malzemeSayilari = (await unitOfWork.GetRepository<SandikMalzemeKullanimi>()
+                    .FindAsync(m => onaylananIdler.Contains(m.SandikId)))
+                .GroupBy(m => m.SandikId)
+                .ToDictionary(g => g.Key, g => g.Count());
+
             // Onaylar ve hareket kayıtları tek kaydetmede yazılır (toplu onayda sandık başına ayrı kaydetme yok).
             var hareketRepo = unitOfWork.GetRepository<HareketGecmisi>();
             foreach (var sandik in onaylanacaklar)
@@ -79,7 +89,8 @@ namespace _3K.Application.Features.SandikIslemleri.Services
                     ReferansId = sandik.Id.ToString(),
                     ReferansMetni = $"No: {sandik.SandikNo}",
                     Islem = toplu ? "Toplu Sandık Kalite Onayı" : "Sandık Kalite Onayı",
-                    Aciklama = $"Sandık {sandik.SandikNo} kalite kontrolden onaylandı."
+                    Aciklama = $"Sandık {sandik.SandikNo} kalite kontrolden onaylandı." +
+                        (malzemeSayilari.TryGetValue(sandik.Id, out var malzemeSayisi) ? $" Malzeme: {malzemeSayisi} kalem." : string.Empty)
                 });
             }
             await unitOfWork.SaveChangesAsync(cancellationToken);

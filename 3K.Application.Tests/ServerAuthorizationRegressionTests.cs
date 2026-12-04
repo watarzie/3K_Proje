@@ -553,6 +553,73 @@ public class ServerAuthorizationRegressionTests
         Assert.Equal(0, fixture.Executed);
     }
 
+    /// <summary>
+    /// Sandık malzeme kullanımı (C-19): listeyi görmek ve proje malzeme raporu sandığın/projenin gerçek tipinin 3K/sandık
+    /// okuma izni ile sandik-malzeme-kullanimi R'yi birlikte ister; kaydetme aynı tip iznini ve malzeme W'sini ister. Yalnız
+    /// malzeme izni, Grid izni ya da başka tipin izni açmaz. Proje tipi kayıttan okunur.
+    /// </summary>
+    [Theory]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.UcKModulu, YetkiTipi.R, YetkiTipi.R, true, false)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.Yonetimi, YetkiTipi.R, YetkiTipi.W, true, true)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.UcKModulu, YetkiTipi.W, null, false, false)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.MalzemeKullanimi, YetkiTipi.W, null, false, false)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.GridModulu, YetkiTipi.W, YetkiTipi.W, false, false)]
+    [InlineData(ProjeTipi.Saha, YetkiKodlari.Saha.UcKModulu, YetkiTipi.R, YetkiTipi.W, true, true)]
+    [InlineData(ProjeTipi.Saha, YetkiKodlari.Saha.Sandiklar, YetkiTipi.R, YetkiTipi.R, true, false)]
+    [InlineData(ProjeTipi.Saha, YetkiKodlari.Sandik.UcKModulu, YetkiTipi.W, YetkiTipi.W, false, false)]
+    [InlineData(ProjeTipi.Yedek, YetkiKodlari.Yedek.Sandiklar, YetkiTipi.R, YetkiTipi.W, true, true)]
+    [InlineData(ProjeTipi.Yedek, YetkiKodlari.Saha.Sandiklar, YetkiTipi.W, YetkiTipi.W, false, false)]
+    public async Task SandikMalzeme_TipinOkumaIzniVeMalzemeIzniBirlikteGerekir(
+        ProjeTipi tip, string menu, YetkiTipi seviye, YetkiTipi? malzemeSeviyesi, bool gorur, bool yazar)
+    {
+        var fixture = new Fixture(menu, seviye, ekMenu: malzemeSeviyesi.HasValue ? YetkiKodlari.Sandik.MalzemeKullanimi : null,
+            ekSeviye: malzemeSeviyesi);
+        fixture.Seed(tip);
+
+        var okumalar = new[]
+        {
+            await fixture.Run(new GetSandikMalzemeleriQuery { SandikId = 40 }),
+            await fixture.Run(new GetSandikMalzemeRaporuQuery { ProjeId = 10, Format = "pdf" })
+        };
+        var kaydet = await fixture.Run(new SandikMalzemeleriKaydetCommand { SandikId = 40, Surum = "X" });
+
+        Assert.All(okumalar, s =>
+        {
+            if (gorur) Assert.True(s.IsSuccess, s.Error?.Message);
+            else Assert.Equal(403, s.StatusCode);
+        });
+        if (yazar) Assert.True(kaydet.IsSuccess, kaydet.Error?.Message);
+        else Assert.Equal(403, kaydet.StatusCode);
+        Assert.Equal((gorur ? 2 : 0) + (yazar ? 1 : 0), fixture.Executed);
+        if (yazar)
+            Assert.Contains(fixture.Roles.Calls, c => c == (YetkiKodlari.Sandik.MalzemeKullanimi, YetkiTipi.W));
+    }
+
+    [Fact]
+    public async Task SandikMalzeme_OlmayanSandikVeProje403()
+    {
+        var fixture = new Fixture(YetkiKodlari.Sandik.UcKModulu, YetkiTipi.W, ekMenu: YetkiKodlari.Sandik.MalzemeKullanimi);
+        fixture.Seed(ProjeTipi.Normal);
+
+        Assert.Equal(403, (await fixture.Run(new GetSandikMalzemeleriQuery { SandikId = 999 })).StatusCode);
+        Assert.Equal(403, (await fixture.Run(new SandikMalzemeleriKaydetCommand { SandikId = 999, Surum = "X" })).StatusCode);
+        Assert.Equal(403, (await fixture.Run(new GetSandikMalzemeRaporuQuery { ProjeId = 999, Format = "excel" })).StatusCode);
+        Assert.Equal(0, fixture.Executed);
+    }
+
+    [Theory]
+    [InlineData(YetkiTipi.W, true)]
+    [InlineData(YetkiTipi.R, false)]
+    public async Task SandikMalzemeAdlari_MalzemeYazmaIzniIster(YetkiTipi seviye, bool izinli)
+    {
+        var fixture = new Fixture(YetkiKodlari.Sandik.MalzemeKullanimi, seviye);
+
+        var sonuc = await fixture.Run(new GetSandikMalzemeAdlariQuery { Arama = "çivi" });
+
+        if (izinli) Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
+        else Assert.Equal(403, sonuc.StatusCode);
+    }
+
     [Fact]
     public async Task OnayBaglami_YalnizOnayOperasyonunuYurutur_RolGuncellemeyiAtlatamaz()
     {

@@ -62,7 +62,12 @@ namespace _3K.Application.Common
         ProjectDelete, PlannedShipmentDate, CrateReport, ActualPackingReport, UcKCrateReport, ProjectUnlock, ProjectCreate,
         MissingItemsReport, ProductInfoWrite,
         /// <summary>Sandık kalite onayı: tipin 3K/sandık izni (okuma seviyesiyle); kalite onayı izni ayrıca AND'lenir.</summary>
-        CrateQualityApproval
+        CrateQualityApproval,
+        /// <summary>
+        /// Sandık malzeme kullanımı (C-19): tipin 3K/sandık izni (okuma seviyesiyle); sandik-malzeme-kullanimi izni
+        /// istenen seviyede (R görme, W kaydetme) ayrıca AND'lenir.
+        /// </summary>
+        CrateMaterialUsage
     }
 
     public sealed record MenuPermissionGroup(

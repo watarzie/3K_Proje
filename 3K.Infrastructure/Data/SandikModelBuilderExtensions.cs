@@ -320,6 +320,32 @@ internal static class SandikModelBuilderExtensions
                 .OnDelete(DeleteBehavior.Restrict);
         });
 
+        modelBuilder.Entity<SandikMalzemeKullanimi>(e =>
+        {
+            e.ToTable("SandikMalzemeKullanimlari", table =>
+            {
+                table.HasCheckConstraint("CK_SandikMalzemeKullanimlari_Miktar", "\"Miktar\" > 0");
+                table.HasCheckConstraint("CK_SandikMalzemeKullanimlari_MalzemeAdi", "btrim(\"MalzemeAdi\") <> ''");
+            });
+            e.Property(p => p.MalzemeAdi).HasMaxLength(SandikMalzemeKurali.AdEnFazlaUzunluk).IsRequired();
+            e.Property(p => p.Aciklama).HasMaxLength(SandikMalzemeKurali.AciklamaEnFazlaUzunluk);
+            e.Property(p => p.Miktar).HasPrecision(18, 4);
+            // Sandığın listesi bu indeksle okunur ve kalite onayı da sandığın satırlarını bu indeksle okur.
+            e.HasIndex(p => p.SandikId);
+            e.HasIndex(p => p.BirimId);
+
+            // Sandığın kendi alt satırlarıdır (SandikIcerik gibi): sandık silinince satırları da silinir.
+            e.HasOne(p => p.Sandik)
+                .WithMany()
+                .HasForeignKey(p => p.SandikId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            e.HasOne(p => p.BirimLookup)
+                .WithMany()
+                .HasForeignKey(p => p.BirimId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
         // Sandik (1) - SandikIcerik (1..*)
         modelBuilder.Entity<Sandik>()
             .HasMany(s => s.SandikIcerikleri)

@@ -85,6 +85,12 @@ public static class YetkiKodlari
         /// okuma izniyle birlikte istenir (kenar menüde görünmeyen kök düğüm).
         /// </summary>
         public const string GridSandikKapat = "grid-sandik-kapat";
+        /// <summary>
+        /// Sandık malzeme kullanımı (C-19): R sandığa girilen malzemeleri (ad, miktar, birim) ve proje malzeme raporunu
+        /// görür, W girer ve düzenler. Proje tipinden bağımsız tek izin; sandığın gerçek proje tipinin 3K/sandık okuma
+        /// izniyle birlikte istenir (kenar menüde görünmeyen kök düğüm).
+        /// </summary>
+        public const string MalzemeKullanimi = "sandik-malzeme-kullanimi";
     }
 
     public static class Stok

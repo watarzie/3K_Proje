@@ -29,6 +29,14 @@ namespace _3K.Core.Models
         public const string EszamanliOnayMesaji = "Sandık bu sırada başka bir kullanıcı tarafından onaylandı.";
 
         /// <summary>
+        /// Onay komutunun serileştirme hatası (409): aynı sandığa eşzamanlı onay da olabilir, malzeme listesi değişikliği
+        /// (C-19) de; PostgreSQL hangisi olduğunu söylemez. Gerçekten başkası onayladığında (açık onay benzersiz indeksi)
+        /// <see cref="EszamanliOnayMesaji"/> verilir.
+        /// </summary>
+        public const string EszamanliDegisiklikMesaji =
+            "Sandık bu sırada değişti (kalite onayı ya da malzeme listesi); ekranı yenileyip tekrar deneyin.";
+
+        /// <summary>
         /// Onay geçerli mi: kayıt açık, sandık Kapandı ya da Sevk edildi ve onayın taşıdığı kapanma tarihi sandığın şimdiki
         /// kapanma tarihiyle aynı. Eski kapanışlarda kapanma tarihi bilinmeyebilir; ikisi de boşsa aynı sayılır.
         /// </summary>

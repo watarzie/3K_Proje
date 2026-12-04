@@ -118,7 +118,7 @@ public sealed class SandikKaliteOnayHandlerTests
     }
 
     [Fact]
-    public async Task Onayla_SerilestirmeCakismasi_AyniOzel409()
+    public async Task Onayla_SerilestirmeCakismasi_GenelDegisiklik409()
     {
         var cakisma = new ConcurrencyConflictException("Kayıtlar eşzamanlı başka bir işlem tarafından değiştirildi.", new InvalidOperationException());
         // Bellek UoW geri almaz; iki istek ayrı kurguda çalışır.
@@ -132,8 +132,9 @@ public sealed class SandikKaliteOnayHandlerTests
         var toplu = await new TopluSandikKaliteOnaylaCommandHandler(new KaydetmedeHata(k2.Uow, cakisma), new OrtakUser())
             .Handle(new TopluSandikKaliteOnaylaCommand { ProjeId = ProjeId, SandikIds = [1] }, default);
 
+        // Serileştirme hatası eşzamanlı onaydan da malzeme değişikliğinden (C-19) de gelebilir: "başkası onayladı" denmez.
         Assert.All(new Result[] { tekil, toplu }, s =>
-            Assert.Equal((409, SandikKaliteOnayKurali.EszamanliOnayMesaji), (s.StatusCode, s.Error!.Message)));
+            Assert.Equal((409, SandikKaliteOnayKurali.EszamanliDegisiklikMesaji), (s.StatusCode, s.Error!.Message)));
     }
 
     [Fact]

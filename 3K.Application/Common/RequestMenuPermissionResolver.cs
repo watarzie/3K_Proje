@@ -179,6 +179,14 @@ public sealed class RequestMenuPermissionResolver(IUnitOfWork unitOfWork, IReadQ
             KaliteOnayi: true),
         SandikKaliteOnayiKaldirCommand x => new(ProjectMenuOperation.CrateQualityApproval, YetkiTipi.R, SandikIds: [x.SandikId],
             KaliteOnayi: true),
+        // Sandık malzeme kullanımı (C-19): kalite onayı kalıbı — tipin 3K/sandık R'si ve ayrı sandik-malzeme-kullanimi
+        // (görme ve rapor R, kaydetme W) AND; proje tipi DB'den. Rapor da malzeme verisi olduğu için aynı R'yi ister.
+        GetSandikMalzemeleriQuery x => new(ProjectMenuOperation.CrateMaterialUsage, YetkiTipi.R, SandikIds: [x.SandikId],
+            MalzemeKullanimi: YetkiTipi.R),
+        SandikMalzemeleriKaydetCommand x => new(ProjectMenuOperation.CrateMaterialUsage, YetkiTipi.R, SandikIds: [x.SandikId],
+            MalzemeKullanimi: YetkiTipi.W),
+        GetSandikMalzemeRaporuQuery x => new(ProjectMenuOperation.CrateMaterialUsage, YetkiTipi.R, x.ProjeId,
+            MalzemeKullanimi: YetkiTipi.R),
         SandikSevkiyatDuzeltmeTopluTamamlaCommand x => new(ProjectMenuOperation.CrateWrite, YetkiTipi.W, x.ProjeId),
         SandikUrunTasiCommand x => new(ProjectMenuOperation.CrateWrite, YetkiTipi.W, x.ProjeId,
             [x.HedefSandikId], IcerikIds: [x.KaynakSandikIcerikId]),
@@ -265,6 +273,9 @@ public sealed class RequestMenuPermissionResolver(IUnitOfWork unitOfWork, IReadQ
         // Grid'den sandık kapatma proje tipinden bağımsız tek koddur; tipin Grid okuma iznine AND grubu olarak eklenir.
         if (spec.GridSandikKapat)
             groups.AddRange(One(K.Sandik.GridSandikKapat, YetkiTipi.W).Groups);
+        // Sandık malzeme kullanımı proje tipinden bağımsız tek koddur; tipin okuma iznine istenen seviyede AND'lenir.
+        if (spec.MalzemeKullanimi is { } malzemeYetkisi)
+            groups.AddRange(One(K.Sandik.MalzemeKullanimi, malzemeYetkisi).Groups);
         // Grid Sahası irsaliyesi sefer ekranının yazma iznini de ister (AND).
         if (spec.GridSeferleriYazma)
             groups.AddRange(One(K.GridNakliye.GridSeferleri, YetkiTipi.W).Groups);
@@ -325,6 +336,8 @@ public sealed class RequestMenuPermissionResolver(IUnitOfWork unitOfWork, IReadQ
                 : Any(yetki, K.Sandik.Yonetimi, K.Proje.AktifProjeler),
             ProjectMenuOperation.MissingItemsReport => One(p.EksikRaporu, yetki),
             ProjectMenuOperation.CrateQualityApproval => Any(yetki, p.UcKModulu, p.Sandiklar),
+            // Kalite onaylayıcının sandığı gördüğü izinlerle aynı küme: malzemeyi kalite onayı ekranında görür.
+            ProjectMenuOperation.CrateMaterialUsage => Any(yetki, p.UcKModulu, p.Sandiklar),
             _ => RequestMenuPermissions.Denied
         };
     }
@@ -349,5 +362,5 @@ public sealed class RequestMenuPermissionResolver(IUnitOfWork unitOfWork, IReadQ
         IReadOnlyCollection<int>? SandikIds = null, IReadOnlyCollection<int>? CekiSatiriIds = null,
         IReadOnlyCollection<int>? IcerikIds = null, IReadOnlyCollection<int>? ProjectIds = null,
         bool SevkSonrasiDuzeltme = false, bool KaliteOnayi = false, IReadOnlyCollection<int>? GridSevkKaydiIds = null,
-        bool GridSeferleriYazma = false, bool GridSandikKapat = false);
+        bool GridSeferleriYazma = false, bool GridSandikKapat = false, YetkiTipi? MalzemeKullanimi = null);
 }

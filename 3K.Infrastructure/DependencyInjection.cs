@@ -159,6 +159,7 @@ public static class DependencyInjection
         services.AddScoped<IStokRaporService, StokRaporService>();
         services.AddScoped<ITalepFormuRaporService, TalepFormuRaporService>();
         services.AddScoped<IUcKSandikDurumRaporService, UcKSandikDurumRaporService>();
+        services.AddScoped<ISandikMalzemeRaporService, SandikMalzemeRaporService>();
     }
 
     /// <summary>Yükleme Simülasyonu ve Araç Planlama: plan ve ekipman kitaplığı.</summary>

@@ -51,9 +51,9 @@ namespace _3K.Application.Features.SandikIslemleri.Commands
             }
             catch (ConcurrencyConflictException)
             {
-                // Serializable'da PostgreSQL okunmuş anahtardaki eşzamanlı ekleme için benzersizlik yerine serileştirme
-                // hatası da verebilir; ikisi de aynı eşzamanlı onaydır.
-                return Result<SandikKaliteOnaySonucDto>.Failure(SandikKaliteOnayKurali.EszamanliOnayMesaji, 409);
+                // Serileştirme hatası eşzamanlı onaydan da, aynı sandığın malzeme listesinin (C-19) değişmesinden de
+                // gelebilir; PostgreSQL hangisi olduğunu söylemez, mesaj ikisini de kapsar.
+                return Result<SandikKaliteOnaySonucDto>.Failure(SandikKaliteOnayKurali.EszamanliDegisiklikMesaji, 409);
             }
         }
     }
@@ -110,9 +110,9 @@ namespace _3K.Application.Features.SandikIslemleri.Commands
             }
             catch (ConcurrencyConflictException)
             {
-                // Serializable'da PostgreSQL okunmuş anahtardaki eşzamanlı ekleme için benzersizlik yerine serileştirme
-                // hatası da verebilir; ikisi de aynı eşzamanlı onaydır.
-                return Result<SandikKaliteOnaySonucDto>.Failure(SandikKaliteOnayKurali.EszamanliOnayMesaji, 409);
+                // Serileştirme hatası eşzamanlı onaydan da, aynı sandığın malzeme listesinin (C-19) değişmesinden de
+                // gelebilir; PostgreSQL hangisi olduğunu söylemez, mesaj ikisini de kapsar.
+                return Result<SandikKaliteOnaySonucDto>.Failure(SandikKaliteOnayKurali.EszamanliDegisiklikMesaji, 409);
             }
         }
     }

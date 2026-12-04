@@ -440,8 +440,13 @@ public sealed class SandikKaliteOnayPostgresTests
                 }
             }
             Assert.True(araya.Yazdi);
+            // Benzersiz indeks ihlali "başkası onayladı" der; serileştirme hatası hangi değişiklik olduğunu bilmez, genel 409'dur.
             if (hata is null)
-                Assert.Equal((409, SandikKaliteOnayKurali.EszamanliOnayMesaji), (sonuc!.StatusCode, sonuc.Error!.Message));
+            {
+                Assert.Equal(409, sonuc!.StatusCode);
+                Assert.Contains(sonuc.Error!.Message,
+                    new[] { SandikKaliteOnayKurali.EszamanliOnayMesaji, SandikKaliteOnayKurali.EszamanliDegisiklikMesaji });
+            }
             var acik = Assert.Single(await k.OnaylarAsync());
             Assert.Null(acik.KaldirmaTarihi);
             // Ret: hareket kaydı da yazılmadı.
