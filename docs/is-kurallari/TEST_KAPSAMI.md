@@ -8,6 +8,17 @@ koşum sayıları tarihsel kayıttır; depo dışında yönetilen 02–04 SQL'le
 bugünkü halini veya canlıda elle uygulanmasını doğrulamaz. Bu geçiş için
 ayrı staging provası ve DBA doğrulaması gerekir.
 
+## Sandık kalite onayı geçmişi (C-17) — 4 Aralık 2026
+
+Yeni salt okunur uç `GET api/sandik/{sandikId}/kalite-onay-gecmisi` (`GetSandikKaliteOnayGecmisiQuery`): sandığın bütün kalite onayı kayıtları en yeni önce, onaylayan/kaldıran adı, kaldırma türü ve gerekçesi, hesaplanan durum (1 Geçerli, 2 Kaldırıldı, 3 Düştü; `SandikKaliteOnayKurali.GecmisDurumu`) ve `GecerliOnayVar`. En fazla 200 kayıt. Yetki yalnız sandığın gerçek tipinin 3K/sandık R'si. Şema ve izin değişmedi.
+
+- [SandikKaliteOnayKuraliTests](../../3K.Application.Tests/SandikKaliteOnayKuraliTests.cs) `GecmisDurumu_KaldirilmisGecerliVeDusmusAyrilir` (yeni): üç durum ve sözleşme sayıları.
+- [SandikKaliteOnayGecmisiHandlerTests](../../3K.Application.Tests/SandikKaliteOnayGecmisiHandlerTests.cs) (yeni, bellek içi, 8 metot / 9 vaka): sıralama (aynı onay tarihinde büyük kimlik önce), geçerli ve kaldırılmış kayıt alanları, kaldıranı boş ya da silinmiş kullanıcı (ad boş), sandık geri açılınca ve yeniden kapanınca açık kaydın düşmesi, sevkli sandıkta geçerli kalması, başka ve silinmiş sandığın kayıtlarının gelmemesi, boş liste ve 404, 200 sınırı ve sınırdan bağımsız `GecerliOnayVar`, sorgunun kayıt ve sandığı değiştirmemesi (kaydetme ve güncelleme yok).
+- [ServerAuthorizationRegressionTests](../../3K.Application.Tests/ServerAuthorizationRegressionTests.cs): `SandikKaliteOnayGecmisi_TipinOkumaIzniYeterKaliteIzniIstenmez` (Theory, 11 vaka; Normal/Saha/Yedek tip R'si yeter, yalnız kalite W, Grid ya da başka tipin izni 403; kalite izni hiç sorulmaz) ve `SandikKaliteOnayGecmisi_OlmayanSandik403`.
+- Sınır: geçmiş sorgusunun SQL çevirisi PostgreSQL ile sınanmadı (bellek testi); sorgu yalnız standart süzme, sıralama, `Take` ve kimlik listesiyle kullanıcı adı okumasıdır.
+
+Koşum (PostgreSQL'siz, Release): filtre `FullyQualifiedName~SandikKaliteOnay|FullyQualifiedName~ServerAuthorizationRegressionTests`: 192 başarılı, 0 başarısız, 11 atlandı (`SandikKaliteOnayPostgresTests`, `THREEK_TEST_POSTGRES` yok); yeni 22 vaka bunun içinde.
+
 ## Sandık malzeme kullanımı ve proje malzeme raporu (C-19, R-09) — 4 Aralık 2026
 
 Arka uç ve ön yüz `feature/grid-nakliye` dalında. Ön yüz: ortak `app-sandik-malzemeleri` bileşeni ve penceresi; 3K sandık listesinde kart başına "Malzeme" düğmesi (kalite onayının yanında) ve "Diğer" menüsünde sandık malzeme raporu (PDF/Excel); sandık detayında "Sandık Malzemeleri" düğmesi. İstemci doğrulaması sunucu sınırlarının aynasıdır.

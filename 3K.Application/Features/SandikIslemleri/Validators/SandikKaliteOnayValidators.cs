@@ -1,5 +1,6 @@
 using FluentValidation;
 using _3K.Application.Features.SandikIslemleri.Commands;
+using _3K.Application.Features.SandikIslemleri.Queries;
 using _3K.Core.Models;
 
 namespace _3K.Application.Features.SandikIslemleri.Validators
@@ -37,6 +38,14 @@ namespace _3K.Application.Features.SandikIslemleri.Validators
             RuleFor(x => x.Gerekce)
                 .Must(g => SandikKaliteOnayKurali.KaldirmaGerekcesiHatasi(g) == null)
                 .WithMessage(x => SandikKaliteOnayKurali.KaldirmaGerekcesiHatasi(x.Gerekce)!);
+        }
+    }
+
+    public class GetSandikKaliteOnayGecmisiQueryValidator : AbstractValidator<GetSandikKaliteOnayGecmisiQuery>
+    {
+        public GetSandikKaliteOnayGecmisiQueryValidator()
+        {
+            RuleFor(x => x.SandikId).GreaterThan(0).WithMessage("Geçerli bir sandık seçin.");
         }
     }
 }

@@ -49,6 +49,31 @@ public sealed class SandikKaliteOnayKuraliTests
     }
 
     /// <summary>
+    /// Geçmiş durumu: kapatılmış kayıt sandık ne olursa olsun Kaldırıldı; açık kayıt geçerlilik kuralına göre Geçerli ya da
+    /// (sandık geri açıldı/yeniden kapandı) Düştü. Sözleşme sayıları sabittir.
+    /// </summary>
+    [Fact]
+    public void GecmisDurumu_KaldirilmisGecerliVeDusmusAyrilir()
+    {
+        Assert.Equal((1, 2, 3), ((int)SandikKaliteOnayGecmisDurumu.Gecerli, (int)SandikKaliteOnayGecmisDurumu.Kaldirildi,
+            (int)SandikKaliteOnayGecmisDurumu.Dustu));
+        var acik = new SandikKaliteOnayi { KapanmaTarihi = Kapanis };
+        Assert.Equal(SandikKaliteOnayGecmisDurumu.Gecerli,
+            SandikKaliteOnayKurali.GecmisDurumu(acik, (int)SandikDurum.Sevkedildi, Kapanis));
+        Assert.Equal(SandikKaliteOnayGecmisDurumu.Dustu,
+            SandikKaliteOnayKurali.GecmisDurumu(acik, (int)SandikDurum.Hazirlaniyor, null));
+        Assert.Equal(SandikKaliteOnayGecmisDurumu.Dustu,
+            SandikKaliteOnayKurali.GecmisDurumu(acik, (int)SandikDurum.Kapandi, Kapanis.AddMinutes(5)));
+
+        var kapali = new SandikKaliteOnayi { KapanmaTarihi = Kapanis };
+        SandikKaliteOnayKurali.Kapat(kapali, SandikKaliteOnayKaldirmaTuru.IcerikDegisti, null, Kapanis.AddHours(1));
+        Assert.Equal(SandikKaliteOnayGecmisDurumu.Kaldirildi,
+            SandikKaliteOnayKurali.GecmisDurumu(kapali, (int)SandikDurum.Kapandi, Kapanis));
+        Assert.Equal(SandikKaliteOnayGecmisDurumu.Kaldirildi,
+            SandikKaliteOnayKurali.GecmisDurumu(kapali, (int)SandikDurum.Hazirlaniyor, null));
+    }
+
+    /// <summary>
     /// Sandığın gerçek durum geçişleri kapanma tarihini <see cref="SandikDurumOlayKurali"/> ile yürütür: sevk ve sevkiyat
     /// geri alınarak kilit açma onayı korur; geri açma düşürür; yeniden kapanma onayı geri getirmez.
     /// </summary>

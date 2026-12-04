@@ -200,6 +200,17 @@ namespace _3K_API.Controllers
             return result.ToActionResult();
         }
 
+        /// <summary>
+        /// Sandığın kalite onayı geçmişi: onaylayan, tarih, kaldıran, kaldırma türü/gerekçesi ve kaydın bugünkü durumu
+        /// (en yeni önce, en fazla 200 kayıt).
+        /// </summary>
+        [HttpGet("{sandikId}/kalite-onay-gecmisi")]
+        public async Task<ActionResult> GetKaliteOnayGecmisi(int sandikId, CancellationToken cancellationToken)
+        {
+            var result = await _mediator.Send(new GetSandikKaliteOnayGecmisiQuery { SandikId = sandikId }, cancellationToken);
+            return result.ToActionResult();
+        }
+
         /// <summary>Sandığın malzeme listesi (C-19): satırlar, düzenlenebilirlik ve nedeni, kaydetmede gönderilecek sürüm.</summary>
         [HttpGet("{sandikId}/malzemeler")]
         public async Task<ActionResult> GetMalzemeler(int sandikId, CancellationToken cancellationToken)

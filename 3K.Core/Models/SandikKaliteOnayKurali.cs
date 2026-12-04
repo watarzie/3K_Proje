@@ -54,6 +54,23 @@ namespace _3K.Core.Models
             GecerliMi(onay, sandik.DurumId, sandik.KapanmaTarihi);
 
         /// <summary>
+        /// Sandığın kalite onayı geçmişi ucunun döndürdüğü en fazla kayıt (en yeniler). Bir sandıkta kayıt ancak onay,
+        /// kaldırma ve yeniden kapanma döngüsüyle artar; sınır yalnız beklenmedik büyümeye karşı korumadır.
+        /// </summary>
+        public const int GecmisEnFazlaKayit = 200;
+
+        /// <summary>
+        /// Geçmişteki kaydın bugünkü durumu: kaldırma tarihi doluysa Kaldırıldı; açık kayıt <see cref="GecerliMi(SandikKaliteOnayi, int, DateTime?)"/>
+        /// ise Geçerli, değilse sandık geri açıldığı için Düştü.
+        /// </summary>
+        public static SandikKaliteOnayGecmisDurumu GecmisDurumu(SandikKaliteOnayi onay, int sandikDurumId, DateTime? sandikKapanmaTarihi) =>
+            onay.KaldirmaTarihi is not null
+                ? SandikKaliteOnayGecmisDurumu.Kaldirildi
+                : GecerliMi(onay, sandikDurumId, sandikKapanmaTarihi)
+                    ? SandikKaliteOnayGecmisDurumu.Gecerli
+                    : SandikKaliteOnayGecmisDurumu.Dustu;
+
+        /// <summary>
         /// Onay yalnız Kapandı sandığa verilir; boş, hazırlanan ve sevk edilmiş sandık onay alamaz. Tadilattaki satır veya
         /// zorla (eksikli) kapatma engel değildir.
         /// </summary>

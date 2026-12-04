@@ -474,6 +474,47 @@ public class ServerAuthorizationRegressionTests
             Assert.Contains(fixture.Roles.Calls, c => c == (YetkiKodlari.Sandik.KaliteOnayi, YetkiTipi.W));
     }
 
+    /// <summary>
+    /// Sandık kalite onayı geçmişi yalnız okumadır: sandığın gerçek proje tipinin 3K/sandık R'si yeter, sandik-kalite-onayi
+    /// istenmez. Yalnız kalite onayı W, Grid izni ya da başka tipin izni açmaz. Proje tipi kayıttan okunur.
+    /// </summary>
+    [Theory]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.UcKModulu, YetkiTipi.R, true)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.Yonetimi, YetkiTipi.R, true)]
+    [InlineData(ProjeTipi.Saha, YetkiKodlari.Saha.UcKModulu, YetkiTipi.R, true)]
+    [InlineData(ProjeTipi.Saha, YetkiKodlari.Saha.Sandiklar, YetkiTipi.R, true)]
+    [InlineData(ProjeTipi.Yedek, YetkiKodlari.Yedek.Sandiklar, YetkiTipi.R, true)]
+    [InlineData(ProjeTipi.Yedek, YetkiKodlari.Yedek.UcKModulu, YetkiTipi.R, true)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.KaliteOnayi, YetkiTipi.W, false)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.GridModulu, YetkiTipi.W, false)]
+    [InlineData(ProjeTipi.Saha, YetkiKodlari.Sandik.UcKModulu, YetkiTipi.W, false)]
+    [InlineData(ProjeTipi.Yedek, YetkiKodlari.Saha.Sandiklar, YetkiTipi.W, false)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Saha.UcKModulu, YetkiTipi.W, false)]
+    public async Task SandikKaliteOnayGecmisi_TipinOkumaIzniYeterKaliteIzniIstenmez(
+        ProjeTipi tip, string menu, YetkiTipi seviye, bool izinli)
+    {
+        var fixture = new Fixture(menu, seviye);
+        fixture.Seed(tip);
+
+        var sonuc = await fixture.Run(new GetSandikKaliteOnayGecmisiQuery { SandikId = 40 });
+
+        if (izinli) Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
+        else Assert.Equal(403, sonuc.StatusCode);
+        Assert.Equal(izinli ? 1 : 0, fixture.Executed);
+        Assert.DoesNotContain(fixture.Roles.Calls, c => c.Menu == YetkiKodlari.Sandik.KaliteOnayi);
+    }
+
+    [Fact]
+    public async Task SandikKaliteOnayGecmisi_OlmayanSandik403()
+    {
+        var fixture = new Fixture(YetkiKodlari.Sandik.UcKModulu, YetkiTipi.W, ekMenu: YetkiKodlari.Sandik.KaliteOnayi);
+        fixture.Seed(ProjeTipi.Normal);
+
+        Assert.Equal(403, (await fixture.Run(new GetSandikKaliteOnayGecmisiQuery { SandikId = 999 })).StatusCode);
+        Assert.Equal(403, (await fixture.Run(new GetSandikKaliteOnayGecmisiQuery { SandikId = 0 })).StatusCode);
+        Assert.Equal(0, fixture.Executed);
+    }
+
     [Fact]
     public async Task TopluSandikKaliteOnayi_GovdedekiProjeBaskaProjeninSandiginiYetkilendiremez()
     {
