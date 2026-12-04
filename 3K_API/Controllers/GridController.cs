@@ -77,6 +77,34 @@ namespace _3K_API.Controllers
         }
 
         /// <summary>
+        /// Sandığın Grid'den kapatılıp kapatılamayacağı ve nedeni (C-18); Grid ürün ekranındaki "Sandığı kapat" düğmesi için.
+        /// </summary>
+        [HttpGet("{projeId}/sandiklar/{sandikId}/kapanis-durumu")]
+        public async Task<ActionResult> GetSandikKapanisDurumu(int projeId, int sandikId, CancellationToken cancellationToken)
+        {
+            var result = await _mediator.Send(new GetGridSandikKapanisDurumuQuery
+            {
+                ProjeId = projeId,
+                SandikId = sandikId
+            }, cancellationToken);
+            return result.ToActionResult();
+        }
+
+        /// <summary>
+        /// İçindeki bütün ürünler Grid Kapandı olan sandığı Grid'den kapatır (C-18); 3K'nın normal Kapandı durumudur.
+        /// </summary>
+        [HttpPost("{projeId}/sandiklar/{sandikId}/kapat")]
+        public async Task<ActionResult> SandikKapat(int projeId, int sandikId, CancellationToken cancellationToken)
+        {
+            var result = await _mediator.Send(new GridSandikKapatCommand
+            {
+                ProjeId = projeId,
+                SandikId = sandikId
+            }, cancellationToken);
+            return result.ToActionResult();
+        }
+
+        /// <summary>
         /// Grid personeli ürün durumunu günceller.
         /// </summary>
         [HttpPut("durum-guncelle")]

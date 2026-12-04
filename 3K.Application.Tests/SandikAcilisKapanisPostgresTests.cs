@@ -99,7 +99,9 @@ public sealed class SandikAcilisKapanisPostgresTests
                     (istatistik.Ozet.KapanmaSayisi, istatistik.Ozet.TopluKapanmaSayisi, istatistik.Ozet.OtomatikKapanmaSayisi,
                      istatistik.Ozet.AcilmaSayisi, istatistik.Ozet.ElleAcilmaSayisi, istatistik.Ozet.OtomatikAcilmaSayisi,
                      istatistik.Ozet.GecmistenAktarilanAcilmaSayisi, istatistik.Ozet.AcilanSandikSayisi, istatistik.Ozet.ProjeSayisi));
-                Assert.Equal((1, 2, 4), (istatistik.Ozet.MusteriSayisi, istatistik.Ozet.KisiSayisi, istatistik.Ozet.OlaySayisi));
+                // Grid kaynaklı kapanma yok; Grid sayacı elle/otomatik kapanmaları saymaz.
+                Assert.Equal((1, 2, 4, 0), (istatistik.Ozet.MusteriSayisi, istatistik.Ozet.KisiSayisi, istatistik.Ozet.OlaySayisi,
+                    istatistik.Ozet.GridKapanmaSayisi));
                 Assert.Equal([("Sebepsiz – Otomatik", 1), ("Tadilat", 1)], istatistik.Sebepler.Select(s => (s.Sebep, s.Sayi)));
                 var enCok = Assert.Single(istatistik.EnCokAcilanlar);
                 Assert.Equal(("7", "Örnek Müşteri", 2, 1, 2),
@@ -198,6 +200,13 @@ public sealed class SandikAcilisKapanisPostgresTests
                 Assert.All(sandiklar, s => Assert.Equal((int)SandikDurum.Kapandi, s.DurumId));
                 Assert.All(sandiklar, s => Assert.NotNull(s.KapanmaTarihi));
                 Assert.All(olaylar, o => Assert.Equal(sandiklar[0].ProjeId, o.ProjeId));
+            }
+
+            // Özet sayaçları kaynağa göre ayrıdır: toplu 2, otomatik 1, Grid 0 (Grid kaynaklı vaka GridSandikKapatmaPostgresTests'te).
+            await using (var db = new AppDbContext(options))
+            {
+                var ozet = (await new SandikDurumIstatistikService(db).IstatistikAsync(new(null, null, null, null), default)).Ozet;
+                Assert.Equal((3, 2, 1, 0), (ozet.KapanmaSayisi, ozet.TopluKapanmaSayisi, ozet.OtomatikKapanmaSayisi, ozet.GridKapanmaSayisi));
             }
         });
     }

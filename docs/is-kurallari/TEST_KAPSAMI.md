@@ -41,6 +41,36 @@ Değişiklik henüz commit edilmedi: arka uç `feature/grid-nakliye` dalında. �
 - Eşzamanlı iki projesiz hesapta plan numarası çakışmasının 409'u testsiz.
 - Projesiz plana sonradan proje eklenince adın proje numarasına dönmesi testsiz.
 
+## Grid'den sandık kapatma (C-18) — 4 Aralık 2026
+
+Arka uç ve ön yüz `feature/grid-nakliye` dalında. Ön yüz: Grid Ürünler ekranında sandık süzgeci seçiliyken uygunluk sorgusu ve "Sandığı kapat" düğmesi, Sandık Açılış İstatistiği'nde Grid'den kapanma sayısı (ön yüz commit'i `6d4b6a1`).
+
+**Davranış.**
+- **Kapatma:** Grid personeli, her içerik satırı çekiye bağlı ve satırın Grid durumu Grid Kapandı olan sandığı Grid modülünden kapatır (`POST api/Grid/{projeId}/sandiklar/{sandikId}/kapat`). Bu 3K'nın normal Kapandı durumudur: kapanma tarihi yazılır, olay "Grid" kaynağıyla (`SandikDurumOlayKaynagi.Grid` = 5) eklenir, hareket "Grid Sandık Kapatma" (`SandikKapatildi`) yazılır; kalite onayı ve sevk akışı aynen sürer.
+- **Engeller:** sevkli ya da zaten kapalı sandık (C-01), sahaya aktarılmış ürün (C-02), boş sandık, çekiye bağsız elle içerik, Grid Kapandı olmayan satır (Grid İptal dahil) → 400; başka projenin sandığı 404. Grid'den geri açma ve otomatik kapanma yoktur.
+- **Uygunluk:** `GET api/Grid/{projeId}/sandiklar/{sandikId}/kapanis-durumu` aynı denetimle `kapatilabilir` ve `neden` döner; veri değiştirmez.
+- **Yetki:** yeni `grid-sandik-kapat` (Id 5274, kök düzeyde, rotasız; yalnız Admin W) W + sandığın gerçek tipinin Grid R'si; sorgu yalnız tipin Grid R'si.
+- **Eşzamanlılık:** uygunluk, içerikteki çeki satırları ve sandık satırı `FOR UPDATE` ile kilitlendikten sonra okunur (`IGridSandikKapanisKilidi`). Kapatma başladıktan sonra commit edilen satır/sandık değişikliği 409 ile kapatmayı geri alır; kilitten sonra gelen yazar bekler. Ayrıntı ve sınır (Serializable olmayan manuel ekleme) katalog C-18'dedir.
+
+3K tekil kapatması (`SandikIslemleri.SandikKapatCommandHandler`) C-01/C-02 denetimini ve durum/olay/hareket yazımını yeni ortak `SandikKapatmaIslemi`'nden alır; mesajlar ve yazılanlar değişmedi. Toplu kapatma ve Trafo Sevk otomatik kapanması (G-030) değişmedi.
+
+**Kapsam sınırı.** İzin `scripts/database/bekleyen/20261204_01_Grid_Sandik_Kapat_Yetkisi.sql` ile kurulur (README sıra 45; şema değişikliği yok, `SandikDurumOlaylari.Kaynak` smallint ve değer kısıtsız). Kural katalog bölüm 6.1.4'tedir (C-18). Eşleme satırı [coverage/ORTAK_SAHA_YETKI_TEST_ESLESMESI.md](coverage/ORTAK_SAHA_YETKI_TEST_ESLESMESI.md) dosyasındadır: C-18 Birim. İzinler: [Sunucu yetki eşlemesi](../guvenlik/SUNUCU_YETKI_ESLEMESI.md).
+
+- [GridSandikKapatmaTests](../../3K.Application.Tests/GridSandikKapatmaTests.cs) (yeni, veritabanısız, 16 test metodu): saf kural (5), olay kaynağı etiketi, doğrulayıcılar, komut handler'ı (başarı; bölünmüş satır; sevkli/zaten kapalı, sahaya aktarılmış, Grid İptal, elle içerik, boş sandık 400 ve başka proje 404 — verinin değişmediği) ve uygunluk sorgusu.
+- [ServerAuthorizationRegressionTests](../../3K.Application.Tests/ServerAuthorizationRegressionTests.cs) (üç yeni test): `GridSandikKapat_TipinGridOkumaIzniVeKapatmaIzniBirlikteGerekir` (Theory, 11 vaka), `GridSandikKapanisDurumu_YalnizTipinGridOkumaIzniniIster` (Theory, 6 vaka), `GridSandikKapat_GovdedekiProjeBaskaProjeninSandiginiYetkilendiremez`.
+- [GridSandikKapatmaPostgresTests](../../3K.Application.Tests/GridSandikKapatmaPostgresTests.cs) (yeni, izole PostgreSQL, 4 test): başarıda kapanma tarihi ve Grid (5) kaynaklı olay; Grid İptal satırla 400 ve hiçbir kaydın değişmemesi; iki bağlantılı yarış — önce commit edilen İptal'e çekme kapatmayı 409 yapar, kilitten sonra gelen yazar kapatma bitene kadar bekler.
+- `GridSandikKapatmaTests` başarı ve 404 vakaları kilidin yalnız bulunan sandık için çağrıldığını da doğrular.
+- **İstatistik (C-15):** `SandikDurumIstatistikOzeti.GridKapanmaSayisi` (yeni, JSON `gridKapanmaSayisi`) Grid kaynaklı kapanmaları ayrı sayar; Excel Özet'te "– Grid'den" satırı. Sınayanlar: `GridSandikKapatmaPostgresTests` başarı vakası (Grid 1, toplu/otomatik 0, Excel satırı), `SandikAcilisKapanisPostgresTests` (elle/otomatik akışta Grid 0; toplu zorla kapatmada 3/2/1/0). Satır kırılımlarında (proje/müşteri/kişi) kaynak ayrımı yoktu, eklenmedi. Ön yüzdeki "elle/geçmiş" hesabı ayrı iştir.
+- [CanliyaAlimBetikleriTests](../../3K.Application.Tests/CanliyaAlimBetikleriTests.cs) `Postgres_Betik_SemayiModeleGetirir_TekrarindaTasimaIziniKorur`: 45 numaralı betik sıraya ve kayıt yazanlara eklendi; 5274 düğümü ve yalnız Admin W doğrulanır, tekrarda değişmez.
+
+**Koşum.** Bkz. aşağıdaki satırlar (arka uç geliştirici turu).
+- Arka uç, PostgreSQL'siz, Release: filtre `FullyQualifiedName~GridSandikKapatmaTests|FullyQualifiedName~ServerAuthorizationRegressionTests|FullyQualifiedName~SandikAcilisKapanisTests|FullyQualifiedName~OrtakSandikRaporIsKurallariTests`. Sonuç: 189 testten 189 başarılı, 0 başarısız, 0 atlanan.
+- Filtre `FullyQualifiedName~CanliyaAlimBetikleriTests|FullyQualifiedName~YetkiModeliTests|FullyQualifiedName~SandikDurumIstatistik`: 32 testten 31 başarılı, 1 atlanan (`CanliyaAlimBetikleriTests` PostgreSQL testi; `THREEK_TEST_POSTGRES` yok).
+- Gözden geçirme düzeltmesi turu (satır kilidi): aynı PostgreSQL'siz filtre `+ FullyQualifiedName~GridSandikKapatmaPostgresTests` ile 193 testten 189 başarılı, 4 atlanan (PostgreSQL testleri).
+- İzole PostgreSQL (`postgres-test` skill'i), filtre `FullyQualifiedName~GridSandikKapatmaTests|FullyQualifiedName~GridSandikKapatmaPostgresTests|FullyQualifiedName~CanliyaAlimBetikleriTests`: 22 testten 22 başarılı, 0 atlanan. İstatistik sayacı eklendikten sonra izole PostgreSQL'de filtre `FullyQualifiedName~GridSandikKapatmaTests|FullyQualifiedName~GridSandikKapatmaPostgresTests|FullyQualifiedName~CanliyaAlimBetikleriTests|FullyQualifiedName~SandikAcilisKapanis|FullyQualifiedName~SandikDurumIstatistik|FullyQualifiedName~ServerAuthorizationRegressionTests|FullyQualifiedName~OrtakSandikRaporIsKurallariTests`: 196 testten 196 başarılı, 0 atlanan. Filtre `FullyQualifiedName~GridSandikKapatmaPostgresTests|FullyQualifiedName~SandikKaliteOnayPostgresTests|FullyQualifiedName~SandikAcilisKapanis`: 58 testten 58 başarılı, 0 atlanan.
+- **Tam paketler koşulmadı.** Ön yüzde yalnız değişen klasörlerin spec'leri koşuldu.
+- `Test-IsKuraliEslemesi.ps1` (bu turda koşuldu): "604 kuralin eslemesi ve isimlendirilmis test referanslari dogrulandi." (603 + C-18). TRX denetimi (`-TrxPath`) yapılmadı.
+
 ## Grid Nakliye, Faz 5 — 3 Aralık 2026: irsaliye Grid Sahası'ndan, sefer = irsaliye (GN-14–GN-42)
 
 Değişiklik henüz commit edilmedi: arka uç ve ön yüz `feature/grid-nakliye` dalında (arka uç `679fafe` üzerinde).

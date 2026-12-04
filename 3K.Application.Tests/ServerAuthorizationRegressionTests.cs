@@ -487,6 +487,72 @@ public class ServerAuthorizationRegressionTests
         Assert.Equal(0, fixture.Executed);
     }
 
+    /// <summary>
+    /// Grid'den sandık kapatma (C-18): sandığın gerçek proje tipinin Grid okuma izni ve ayrı grid-sandik-kapat W birlikte
+    /// gerekir. Tipin Grid R'si yeter; grid-sandik-kapat R yetmez; yalnız kapatma izni, 3K/sandık izni ya da başka tipin Grid
+    /// izni açmaz. Uygunluk sorgusu yalnız tipin Grid okuma iznini ister. Proje tipi kayıttan okunur.
+    /// </summary>
+    [Theory]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.GridModulu, YetkiTipi.W, YetkiTipi.W, true)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.GridModulu, YetkiTipi.R, YetkiTipi.W, true)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.GridModulu, YetkiTipi.W, YetkiTipi.R, false)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.GridModulu, YetkiTipi.W, null, false)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.GridSandikKapat, YetkiTipi.W, null, false)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.UcKModulu, YetkiTipi.W, YetkiTipi.W, false)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.Yonetimi, YetkiTipi.W, YetkiTipi.W, false)]
+    [InlineData(ProjeTipi.Saha, YetkiKodlari.Saha.GridModulu, YetkiTipi.R, YetkiTipi.W, true)]
+    [InlineData(ProjeTipi.Saha, YetkiKodlari.Sandik.GridModulu, YetkiTipi.W, YetkiTipi.W, false)]
+    [InlineData(ProjeTipi.Yedek, YetkiKodlari.Yedek.GridModulu, YetkiTipi.R, YetkiTipi.W, true)]
+    [InlineData(ProjeTipi.Yedek, YetkiKodlari.Saha.GridModulu, YetkiTipi.W, YetkiTipi.W, false)]
+    public async Task GridSandikKapat_TipinGridOkumaIzniVeKapatmaIzniBirlikteGerekir(
+        ProjeTipi tip, string menu, YetkiTipi seviye, YetkiTipi? kapatmaSeviyesi, bool izinli)
+    {
+        var fixture = new Fixture(menu, seviye, ekMenu: kapatmaSeviyesi.HasValue ? YetkiKodlari.Sandik.GridSandikKapat : null,
+            ekSeviye: kapatmaSeviyesi);
+        fixture.Seed(tip);
+
+        var sonuc = await fixture.Run(new GridSandikKapatCommand { ProjeId = 10, SandikId = 40 });
+
+        if (izinli) Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
+        else Assert.Equal(403, sonuc.StatusCode);
+        Assert.Equal(izinli ? 1 : 0, fixture.Executed);
+        if (izinli)
+            Assert.Contains(fixture.Roles.Calls, c => c == (YetkiKodlari.Sandik.GridSandikKapat, YetkiTipi.W));
+    }
+
+    [Theory]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.GridModulu, YetkiTipi.R, true)]
+    [InlineData(ProjeTipi.Saha, YetkiKodlari.Saha.GridModulu, YetkiTipi.R, true)]
+    [InlineData(ProjeTipi.Yedek, YetkiKodlari.Yedek.GridModulu, YetkiTipi.R, true)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.GridSandikKapat, YetkiTipi.W, false)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.UcKModulu, YetkiTipi.W, false)]
+    [InlineData(ProjeTipi.Saha, YetkiKodlari.Sandik.GridModulu, YetkiTipi.W, false)]
+    public async Task GridSandikKapanisDurumu_YalnizTipinGridOkumaIzniniIster(
+        ProjeTipi tip, string menu, YetkiTipi seviye, bool izinli)
+    {
+        var fixture = new Fixture(menu, seviye);
+        fixture.Seed(tip);
+
+        var sonuc = await fixture.Run(new GetGridSandikKapanisDurumuQuery { ProjeId = 10, SandikId = 40 });
+
+        if (izinli) Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
+        else Assert.Equal(403, sonuc.StatusCode);
+        Assert.DoesNotContain(fixture.Roles.Calls, c => c.Menu == YetkiKodlari.Sandik.GridSandikKapat);
+    }
+
+    [Fact]
+    public async Task GridSandikKapat_GovdedekiProjeBaskaProjeninSandiginiYetkilendiremez()
+    {
+        var fixture = new Fixture(YetkiKodlari.Sandik.GridModulu, YetkiTipi.W, ekMenu: YetkiKodlari.Sandik.GridSandikKapat);
+        fixture.Seed(ProjeTipi.Normal);
+        fixture.Uow.Repo<Proje>().Rows.Add(new() { Id = 11, ProjeTipiId = (int)ProjeTipi.Normal });
+
+        Assert.Equal(403, (await fixture.Run(new GridSandikKapatCommand { ProjeId = 11, SandikId = 40 })).StatusCode);
+        Assert.Equal(403, (await fixture.Run(new GetGridSandikKapanisDurumuQuery { ProjeId = 11, SandikId = 40 })).StatusCode);
+        Assert.Equal(403, (await fixture.Run(new GridSandikKapatCommand { ProjeId = 10, SandikId = 999 })).StatusCode);
+        Assert.Equal(0, fixture.Executed);
+    }
+
     [Fact]
     public async Task OnayBaglami_YalnizOnayOperasyonunuYurutur_RolGuncellemeyiAtlatamaz()
     {

@@ -143,6 +143,10 @@ public sealed class RequestMenuPermissionResolver(IUnitOfWork unitOfWork, IReadQ
         GridTopluDurumGuncelleCommand x => new(ProjectMenuOperation.Grid, YetkiTipi.W, x.ProjeId, CekiSatiriIds: x.CekiSatiriIdler),
         GridTopluSevkCommand x => new(ProjectMenuOperation.Grid, YetkiTipi.W, x.ProjeId, CekiSatiriIds: x.CekiSatiriIdler),
         GridTopluSifirlaCommand x => new(ProjectMenuOperation.Grid, YetkiTipi.W, x.ProjeId, CekiSatiriIds: x.CekiSatiriIdler),
+        // Grid'den sandık kapatma (C-18): sandığın gerçek proje tipinin Grid okuma izni ve ayrı grid-sandik-kapat W (AND);
+        // gövdedeki proje sandığın projesi olmalı. Uygunluk sorgusu yalnız tipin Grid okuma iznini ister.
+        GridSandikKapatCommand x => new(ProjectMenuOperation.Grid, YetkiTipi.R, x.ProjeId, [x.SandikId], GridSandikKapat: true),
+        GetGridSandikKapanisDurumuQuery x => new(ProjectMenuOperation.Grid, YetkiTipi.R, x.ProjeId, [x.SandikId]),
         UcKDurumGuncelleCommand x => new(ProjectMenuOperation.UcK, YetkiTipi.W, x.ProjeId,
             CekiSatiriIds: Optional(x.CekiSatiriId), IcerikIds: Optional(x.SandikIcerikId)),
         UcKDurumSifirlaCommand x => new(ProjectMenuOperation.UcK, YetkiTipi.W, x.ProjeId,
@@ -258,6 +262,9 @@ public sealed class RequestMenuPermissionResolver(IUnitOfWork unitOfWork, IReadQ
         // Sandık kalite onayı proje tipinden bağımsız tek koddur; tipin okuma iznine AND grubu olarak eklenir.
         if (spec.KaliteOnayi)
             groups.AddRange(One(K.Sandik.KaliteOnayi, YetkiTipi.W).Groups);
+        // Grid'den sandık kapatma proje tipinden bağımsız tek koddur; tipin Grid okuma iznine AND grubu olarak eklenir.
+        if (spec.GridSandikKapat)
+            groups.AddRange(One(K.Sandik.GridSandikKapat, YetkiTipi.W).Groups);
         // Grid Sahası irsaliyesi sefer ekranının yazma iznini de ister (AND).
         if (spec.GridSeferleriYazma)
             groups.AddRange(One(K.GridNakliye.GridSeferleri, YetkiTipi.W).Groups);
@@ -342,5 +349,5 @@ public sealed class RequestMenuPermissionResolver(IUnitOfWork unitOfWork, IReadQ
         IReadOnlyCollection<int>? SandikIds = null, IReadOnlyCollection<int>? CekiSatiriIds = null,
         IReadOnlyCollection<int>? IcerikIds = null, IReadOnlyCollection<int>? ProjectIds = null,
         bool SevkSonrasiDuzeltme = false, bool KaliteOnayi = false, IReadOnlyCollection<int>? GridSevkKaydiIds = null,
-        bool GridSeferleriYazma = false);
+        bool GridSeferleriYazma = false, bool GridSandikKapat = false);
 }

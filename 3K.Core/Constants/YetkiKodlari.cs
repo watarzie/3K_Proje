@@ -79,6 +79,12 @@ public static class YetkiKodlari
         /// birlikte istenir (kenar menüde görünmeyen kök düğüm).
         /// </summary>
         public const string KaliteOnayi = "sandik-kalite-onayi";
+        /// <summary>
+        /// Grid'den sandık kapatma (W): içindeki bütün ürünler Grid Kapandı olan sandığı Grid personeli Grid modülünden
+        /// 3K'nın normal Kapandı durumuna alır (C-18). Proje tipinden bağımsız tek izin; sandığın gerçek proje tipinin Grid
+        /// okuma izniyle birlikte istenir (kenar menüde görünmeyen kök düğüm).
+        /// </summary>
+        public const string GridSandikKapat = "grid-sandik-kapat";
     }
 
     public static class Stok

@@ -41,6 +41,7 @@
 -- 43 numaralı betik SandikKaliteOnaylari.KaldirmaTuruId kolonunu ve menü düğümünü (sandik-kalite-onayi) birlikte arar.
 -- 44 numaralı betik GridSeferleri.IslemAnahtari, GridSevkKayitlari.EklendigiRevizyonNo kolonlarını ve GridIrsaliyeEkleri
 -- tablosunu birlikte arar (izin eklemez).
+-- 45 numaralı betik menü düğümünü (grid-sandik-kapat) arar (şema değişikliği yoktur).
 -- Yeni betik eklenince buraya satır eklenir (CanliyaAlimBetikleriTests dosya listesiyle karşılaştırır); betiğin sonunda
 -- README'deki "Betik kaydı" bloğu bulunur. İz satırı yine yazılır: kayıt bloğundan önce elle uygulanmış veritabanı için.
 -- =====================================================================================
@@ -179,7 +180,8 @@ FROM (VALUES
                                                     AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'sandik-kalite-onayi')),
     (44, '20261203_01_Grid_Irsaliye_Sahadan',       EXISTS (SELECT 1 FROM kolon WHERE tablo = 'GridSeferleri' AND ad = 'IslemAnahtari')
                                                     AND EXISTS (SELECT 1 FROM kolon WHERE tablo = 'GridSevkKayitlari' AND ad = 'EklendigiRevizyonNo')
-                                                    AND EXISTS (SELECT 1 FROM kolon WHERE tablo = 'GridIrsaliyeEkleri' AND ad = 'IslemAnahtari'))
+                                                    AND EXISTS (SELECT 1 FROM kolon WHERE tablo = 'GridIrsaliyeEkleri' AND ad = 'IslemAnahtari')),
+    (45, '20261204_01_Grid_Sandik_Kapat_Yetkisi',   EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'grid-sandik-kapat'))
 ) AS t(sira, betik, uygulandi)
 LEFT JOIN kayit k ON k.ad = t.betik
 ORDER BY t.sira;

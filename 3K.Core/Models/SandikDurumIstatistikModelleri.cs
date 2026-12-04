@@ -44,6 +44,8 @@ namespace _3K.Core.Models
         public int KapanmaSayisi { get; init; }
         public int TopluKapanmaSayisi { get; init; }
         public int OtomatikKapanmaSayisi { get; init; }
+        /// <summary>Grid'den kapatılan (olay kaynağı Grid, C-18) kapanmalar; elle/geçmiş kalanına karışmaz.</summary>
+        public int GridKapanmaSayisi { get; init; }
         public int AcilmaSayisi { get; init; }
         public int ElleAcilmaSayisi { get; init; }
         public int OtomatikAcilmaSayisi { get; init; }

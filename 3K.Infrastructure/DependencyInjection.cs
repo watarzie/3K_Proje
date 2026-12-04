@@ -89,6 +89,7 @@ public static class DependencyInjection
         services.AddScoped<IRolService, RolService>();
         services.AddScoped<IAmbalajFormIslemKilidi, AmbalajFormIslemKilidi>();
         services.AddScoped<ISandikKaliteOnayKilidi, SandikKaliteOnayKilidi>();
+        services.AddScoped<IGridSandikKapanisKilidi, GridSandikKapanisKilidi>();
         services.AddScoped<IRolAtamaService, RolAtamaService>();
         services.AddScoped<IOnayYetkiService, OnayYetkiService>();
         services.AddScoped<IProjectLockService, ProjectLockService>();
