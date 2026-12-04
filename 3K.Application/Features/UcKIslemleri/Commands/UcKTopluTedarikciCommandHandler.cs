@@ -5,6 +5,7 @@ using _3K.Core.Entities;
 using _3K.Core.Interfaces;
 using System.Globalization;
 using _3K.Core.Helpers;
+using _3K.Core.Models;
 
 namespace _3K.Application.Features.UcKIslemleri.Commands
 {
@@ -129,13 +130,15 @@ namespace _3K.Application.Features.UcKIslemleri.Commands
                 {
                     ProjeId = request.ProjeId,
                     KullaniciId = _currentUserService.UserId ?? 0,
-                    ReferansTipi = "CekiSatiri",
+                    ReferansTipi = UcKHareketSabitleri.CekiSatiriReferansi,
                     ReferansId = satir.Id.ToString(),
                     Islem = "Toplu Tedarikçiden Karşılandı",
                     IslemTipiId = (int)IslemTipi.UcKDurumGuncellendi,
                     EskiDeger = eskiDurum.ToString(),
                     YeniDeger = ((int)UcKDurum.TedarikcidenGeldi).ToString(),
-                    Aciklama = $"Toplu Tedari̇kçi — {FormatAdet(kalan)} adet — {(string.IsNullOrWhiteSpace(request.Aciklama) ? "Açıklama yok" : request.Aciklama)}"
+                    // 3K Sahası: satıra bu işlemle karşılanan kalan "Karşılanan" ekiyle en sona yazılır.
+                    Aciklama = $"Toplu Tedari̇kçi — {FormatAdet(kalan)} adet — {(string.IsNullOrWhiteSpace(request.Aciklama) ? "Açıklama yok" : request.Aciklama)}" +
+                               UcKKarsilamaAciklamaKurali.KarsilananEki(kalan)
                 });
             }
 

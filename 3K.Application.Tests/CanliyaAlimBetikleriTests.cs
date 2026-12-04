@@ -22,7 +22,7 @@ namespace _3K.Application.Tests;
 /// 40 <c>bekleyen/20261127_01_Arac_Sofor_Tanimlari.sql</c>, 41 <c>bekleyen/20261127_02_Grid_Seferleri.sql</c>,
 /// 42 <c>bekleyen/20261128_01_Grid_Irsaliye.sql</c>, 43 <c>bekleyen/20261128_02_Sandik_Kalite_Onayi.sql</c>,
 /// 44 <c>bekleyen/20261203_01_Grid_Irsaliye_Sahadan.sql</c>, 45 <c>bekleyen/20261204_01_Grid_Sandik_Kapat_Yetkisi.sql</c>,
-/// 46 <c>bekleyen/20261204_02_Sandik_Malzeme_Kullanimi.sql</c>)
+/// 46 <c>bekleyen/20261204_02_Sandik_Malzeme_Kullanimi.sql</c>, 47 <c>bekleyen/20261204_03_UcK_Saha_Gorunumu_Yetkisi.sql</c>)
 /// önceki sürümün şemasında çalıştırılır. Sonuç şeması EF modeliyle
 /// aynıdır (kolon, kısıt, ON DELETE kuralı, indeks). Betiklerin tekrarı hiçbir şeyi değiştirmez: var olan taşıma izi ve
 /// verilmiş izinler korunur. Salt okunur durum sorgusu (<c>kontrol/Betik_Durumu.sql</c>) klasördeki her betiği listeler
@@ -64,7 +64,10 @@ public sealed class CanliyaAlimBetikleriTests
     /// <summary>46: sandık malzeme kullanımı (SandikMalzemeKullanimlari) ve izni (5275, kök düzeyde, rotasız).</summary>
     private const string SandikMalzemeBetigi = "20261204_02_Sandik_Malzeme_Kullanimi";
 
-    /// <summary>Canlıda çalıştırma sırası (scripts/database/README.md, sıra 22–29, 34, 30–33, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45 ve 46).</summary>
+    /// <summary>47: 3K Sahası ekran izni (5276, Sandık Yönetimi altında, rotasız); şema değişikliği yok.</summary>
+    private const string UcKSahaBetigi = "20261204_03_UcK_Saha_Gorunumu_Yetkisi";
+
+    /// <summary>Canlıda çalıştırma sırası (scripts/database/README.md, sıra 22–29, 34, 30–33, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46 ve 47).</summary>
     private static readonly string[] Betikler =
         [.. new[]
         {
@@ -77,13 +80,13 @@ public sealed class CanliyaAlimBetikleriTests
         $"uygulandi/2026-11/{AracAileleriBetigi}.sql", $"uygulandi/2026-11/{IcSandikTipiBetigi}.sql",
         $"bekleyen/{OzelIsAgirlikBetigi}.sql", $"bekleyen/{AracSoforBetigi}.sql", $"bekleyen/{GridSeferleriBetigi}.sql",
         $"bekleyen/{GridIrsaliyeBetigi}.sql", $"bekleyen/{SandikKaliteOnayiBetigi}.sql", $"bekleyen/{GridIrsaliyeSahadanBetigi}.sql",
-        $"bekleyen/{GridSandikKapatBetigi}.sql", $"bekleyen/{SandikMalzemeBetigi}.sql"];
+        $"bekleyen/{GridSandikKapatBetigi}.sql", $"bekleyen/{SandikMalzemeBetigi}.sql", $"bekleyen/{UcKSahaBetigi}.sql"];
 
     /// <summary>Kayıt bloğu taşıyan betikler, ad sırasıyla (kayıt tablosu da ada göre okunur).</summary>
     private static readonly string[] KayitYazanlar =
         [.. YuklemeBetikleri.Append(VeriOnarimBetigi).Append(VeriOnarimBetigi35).Append(VeriOnarimBetigi36).Append(AracAileleriBetigi)
             .Append(IcSandikTipiBetigi).Append(OzelIsAgirlikBetigi).Append(AracSoforBetigi).Append(GridSeferleriBetigi).Append(GridIrsaliyeBetigi).Append(SandikKaliteOnayiBetigi)
-            .Append(GridIrsaliyeSahadanBetigi).Append(GridSandikKapatBetigi).Append(SandikMalzemeBetigi)
+            .Append(GridIrsaliyeSahadanBetigi).Append(GridSandikKapatBetigi).Append(SandikMalzemeBetigi).Append(UcKSahaBetigi)
             .Order(StringComparer.Ordinal)];
 
     private static bool KayitYazar(string betik) => KayitYazanlar.Contains(betik);
@@ -212,7 +215,7 @@ public sealed class CanliyaAlimBetikleriTests
                 await CalistirAsync(db, betik);
 
             Assert.All(await BetikDurumuAsync(db), x => Assert.Equal("uygulanmış", x.Value));
-            // Betik kaydı: 30–41 kendi satırını yazar (kaynak "kayıt"); kayıt bloğundan önceki 22–29 izden tanınır.
+            // Betik kaydı: 30–47 kendi satırını yazar (kaynak "kayıt"); kayıt bloğundan önceki 22–29 izden tanınır.
             var kayitlar = await BetikKayitlariAsync(db);
             Assert.Equal(KayitYazanlar, kayitlar.Keys);
             Assert.All(await BetikKaynagiAsync(db), x => Assert.Equal(KayitYazar(x.Key) ? "kayıt" : "iz", x.Value));
@@ -231,7 +234,7 @@ public sealed class CanliyaAlimBetikleriTests
             // Rotasız izin düğümü: kenar menüde görünmez, ekran üst çubuktaki genel aramadan açılır.
             Assert.Equal((5260, (string?)null, "MENU.BARKOD_URUN_ARAMA", 5), (barkod.Id, barkod.Route, barkod.LabelKey, barkod.ParentId!.Value));
             // 27 numaralı betiğin düğümü (5261) barkod aramadan sonra eklenir.
-            Assert.True(barkod.Sira > (await db.MenuTanimlari.AsNoTracking().Where(m => m.ParentId == 5 && m.Id != 5260 && m.Id != 5261 && m.Id != 5262).MaxAsync(m => m.Sira)));
+            Assert.True(barkod.Sira > (await db.MenuTanimlari.AsNoTracking().Where(m => m.ParentId == 5 && m.Id != 5260 && m.Id != 5261 && m.Id != 5262 && m.Id != 5276).MaxAsync(m => m.Sira)));
             var barkodIzinleri = await IzinlerAsync(db, YetkiKodlari.Sandik.BarkodUrunArama);
             // Admin W; Sandık Yönetimi'ni gören roller R (tohumdaki rollerin sandik-yonetimi izni).
             Assert.Equal(await SandikYonetimiRolleriAsync(db), barkodIzinleri);
@@ -240,13 +243,13 @@ public sealed class CanliyaAlimBetikleriTests
             var istatistik = await db.MenuTanimlari.AsNoTracking().SingleAsync(m => m.Kod == YetkiKodlari.Sandik.SandikAcilisIstatistigi);
             // Rotasız izin düğümü: ekran Projeler ve 3K sandık listesinin "Diğer" menüsünden açılır.
             Assert.Equal((5261, (string?)null, "MENU.SANDIK_ACILIS_ISTATISTIGI", 5), (istatistik.Id, istatistik.Route, istatistik.LabelKey, istatistik.ParentId!.Value));
-            Assert.True(istatistik.Sira > (await db.MenuTanimlari.AsNoTracking().Where(m => m.ParentId == 5 && m.Id != 5261 && m.Id != 5262).MaxAsync(m => m.Sira)));
+            Assert.True(istatistik.Sira > (await db.MenuTanimlari.AsNoTracking().Where(m => m.ParentId == 5 && m.Id != 5261 && m.Id != 5262 && m.Id != 5276).MaxAsync(m => m.Sira)));
             var istatistikIzinleri = await IzinlerAsync(db, YetkiKodlari.Sandik.SandikAcilisIstatistigi);
             Assert.Equal(await SandikYonetimiRolleriAsync(db), istatistikIzinleri);
             var etiket = await db.MenuTanimlari.AsNoTracking().SingleAsync(m => m.Kod == YetkiKodlari.Sandik.BarkodEtiket);
-            // Rotasız izin düğümü: ekran Projeler ve 3K sandık listesinin "Diğer" menüsünden açılır; Sandık Yönetimi'nin sonuncusu.
+            // Rotasız izin düğümü: ekran Projeler ve 3K sandık listesinin "Diğer" menüsünden açılır; 47'den önceki son çocuk.
             Assert.Equal((5262, (string?)null, "MENU.BARKOD_ETIKET", 5), (etiket.Id, etiket.Route, etiket.LabelKey, etiket.ParentId!.Value));
-            Assert.True(etiket.Sira > (await db.MenuTanimlari.AsNoTracking().Where(m => m.ParentId == 5 && m.Id != 5262).MaxAsync(m => m.Sira)));
+            Assert.True(etiket.Sira > (await db.MenuTanimlari.AsNoTracking().Where(m => m.ParentId == 5 && m.Id != 5262 && m.Id != 5276).MaxAsync(m => m.Sira)));
             var etiketIzinleri = await IzinlerAsync(db, YetkiKodlari.Sandik.BarkodEtiket);
             Assert.Equal(await SandikYonetimiRolleriAsync(db), etiketIzinleri);
             Assert.Equal(["Trafo kurulum", "Tadilat"],
@@ -306,6 +309,14 @@ public sealed class CanliyaAlimBetikleriTests
                 .Where(m => m.ParentId == null && m.Id != 5275).MaxAsync(m => m.Sira)));
             var malzemeIzinleri = await IzinlerAsync(db, YetkiKodlari.Sandik.MalzemeKullanimi);
             Assert.Equal([(SistemRolleri.AdminId, (int)YetkiTipi.W)], malzemeIzinleri);
+            // 47: 3K Sahası izni Sandık Yönetimi'nin altında (Grid Sahası gibi), rotasız, kardeşlerinin sonunda; yalnız Admin W.
+            var ucKSaha = await db.MenuTanimlari.AsNoTracking().SingleAsync(m => m.Kod == YetkiKodlari.Sandik.UcKSahaGorunumu);
+            Assert.Equal((5276, (string?)null, (int?)5, "MENU.UCK_SAHA_GORUNUMU", "ri-archive-drawer-line"),
+                (ucKSaha.Id, ucKSaha.Route, ucKSaha.ParentId, ucKSaha.LabelKey, ucKSaha.Icon));
+            Assert.True(ucKSaha.Sira > (await db.MenuTanimlari.AsNoTracking()
+                .Where(m => m.ParentId == 5 && m.Id != 5276).MaxAsync(m => m.Sira)));
+            var ucKSahaIzinleri = await IzinlerAsync(db, YetkiKodlari.Sandik.UcKSahaGorunumu);
+            Assert.Equal([(SistemRolleri.AdminId, (int)YetkiTipi.W)], ucKSahaIzinleri);
             var sema = await SemaAsync(db);
             var fark = modelSemasi.Except(sema).Select(x => "eksik: " + x).Concat(sema.Except(modelSemasi).Select(x => "fazla: " + x)).ToList();
             Assert.True(fark.Count == 0, string.Join(Environment.NewLine, fark));
@@ -397,6 +408,10 @@ public sealed class CanliyaAlimBetikleriTests
             // 46: tekrar çalıştırma düğümü çoğaltmaz, izni değiştirmez.
             Assert.Equal(1, await db.MenuTanimlari.CountAsync(m => m.Kod == YetkiKodlari.Sandik.MalzemeKullanimi));
             Assert.Equal(malzemeIzinleri, await IzinlerAsync(db, YetkiKodlari.Sandik.MalzemeKullanimi));
+            // 47: tekrar çalıştırma düğümü çoğaltmaz, sırasını ve iznini değiştirmez.
+            Assert.Equal(1, await db.MenuTanimlari.CountAsync(m => m.Kod == YetkiKodlari.Sandik.UcKSahaGorunumu));
+            Assert.Equal(ucKSaha.Sira, (await db.MenuTanimlari.AsNoTracking().SingleAsync(m => m.Kod == YetkiKodlari.Sandik.UcKSahaGorunumu)).Sira);
+            Assert.Equal(ucKSahaIzinleri, await IzinlerAsync(db, YetkiKodlari.Sandik.UcKSahaGorunumu));
             var arac = await db.Araclar.AsNoTracking().SingleAsync();
             Assert.Equal(("34ABC123", AracTipi.Cekici, true), (arac.Plaka, arac.AracTipi, arac.Aktif));
             var sofor = await db.Soforler.AsNoTracking().SingleAsync();

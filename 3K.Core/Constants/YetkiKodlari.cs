@@ -51,6 +51,12 @@ public static class YetkiKodlari
         /// </summary>
         public const string GridSahaGorunumu = "grid-saha-gorunumu";
         /// <summary>
+        /// 3K Sahası ekranı (salt görüntüleme, R): 3K'da bulunan (karşılanmış, sevk edilmemiş) ürünler ve 3K karşılama
+        /// kayıtları (kim, ne zaman, kaç adet), proje tipinden bağımsız tek listede; Grid Sahası'nın 3K karşılığı.
+        /// Satırdan 3K ekranına geçiş tipin 3K modülü iznini ister.
+        /// </summary>
+        public const string UcKSahaGorunumu = "uck-saha-gorunumu";
+        /// <summary>
         /// Barkodla ürün arama ekranı (salt görüntüleme, R): bir barkodun Normal/Saha/Yedek bütün projelerdeki satırları,
         /// eksik miktarıyla; PDF/Excel raporu dahil. Satırdan Grid ekranına geçiş tipin Grid modülü iznini ister.
         /// </summary>

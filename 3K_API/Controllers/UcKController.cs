@@ -25,6 +25,26 @@ namespace _3K_API.Controllers
         }
 
         /// <summary>
+        /// 3K Sahası: 3K'da bulunan (karşılanmış, sevk edilmemiş) ürünler, proje tipinden bağımsız, sayfalı.
+        /// </summary>
+        [HttpGet("saha/urunler")]
+        public async Task<ActionResult> GetUcKSahaUrunleri([FromQuery] GetUcKSahaUrunleriQuery query, CancellationToken cancellationToken)
+        {
+            var result = await _mediator.Send(query, cancellationToken);
+            return result.ToActionResult();
+        }
+
+        /// <summary>
+        /// 3K Sahası: 3K personelinin karşılama kayıtları (canlı ve arşiv hareketleri), sayfalı.
+        /// </summary>
+        [HttpGet("saha/karsilama")]
+        public async Task<ActionResult> GetUcKKarsilamaGecmisi([FromQuery] GetUcKKarsilamaGecmisiQuery query, CancellationToken cancellationToken)
+        {
+            var result = await _mediator.Send(query, cancellationToken);
+            return result.ToActionResult();
+        }
+
+        /// <summary>
         /// 3K ürün listesi — proje bazında tüm ürünler ve 3K durumları.
         /// </summary>
         [HttpGet("{projeId}/urunler")]

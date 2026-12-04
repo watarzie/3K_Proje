@@ -4,6 +4,7 @@ using _3K.Application.Common;
 using _3K.Core.Entities;
 using _3K.Core.Interfaces;
 using _3K.Core.Helpers;
+using _3K.Core.Models;
 
 namespace _3K.Application.Features.UcKIslemleri.Commands
 {
@@ -195,13 +196,15 @@ namespace _3K.Application.Features.UcKIslemleri.Commands
                 {
                     ProjeId = request.ProjeId,
                     KullaniciId = _currentUserService.UserId ?? 0,
-                    ReferansTipi = "CekiSatiri",
+                    ReferansTipi = UcKHareketSabitleri.CekiSatiriReferansi,
                     ReferansId = satir.Id.ToString(),
                     Islem = "Toplu Sevk Adeti Tam Geldi",
                     IslemTipiId = (int)IslemTipi.UcKDurumGuncellendi,
                     EskiDeger = eskiDurum.ToString(),
                     YeniDeger = ((int)UcKDurum.TamGeldi).ToString(),
-                    Aciklama = $"Toplu TamGeldi — {(string.IsNullOrWhiteSpace(request.Aciklama) ? "Açıklama yok" : request.Aciklama)}"
+                    // 3K Sahası: satıra bu işlemle alınan sevk miktarı "Karşılanan" ekiyle en sona yazılır.
+                    Aciklama = $"Toplu TamGeldi — {(string.IsNullOrWhiteSpace(request.Aciklama) ? "Açıklama yok" : request.Aciklama)}" +
+                               UcKKarsilamaAciklamaKurali.KarsilananEki(Math.Max(sevkMiktari, 0))
                 });
             }
 

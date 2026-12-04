@@ -183,6 +183,28 @@ public sealed class GridUcKParcaliSevkPartisiRegresyonTests
         kurgu.TamamenKarsilandiMi();
     }
 
+    /// <summary>
+    /// U-260 (3K Sahası): toplu Tam Geldi satırın hareketine o işlemde alınan sevk miktarını (ikinci partinin 1 adedi,
+    /// kümülatif 3 değil) "Karşılanan" ekiyle yazar; teslim alınacak miktarı kalmayan tekrar çağrı hareket yazmaz.
+    /// </summary>
+    [Fact]
+    public async Task TopluUcKTamGeldi_IkinciPartideKarsilananEkiPartiArtisiniYazar_TekrarHareketYazmaz()
+    {
+        using var kurgu = new Kurgu();
+        Assert.True((await kurgu.TekliGridSevkEtAsync(1)).IsSuccess);
+        var oncekiHareket = kurgu.Hareketler.Count;
+
+        Assert.True((await kurgu.TopluUcKTamGeldiAsync()).IsSuccess);
+        kurgu.TamamenKarsilandiMi();
+        var hareket = Assert.Single(kurgu.Hareketler.Skip(oncekiHareket));
+        Assert.Equal(("Toplu TamGeldi — Parti teslimi | Karşılanan: 1", ((int)UcKDurum.TamGeldi).ToString(), (int?)(int)IslemTipi.UcKDurumGuncellendi),
+            (hareket.Aciklama, hareket.YeniDeger, hareket.IslemTipiId));
+        Assert.Equal(1m, UcKKarsilamaAciklamaKurali.KarsilananMiktariniAyristir(hareket.Aciklama));
+
+        Assert.True((await kurgu.TopluUcKTamGeldiAsync()).IsSuccess);
+        Assert.Equal(oncekiHareket + 1, kurgu.Hareketler.Count);
+    }
+
     [Fact]
     public async Task TopluGridIkinciParti_TekliUcKKarsilama_KalaniTamamlarVeTahsisDegismez()
     {
@@ -1683,6 +1705,8 @@ public sealed class GridUcKParcaliSevkPartisiRegresyonTests
         private readonly SahaStub _saha = new();
 
         public TestUnitOfWork Uow { get; } = new();
+        /// <summary>Yazılan hareketler, yazılış sırasıyla.</summary>
+        public IReadOnlyList<HareketGecmisi> Hareketler => _hareket.Rows;
         public CekiSatiri Satir { get; }
         public SandikIcerik Icerik { get; }
 
@@ -2130,7 +2154,9 @@ public sealed class GridUcKParcaliSevkPartisiRegresyonTests
 
     private sealed class HareketStub : IHareketService
     {
-        public Task HareketKaydetAsync(HareketGecmisi hareket) => Task.CompletedTask;
+        /// <summary>Yazılan hareketler (3K Sahası "Karşılanan" eki testleri okur).</summary>
+        public List<HareketGecmisi> Rows { get; } = [];
+        public Task HareketKaydetAsync(HareketGecmisi hareket) { Rows.Add(hareket); return Task.CompletedTask; }
         public Task<IEnumerable<HareketGecmisi>> GetProjeHareketleriAsync(int projeId) => throw new NotSupportedException();
         public Task<IEnumerable<HareketGecmisi>> GetUrunHareketleriAsync(string referansTipi, string referansId) => throw new NotSupportedException();
         public Task<(IEnumerable<HareketGecmisi> Items, int TotalCount)> GetPaginatedProjeHareketleriAsync(

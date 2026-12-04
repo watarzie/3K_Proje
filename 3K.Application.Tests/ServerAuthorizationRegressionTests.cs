@@ -85,6 +85,27 @@ public class ServerAuthorizationRegressionTests
         Assert.Equal(0, fixture.Executed);
     }
 
+    [Theory]
+    [InlineData("uck-saha-gorunumu", YetkiTipi.R, true)]
+    [InlineData("uck-saha-gorunumu", YetkiTipi.W, true)]
+    [InlineData("3k-modulu", YetkiTipi.W, false)]
+    [InlineData("grid-saha-gorunumu", YetkiTipi.R, false)]
+    [InlineData("sandik-yonetimi", YetkiTipi.W, false)]
+    public async Task UcKSahasi_YalnizKendiOkumaIzniyleAcilir_ModulVeGridSahasiIzniYetmez(string menu, YetkiTipi seviye, bool izinli)
+    {
+        // Proje bağlamı yoktur: başlık (X-Menu-Kod) ve proje tipi izni yerine geçmez.
+        var fixture = new Fixture(menu, seviye, header: "uck-saha-gorunumu");
+        fixture.Seed(ProjeTipi.Normal);
+        var urunler = await fixture.Run(new GetUcKSahaUrunleriQuery { ProjeId = 10 });
+        var karsilama = await fixture.Run(new GetUcKKarsilamaGecmisiQuery { ProjeId = 10 });
+
+        Assert.Equal((izinli, izinli), (urunler.IsSuccess, karsilama.IsSuccess));
+        if (!izinli)
+            Assert.Equal((403, 403), (urunler.StatusCode, karsilama.StatusCode));
+        Assert.Equal(izinli ? 2 : 0, fixture.Executed);
+        Assert.All(fixture.Roles.Calls, x => Assert.Equal(("uck-saha-gorunumu", YetkiTipi.R), (x.Menu, x.Yetki)));
+    }
+
     [Fact]
     public async Task NullTopluSecim_ValidatorOncesinde500Uretmez()
     {
