@@ -22,7 +22,7 @@ public sealed class RolGuncelleCommandHandler(IUnitOfWork unitOfWork, IRolServic
                 (!SistemRolleri.AdminMi(rol.Id) && SistemRolleri.AyrilmisAdMi(request.Ad)))
                 return Result<RolDetayDto>.Failure("Geçerli ve ayrılmış olmayan bir rol adı giriniz.");
             var validation = await YetkiAtamaKurallari.DogrulaVeSinirlaAsync(unitOfWork, rolService, currentUser,
-                request.Yetkiler, ct);
+                rol.Id, request.Yetkiler, ct);
             if (!validation.IsSuccess) return Result<RolDetayDto>.Failure(validation.Error!.Message, validation.StatusCode);
             var normalizedPermissions = validation.Value!;
             var onceki = await rolService.GetRolYetkileriAsync(request.Id, ct);

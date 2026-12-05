@@ -6,6 +6,7 @@ namespace _3K.Core.Interfaces
     /// </summary>
     public interface IDashboardStatsProvider
     {
-        Task<Entities.DashboardOzetRawStats> GetOzetStatsAsync(CancellationToken ct = default);
+        /// <summary>Özet; bütün sayılar <paramref name="kapsam"/> içindeki projelerden (Y-21).</summary>
+        Task<Entities.DashboardOzetRawStats> GetOzetStatsAsync(Models.ProjeGorunurlukKapsami kapsam, CancellationToken ct = default);
     }
 }

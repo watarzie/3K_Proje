@@ -11,6 +11,7 @@ namespace _3K.Infrastructure.Data
 
         // ======= Ana Tablo DbSet'leri =======
         public DbSet<Proje> Projeler { get; set; } = null!;
+        public DbSet<ProjeMuduruYazilisi> ProjeMuduruYazilislari { get; set; } = null!;
         public DbSet<Ceki> Cekiler { get; set; } = null!;
         public DbSet<CekiSatiri> CekiSatirlari { get; set; } = null!;
         public DbSet<Sandik> Sandiklar { get; set; } = null!;

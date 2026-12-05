@@ -20,7 +20,8 @@ namespace _3K.Application.Features.UcKIslemleri.Queries
         IUcKHareketOkuyucu hareketOkuyucu,
         IUnitOfWork unitOfWork,
         IReadQueryExecutor queryExecutor,
-        ILookupCacheService lookupCache)
+        ILookupCacheService lookupCache,
+        IProjeGorunurlukService gorunurluk)
         : IRequestHandler<GetUcKKarsilamaGecmisiQuery, Result<UcKKarsilamaGecmisiDto>>
     {
         /// <summary>Eski toplu durum güncellemesinin işlem adı (yalnız Tam Geldi yazar).</summary>
@@ -42,6 +43,7 @@ namespace _3K.Application.Features.UcKIslemleri.Queries
                     string.IsNullOrWhiteSpace(request.Arama) ? null : request.Arama.Trim(),
                     sayfa,
                     sayfaBoyutu),
+                await gorunurluk.KapsamAsync(cancellationToken),
                 cancellationToken);
 
             var satirlar = await SatirBilgileriAsync(sonuc.Kayitlar, cancellationToken);

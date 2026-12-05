@@ -191,7 +191,7 @@ public sealed partial class GridSeferleriPostgresTests
             var ikinciSefer = await IrsaliyeIdAsync(options, aracId, soforId, (s5, 3m));
             await using (var db = new AppDbContext(options))
             {
-                var liste = await SeferServisi(db).EklenebilirSeferlerAsync(Ct);
+                var liste = await SeferServisi(db).EklenebilirSeferlerAsync(ProjeGorunurlukKapsami.Tumu,Ct);
                 Assert.Equal([(ikinciSefer, 0), (seferId, 2)], liste.Select(s => (s.Id, s.IrsaliyeRevizyonNo)));
                 Assert.Equal(("34 ABC 123", "Deneme Şoför"), (liste[1].AracPlaka, liste[1].SoforAdSoyad));
             }
@@ -200,7 +200,7 @@ public sealed partial class GridSeferleriPostgresTests
             await using (var db = new AppDbContext(options))
             {
                 var handler = new GridSeferRaporQueryHandlers(RaporServisi(db, NullLogger<GridSeferRaporService>.Instance),
-                    new GridSeferRaporDosyaService(), OrtakRoller.TumIzinler(), Kullanici);
+                    new GridSeferRaporDosyaService(), OrtakRoller.TumIzinler(), Kullanici, SabitGorunurluk.Tumu);
                 var tumu = (await handler.Handle(new GridIrsaliyeExcelQuery { Id = seferId }, Ct)).Value!;
                 Assert.Matches($"^Irsaliye_Kalemleri_{ilk.IrsaliyeNo}_[0-9]{{8}}_[0-9]{{6}}\\.xlsx$", tumu.DosyaAdi);
                 Assert.Equal(["PA-500 Ürün 1", "PA-500 Ürün 2", "PA-500 Ürün 3", "PA-500 Ürün 4"], ExcelMallari(tumu.Icerik));
@@ -210,7 +210,7 @@ public sealed partial class GridSeferleriPostgresTests
                 await Assert.ThrowsAsync<KayitBulunamadiException>(() => handler.Handle(new GridIrsaliyeExcelQuery { Id = seferId, Revizyon = 3 }, Ct));
                 // Görünmeyen tipte kalem varsa eksik irsaliye üretilmez (409).
                 var sinirli = new GridSeferRaporQueryHandlers(RaporServisi(db, NullLogger<GridSeferRaporService>.Instance),
-                    new GridSeferRaporDosyaService(), OrtakRoller.Yalniz(YetkiKodlari.Saha.GridModulu), Kullanici);
+                    new GridSeferRaporDosyaService(), OrtakRoller.Yalniz(YetkiKodlari.Saha.GridModulu), Kullanici, SabitGorunurluk.Tumu);
                 Assert.Equal((409, GridIrsaliyeKurali.GizliKalemExcelMesaji),
                     Hata(await Assert.ThrowsAsync<IsKuraliException>(() => sinirli.Handle(new GridIrsaliyeExcelQuery { Id = seferId }, Ct))));
             }
@@ -227,9 +227,20 @@ public sealed partial class GridSeferleriPostgresTests
             Assert.Equal(s6Once, await SayaclarAsync(options, s6.SatirId));
             Assert.Equal(2, (await DetayAsync(options, seferId)).IrsaliyeRevizyonNo);
             await using (var db = new AppDbContext(options))
-                Assert.Equal([ikinciSefer], (await SeferServisi(db).EklenebilirSeferlerAsync(Ct)).Select(s => s.Id));
+                Assert.Equal([ikinciSefer], (await SeferServisi(db).EklenebilirSeferlerAsync(ProjeGorunurlukKapsami.Tumu,Ct)).Select(s => s.Id));
             // Olmayan sefer 404.
-            await Assert.ThrowsAsync<KayitBulunamadiException>(() => EkleAsync(options, 999_999, 1, [(s6, 10m)]));
+            var olmayan = await Assert.ThrowsAsync<KayitBulunamadiException>(() => EkleAsync(options, 999_999, 1, [(s6, 10m)]));
+
+            // Y-21: kapsamında hiç kalemi olmayan sefer sınırlı kullanıcı için yoktur. Yanlış sürümle bile var olmayanla aynı
+            // 404 döner (sürüm karşılaştırmasından önce denetlenir; görünmeyen seferin varlığı ve sürümü sızmaz) ve revizyon
+            // değişmez. Bütün projeleri gören kullanıcıya aynı istek 409'dur.
+            var gorunmeyen = await Assert.ThrowsAsync<KayitBulunamadiException>(() =>
+                EkleAsync(options, seferId, eski.Version + 1, [(s6, 10m)], gorunurluk: SabitGorunurluk.Mudur(999_999)));
+            Assert.Equal(olmayan.Message, gorunmeyen.Message);
+            Assert.Equal(409, Hata(await Assert.ThrowsAsync<IsKuraliException>(() =>
+                EkleAsync(options, seferId, eski.Version + 1, [(s6, 10m)]))).Status);
+            Assert.Equal(s6Once, await SayaclarAsync(options, s6.SatirId));
+            Assert.Equal(2, (await DetayAsync(options, seferId)).IrsaliyeRevizyonNo);
         });
     }
 
@@ -388,7 +399,7 @@ public sealed partial class GridSeferleriPostgresTests
             await using var oku = new AppDbContext(options);
             var handler = new GetGridSahaUrunleriQueryHandler(new UnitOfWork(oku, NullLogger<UnitOfWork>.Instance),
                 new EntityFrameworkReadQueryExecutor(), new Lookup(), new OrtakSaha(), new GridHareketOkuyucu(oku),
-                new GridSatirSeferOkuyucu(oku, NullLogger<GridSatirSeferOkuyucu>.Instance));
+                new GridSatirSeferOkuyucu(oku, NullLogger<GridSatirSeferOkuyucu>.Instance), SabitGorunurluk.Tumu);
             var tumu = (await handler.Handle(new GetGridSahaUrunleriQuery { Kapsam = GridSahaKapsami.Tumu, PageSize = 50 }, Ct)).Value!;
             var satirlar = tumu.Liste.Items.ToDictionary(x => x.CekiSatiriId);
             Assert.Equal((10m, (string?)null, 0m), (satirlar[bos.SatirId].IrsaliyeyeGirebilirMiktar, satirlar[bos.SatirId].IrsaliyeEngeli, satirlar[bos.SatirId].IrsaliyesizYoldaMiktar));
@@ -474,9 +485,9 @@ public sealed partial class GridSeferleriPostgresTests
             uint surumOnce;
             await using (var db = new AppDbContext(options))
             {
-                await Assert.ThrowsAsync<KayitBulunamadiException>(() => RaporServisi(db, logger).IrsaliyeAsync(999_999, Ct));
+                await Assert.ThrowsAsync<KayitBulunamadiException>(() => RaporServisi(db, logger).IrsaliyeAsync(999_999, ProjeGorunurlukKapsami.Tumu, Ct));
                 surumOnce = (await db.GridSeferleri.AsNoTracking().SingleAsync(s => s.Id == sefer)).Version;
-                belge = await RaporServisi(db, logger).IrsaliyeAsync(sefer, Ct);
+                belge = await RaporServisi(db, logger).IrsaliyeAsync(sefer, ProjeGorunurlukKapsami.Tumu, Ct);
                 Assert.Equal(surumOnce, (await db.GridSeferleri.AsNoTracking().SingleAsync(s => s.Id == sefer)).Version);
             }
             Assert.Equal((cikis.IrsaliyeNo, 2, "34 ABC 123", "Deneme Şoför", OrnekTc), (belge.IrsaliyeNo, belge.IrsaliyeRevizyonNo, belge.AracPlaka, belge.SoforAdSoyad, belge.SoforTcKimlikNo));
@@ -499,11 +510,11 @@ public sealed partial class GridSeferleriPostgresTests
             await using (var db = new AppDbContext(options))
             {
                 var handler = new GridSeferRaporQueryHandlers(RaporServisi(db, logger), new GridSeferRaporDosyaService(),
-                    new TipRolleri(TumTipler), Kullanici);
+                    new TipRolleri(TumTipler), Kullanici, SabitGorunurluk.Tumu);
                 var dosya = (await handler.Handle(new GridSeferIrsaliyeQuery { Id = sefer }, Ct)).Value!;
                 Assert.StartsWith($"Irsaliye_{cikis.IrsaliyeNo}_", dosya.DosyaAdi);
                 Assert.Equal((DosyaIcerigi.PdfTuru, "%PDF"), (dosya.IcerikTuru, Encoding.ASCII.GetString(dosya.Icerik, 0, 4)));
-                var rapor = await RaporServisi(db, logger).SeferRaporuAsync(sefer, [(int)ProjeTipi.Normal], Ct);
+                var rapor = await RaporServisi(db, logger).SeferRaporuAsync(sefer, Tipler((int)ProjeTipi.Normal), Ct);
                 Assert.Null(rapor.SoforTcKimlikNo);
                 Assert.Equal((1, "PA-500", 1), (rapor.GizliKalemSayisi, Assert.Single(rapor.Projeler).ProjeNo, rapor.GeriAlinanlar.Count));
                 Assert.Equal("Geri Alındı", rapor.GeriAlinanlar[0].RaporHucreleri(1)[7]);
@@ -515,10 +526,10 @@ public sealed partial class GridSeferleriPostgresTests
             {
                 await db.Soforler.Where(s => s.Id == soforId).ExecuteUpdateAsync(x => x
                     .SetProperty(s => s.TcKimlikNoSifreli, (string?)null).SetProperty(s => s.TcKimlikNoSonIki, (string?)null));
-                Assert.Equal(GridIrsaliyeKurali.KimlikKayitliDegil, (await RaporServisi(db, logger).IrsaliyeAsync(sefer, Ct)).SoforTcKimlikNo);
+                Assert.Equal(GridIrsaliyeKurali.KimlikKayitliDegil, (await RaporServisi(db, logger).IrsaliyeAsync(sefer, ProjeGorunurlukKapsami.Tumu, Ct)).SoforTcKimlikNo);
                 await db.Soforler.Where(s => s.Id == soforId).ExecuteUpdateAsync(x => x
                     .SetProperty(s => s.TcKimlikNoSifreli, "bozuk").SetProperty(s => s.TcKimlikNoSonIki, "46"));
-                Assert.Equal(GridIrsaliyeKurali.KimlikOkunamadi, (await RaporServisi(db, logger).IrsaliyeAsync(sefer, Ct)).SoforTcKimlikNo);
+                Assert.Equal(GridIrsaliyeKurali.KimlikOkunamadi, (await RaporServisi(db, logger).IrsaliyeAsync(sefer, ProjeGorunurlukKapsami.Tumu, Ct)).SoforTcKimlikNo);
             }
             Assert.All(logger.Kayitlar, k => Assert.DoesNotContain(OrnekTc, k.Mesaj));
         });
@@ -533,7 +544,7 @@ public sealed partial class GridSeferleriPostgresTests
             var seferA = await IrsaliyeIdAsync(options, aracId, soforId,
                 (await SatirAsync(options, ProjeA, 1), 10m), (await SatirAsync(options, SahaProje, 2), 4m));
             var seferB = await IrsaliyeIdAsync(options, aracId, soforId, (await SatirAsync(options, ProjeB, 3), 5m));
-            var yalnizNormal = new[] { (int)ProjeTipi.Normal };
+            var yalnizNormal = Tipler((int)ProjeTipi.Normal);
 
             await using (var db = new AppDbContext(options))
             {
@@ -548,7 +559,7 @@ public sealed partial class GridSeferleriPostgresTests
                 // Projeler: görünür kalemlerden proje başına (müşteri, sefer, kalem, miktar).
                 Assert.Equal([("PA-500", "M", 1, 1, 10m), ("PA-501", "M", 1, 1, 5m)],
                     rapor.Projeler.Select(p => (p.ProjeNo, p.Musteri, p.SeferSayisi, p.KalemSayisi, p.ToplamMiktar)));
-                Assert.Equal([seferA], (await servis.DonemRaporuAsync(new(null, null, null, "SAHA", null, null), TumTipler, true, Ct)).Seferler.Select(s => s.Id));
+                Assert.Equal([seferA], (await servis.DonemRaporuAsync(new(null, null, null, "SAHA", null, null), TumKalemler, true, Ct)).Seferler.Select(s => s.Id));
                 await Assert.ThrowsAsync<KayitBulunamadiException>(() => servis.DonemRaporuAsync(new(null, null, null, "SAHA", null, null), yalnizNormal, true, Ct));
 
                 var dosyalar = new GridSeferRaporDosyaService();
@@ -569,9 +580,9 @@ public sealed partial class GridSeferleriPostgresTests
             {
                 await EskiSeferlerEkleAsync(db, aracId, soforId, 998);
                 var servis = RaporServisi(db, NullLogger<GridSeferRaporService>.Instance);
-                Assert.Equal(GridIrsaliyeKurali.RaporEnFazlaSefer, (await servis.DonemRaporuAsync(new(null, null, null, null, null, null), TumTipler, true, Ct)).Seferler.Count);
+                Assert.Equal(GridIrsaliyeKurali.RaporEnFazlaSefer, (await servis.DonemRaporuAsync(new(null, null, null, null, null, null), TumKalemler, true, Ct)).Seferler.Count);
                 await EskiSeferlerEkleAsync(db, aracId, soforId, 1, baslangic: 999);
-                var hata = await Assert.ThrowsAsync<IsKuraliException>(() => servis.DonemRaporuAsync(new(null, null, null, null, null, null), TumTipler, true, Ct));
+                var hata = await Assert.ThrowsAsync<IsKuraliException>(() => servis.DonemRaporuAsync(new(null, null, null, null, null, null), TumKalemler, true, Ct));
                 Assert.Equal((400, GridIrsaliyeKurali.RaporSiniriMesaji(1001)), Hata(hata));
                 Assert.EndsWith("Süzgeci daraltın.", hata.Message);
             }
@@ -587,9 +598,9 @@ public sealed partial class GridSeferleriPostgresTests
                     """);
                 await db.Database.ExecuteSqlRawAsync("""DELETE FROM "GridSeferleri" WHERE "SeferNo" LIKE 'GS-1999-%'""");
                 var servis = RaporServisi(db, NullLogger<GridSeferRaporService>.Instance);
-                var excel = await servis.DonemRaporuAsync(new(null, null, null, null, null, null), TumTipler, true, Ct);
+                var excel = await servis.DonemRaporuAsync(new(null, null, null, null, null, null), TumKalemler, true, Ct);
                 Assert.Equal((GridIrsaliyeKurali.RaporEnFazlaKalem, true), (excel.Seferler.Sum(s => s.Kalemler.Count), excel.KalemlerKisaltildi));
-                var pdf = await servis.DonemRaporuAsync(new(null, null, null, null, null, null), [(int)ProjeTipi.Normal], false, Ct);
+                var pdf = await servis.DonemRaporuAsync(new(null, null, null, null, null, null), Tipler((int)ProjeTipi.Normal), false, Ct);
                 Assert.Equal((0, false), (pdf.Seferler.Sum(s => s.Kalemler.Count), pdf.KalemlerKisaltildi));
                 Assert.Equal(1, pdf.Seferler.Single(s => s.Id == seferA).GizliKalemSayisi);
             }
@@ -604,7 +615,7 @@ public sealed partial class GridSeferleriPostgresTests
     private static async Task<GridSeferDetayi> DetayAsync(DbContextOptions<AppDbContext> options, int sefer)
     {
         await using var db = new AppDbContext(options);
-        return await SeferServisi(db).DetayAsync(sefer, TumTipler, Ct);
+        return await SeferServisi(db).DetayAsync(sefer, TumKalemler, Ct);
     }
 
     private static async Task<List<GridSevkKaydi>> TumKayitlarAsync(DbContextOptions<AppDbContext> options)

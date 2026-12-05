@@ -15,14 +15,16 @@ namespace _3K.Infrastructure.Services.Cekiler;
 internal sealed class CekiRevizyonOnizleyici(
     AppDbContext context,
     ISahaAktarimSilmeKorumaService sahaAktarimSilmeKorumaService,
-    CekiRevizyonSorgulari sorgular)
+    CekiRevizyonSorgulari sorgular,
+    IProjeMuduruService projeMuduruService)
 {
     internal async Task<CekiRevizyonOnizlemeSonuc> RevizyonOnizlemeOlusturAsync(
         CiktiImportBilgisi import,
         string dosyaAdi,
         Proje proje,
         Ceki anaCeki,
-        List<CekiSatiri> anaSatirlar)
+        List<CekiSatiri> anaSatirlar,
+        CancellationToken cancellationToken)
     {
         var revizyonSatirlari = import.Satirlar
             .Where(s => !string.IsNullOrWhiteSpace(s.CheckKodu))
@@ -47,6 +49,22 @@ internal sealed class CekiRevizyonOnizleyici(
             DosyaAdi = dosyaAdi,
             ToplamIsaretliSatirSayisi = revizyonSatirlari.Count
         };
+
+        // Proje müdürü yalnız bilgidir (K-066): revizyon projenin müdürünü değiştirmez; çekideki ad atanmış kullanıcıdan
+        // farklı birini gösteriyorsa (eşleşme kuralıyla) ön izleme bunu gösterir. Bilgi alanları ön izleme bütünlüğü
+        // özetine girmez.
+        var atanmisKullaniciId = proje.ProjeMuduruKullaniciId;
+        var kayitliProjeMuduru = atanmisKullaniciId.HasValue
+            ? await context.Kullanicilar.AsNoTracking()
+                .Where(k => k.Id == atanmisKullaniciId.Value)
+                .Select(k => k.AdSoyad)
+                .FirstOrDefaultAsync(cancellationToken)
+            : null;
+        var cekidekiEslesme = (await projeMuduruService.EslesmeKuraliAsync(cancellationToken)).Eslestir(import.ProjeMuduru);
+        sonuc.CekidekiProjeMuduru = cekidekiEslesme.GorunenAd;
+        sonuc.KayitliProjeMuduru = kayitliProjeMuduru;
+        sonuc.ProjeMuduruFarkli = ProjeMuduruEslesmeKurali.Farkli(
+            cekidekiEslesme, atanmisKullaniciId, kayitliProjeMuduru);
 
         var tahsisDuzeltilecekKaynakSandikNolari = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var tahsisDuzeltilecekSatirlar = new List<CekiRevizyonOnizlemeSatiri>();
@@ -229,7 +247,7 @@ internal sealed class CekiRevizyonOnizleyici(
             var kilitliHedefNolar = (await context.Sandiklar.AsNoTracking()
                     .Where(s => s.ProjeId == proje.Id && hedefNolar.Contains(s.SandikNo.ToUpper()) &&
                         s.DurumId == (int)SandikDurum.Sevkedildi && !s.SevkiyatDuzeltmeAcikMi)
-                    .Select(s => s.SandikNo).ToListAsync())
+                    .Select(s => s.SandikNo).ToListAsync(cancellationToken))
                 .Select(CekiExcelOkuyucu.NormalizeKoliNo).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var satir in tahsisDuzeltilecekSatirlar.Where(s => kilitliHedefNolar.Contains(CekiExcelOkuyucu.NormalizeKoliNo(s.YeniKoliNo))))
                 RevizyonSatirRiskEkle(satir, "Engel", "Tahsis düzeltmesinin hedef sandığı sevk kilitli. Önce ilgili sandığın sevk kilidini açın.",

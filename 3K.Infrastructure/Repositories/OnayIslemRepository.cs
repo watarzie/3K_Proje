@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Linq.Expressions;
 using _3K.Core.Entities;
 using _3K.Core.Enums;
 using _3K.Core.Interfaces;
@@ -116,6 +117,7 @@ namespace _3K.Infrastructure.Repositories
             bool bekleyenleriGorebilir,
             OnayErisimKapsami erisimKapsami,
             OnayGecmisiFiltresi filtre,
+            ProjeGorunurlukKapsami gorunurluk,
             CancellationToken cancellationToken = default)
         {
             var query = KapsamaGoreFiltrele(
@@ -123,7 +125,8 @@ namespace _3K.Infrastructure.Repositories
                 kullaniciId,
                 bekleyenleriGorebilir,
                 erisimKapsami,
-                filtre.Kapsam);
+                filtre.Kapsam,
+                gorunurluk);
 
             if (filtre.Durum.HasValue)
                 query = query.Where(islem => islem.Durum == filtre.Durum.Value);
@@ -184,14 +187,17 @@ namespace _3K.Infrastructure.Repositories
             int kullaniciId,
             bool bekleyenleriGorebilir,
             OnayErisimKapsami erisimKapsami,
+            ProjeGorunurlukKapsami gorunurluk,
             CancellationToken cancellationToken = default)
         {
+            // Görünmeyen projenin bekleyen kaydı olmayan kayıtla aynı sonucu verir (null → handler'da aynı 404).
             var query = KapsamaGoreFiltrele(
                     _context.OnayBekleyenIslemler.AsNoTracking(),
                     kullaniciId,
                     bekleyenleriGorebilir,
                     erisimKapsami,
-                    OnayGecmisiKapsami.Tumu)
+                    OnayGecmisiKapsami.Tumu,
+                    gorunurluk)
                 .Where(islem => islem.Id == id);
 
             return Projelendir(
@@ -205,12 +211,14 @@ namespace _3K.Infrastructure.Repositories
         public async Task<IReadOnlyList<OnayBekleyenSorguKaydi>> GetYetkiliBekleyenlerAsync(
             int kullaniciId,
             OnayErisimKapsami erisimKapsami,
+            ProjeGorunurlukKapsami gorunurluk,
             CancellationToken cancellationToken = default)
         {
             return await YetkiliBekleyenleriFiltrele(
                     _context.OnayBekleyenIslemler.AsNoTracking(),
                     kullaniciId,
                     erisimKapsami)
+                .GorunenOnaylar(gorunurluk)
                 .OrderBy(islem => islem.CreatedDate)
                 .Select(islem => new OnayBekleyenSorguKaydi
                 {
@@ -227,12 +235,15 @@ namespace _3K.Infrastructure.Repositories
         public Task<int> GetYetkiliBekleyenSayisiAsync(
             int kullaniciId,
             OnayErisimKapsami erisimKapsami,
+            ProjeGorunurlukKapsami gorunurluk,
             CancellationToken cancellationToken = default)
         {
+            // Sayı, listeyle aynı kümeden (Y-21 süzgeci dahil).
             return YetkiliBekleyenleriFiltrele(
                     _context.OnayBekleyenIslemler.AsNoTracking(),
                     kullaniciId,
                     erisimKapsami)
+                .GorunenOnaylar(gorunurluk)
                 .CountAsync(cancellationToken);
         }
 
@@ -262,7 +273,8 @@ namespace _3K.Infrastructure.Repositories
             int kullaniciId,
             bool bekleyenleriGorebilir,
             OnayErisimKapsami erisimKapsami,
-            OnayGecmisiKapsami kapsam)
+            OnayGecmisiKapsami kapsam,
+            ProjeGorunurlukKapsami gorunurluk)
         {
             if (kapsam == OnayGecmisiKapsami.KararVerdiklerim)
                 return query.Where(islem => islem.OnaylayanKullaniciId == kullaniciId);
@@ -270,41 +282,41 @@ namespace _3K.Infrastructure.Repositories
             if (kapsam == OnayGecmisiKapsami.Taleplerim)
                 return query.Where(islem => islem.TalepEdenKullaniciId == kullaniciId);
 
-            if (kapsam == OnayGecmisiKapsami.Bekleyenler)
-            {
-                return bekleyenleriGorebilir
-                    ? YetkiliBekleyenleriFiltrele(query, kullaniciId, erisimKapsami)
-                    : query.Where(_ => false);
-            }
-
-            var kisiselQuery = query.Where(islem =>
+            Expression<Func<OnayBekleyenIslem, bool>> kendi = islem =>
                 islem.TalepEdenKullaniciId == kullaniciId ||
-                islem.OnaylayanKullaniciId == kullaniciId);
+                islem.OnaylayanKullaniciId == kullaniciId;
 
             if (!bekleyenleriGorebilir)
-                return kisiselQuery;
+            {
+                return kapsam == OnayGecmisiKapsami.Bekleyenler
+                    ? query.Where(_ => false)
+                    : query.Where(kendi);
+            }
 
-            var islemKodlari = erisimKapsami.IslemKodlari.ToArray();
-            return query.Where(islem =>
-                islem.TalepEdenKullaniciId == kullaniciId ||
-                islem.OnaylayanKullaniciId == kullaniciId ||
-                (islem.Durum == OnayDurumu.Bekliyor &&
-                 (erisimKapsami.TumIslemler || islemKodlari.Contains(islem.IslemKodu)) &&
-                 (erisimKapsami.KendiTalepleriniOnaylayabilir ||
-                  islem.TalepEdenKullaniciId != kullaniciId)));
+            // Y-21: onay yetkisiyle görülen bekleyen kayıt, onay kuyruğuyla aynı görünürlük koşuluna bağlıdır; kullanıcının
+            // kendi talebi ve verdiği karar kapsamdan bağımsız görünür kalır.
+            var bekleyen = YetkiliBekleyenIfadesi(kullaniciId, erisimKapsami);
+            return kapsam == OnayGecmisiKapsami.Bekleyenler
+                ? query.Where(ProjeGorunurlukKurali.OnayGecmisiIfadesi(gorunurluk, null, bekleyen))
+                : query.Where(ProjeGorunurlukKurali.OnayGecmisiIfadesi(gorunurluk, kendi, bekleyen));
         }
 
         private static IQueryable<OnayBekleyenIslem> YetkiliBekleyenleriFiltrele(
             IQueryable<OnayBekleyenIslem> query,
             int kullaniciId,
+            OnayErisimKapsami erisimKapsami) =>
+            query.Where(YetkiliBekleyenIfadesi(kullaniciId, erisimKapsami));
+
+        private static Expression<Func<OnayBekleyenIslem, bool>> YetkiliBekleyenIfadesi(
+            int kullaniciId,
             OnayErisimKapsami erisimKapsami)
         {
             var islemKodlari = erisimKapsami.IslemKodlari.ToArray();
-            return query.Where(islem =>
+            return islem =>
                 islem.Durum == OnayDurumu.Bekliyor &&
                 (erisimKapsami.TumIslemler || islemKodlari.Contains(islem.IslemKodu)) &&
                 (erisimKapsami.KendiTalepleriniOnaylayabilir ||
-                 islem.TalepEdenKullaniciId != kullaniciId));
+                 islem.TalepEdenKullaniciId != kullaniciId);
         }
 
         private static IQueryable<OnayGecmisiKaydi> Projelendir(

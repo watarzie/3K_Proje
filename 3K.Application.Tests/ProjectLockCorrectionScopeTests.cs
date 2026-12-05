@@ -322,6 +322,77 @@ public class ProjectLockCorrectionScopeTests
         await Assert.ThrowsAsync<ProjectLockedException>(() => db.Context.SaveChangesAsync());
     }
 
+    // ===== Proje müdürü bağı sevk kilidi dışında (Y-19, Y-20; 05.12.2026) =====
+
+    [Theory]
+    [InlineData(null, 7)]
+    [InlineData(7, 8)]
+    [InlineData(7, null)]
+    public async Task SevkliProje_YalnizMudurBagiVeGuncellemeIziDegisirse_Kaydedilir(int? eski, int? yeni)
+    {
+        using var db = new Fixture();
+        db.Projects[0].ProjeMuduruKullaniciId = eski;
+        var proje = db.Load<Proje>(1);
+        proje.ProjeMuduruKullaniciId = yeni;
+        proje.UpdatedDate = new DateTime(2026, 12, 5);
+        proje.UpdatedBy = "7";
+        db.Context.Add(new HareketGecmisi { ProjeId = 1, ReferansTipi = "Proje", Islem = "Proje Müdürü Atandı", KullaniciId = 7 });
+
+        await db.Context.SaveChangesAsync();
+
+        Assert.Equal(1, db.Writes.SuppressedSaves);
+    }
+
+    [Theory]
+    [InlineData("musteri")]
+    [InlineData("sevkTarihi")]
+    public async Task SevkliProje_MudurleBirlikteBaskaProjeAlaniDegisirse_Kilitli(string alan)
+    {
+        using var db = new Fixture();
+        var proje = db.Load<Proje>(1);
+        proje.ProjeMuduruKullaniciId = 7;
+        if (alan == "musteri") proje.Musteri = "Yeni";
+        else proje.GerceklesenSevkTarihi = new DateTime(2026, 12, 5);
+
+        await Assert.ThrowsAsync<ProjectLockedException>(() => db.Context.SaveChangesAsync());
+        Assert.Equal(0, db.Writes.SuppressedSaves);
+    }
+
+    [Theory]
+    [InlineData("sandik")]
+    [InlineData("ceki")]
+    [InlineData("satir")]
+    public async Task SevkliProje_MudurBagiYanindakiCekiVeSandikDegisikligiKilitliKalir(string tur)
+    {
+        using var db = new Fixture();
+        db.Load<Proje>(1).ProjeMuduruKullaniciId = 7;
+        if (tur == "sandik") db.Load<Sandik>(20).Boy = 9999;
+        if (tur == "ceki") db.Load<Ceki>(10).Aciklama = "Yeni";
+        if (tur == "satir") db.Load<CekiSatiri>(40).IstenenAdet = 9;
+
+        await Assert.ThrowsAsync<ProjectLockedException>(() => db.Context.SaveChangesAsync());
+    }
+
+    [Fact]
+    public async Task SevkliProje_AyrikNesneUpdate_YalnizMudurFarkliOlsaDaKilitli()
+    {
+        // Ayrık nesnenin Update'inde bütün alanlar değişmiş işaretlenir; hangisinin değiştiği bilinemez, istisna uygulanmaz.
+        using var db = new Fixture();
+        db.Context.Update(new Proje { Id = 1, DurumId = (int)ProjeDurum.SevkEdildi, ProjeMuduruKullaniciId = 7 });
+
+        await Assert.ThrowsAsync<ProjectLockedException>(() => db.Context.SaveChangesAsync());
+    }
+
+    [Fact]
+    public async Task SevkliProje_MudurDegeriAyniKalirsaBaskaIzAlaniTekBasinaKilitli()
+    {
+        // Yalnız güncelleme izinin yazılması müdür değişikliği değildir; eski davranış (kilit) korunur.
+        using var db = new Fixture();
+        db.Load<Proje>(1).UpdatedBy = "7";
+
+        await Assert.ThrowsAsync<ProjectLockedException>(() => db.Context.SaveChangesAsync());
+    }
+
     [Fact]
     public async Task SevkEdilmemisProje_EkDuzeltmeOnayiGerektirmez()
     {

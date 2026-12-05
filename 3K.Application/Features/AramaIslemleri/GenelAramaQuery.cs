@@ -55,7 +55,8 @@ namespace _3K.Application.Features.AramaIslemleri
         IUnitOfWork unitOfWork,
         IReadQueryExecutor readQueries,
         IRolService rolService,
-        ICurrentUserService currentUser)
+        ICurrentUserService currentUser,
+        IProjeGorunurlukService gorunurluk)
         : IRequestHandler<GenelAramaQuery, Result<GenelAramaSonucuDto>>
     {
         public async Task<Result<GenelAramaSonucuDto>> Handle(GenelAramaQuery request, CancellationToken cancellationToken)
@@ -77,6 +78,8 @@ namespace _3K.Application.Features.AramaIslemleri
             }
             var barkodIzni = await izin.SaglarMiAsync(
                 new RequestMenuPermissions([new([MenuPermissionRequirement.Read(YetkiKodlari.Sandik.BarkodUrunArama)])]), cancellationToken);
+            // Y-21: her grup ayrıca görünen projelerle süzülür (ürünün proje sayısı da yalnız görünen projeleri sayar).
+            var kapsam = await gorunurluk.KapsamAsync(cancellationToken);
 
             return Result<GenelAramaSonucuDto>.Success(new GenelAramaSonucuDto
             {
@@ -84,15 +87,17 @@ namespace _3K.Application.Features.AramaIslemleri
                 ProjeAranabilir = projeTipleri.Count > 0,
                 SandikAranabilir = sandikTipleri.Count > 0,
                 UrunAranabilir = barkodIzni,
-                Projeler = projeTipleri.Count == 0 ? [] : await ProjelerAsync(q, projeTipleri, limit, cancellationToken),
-                Sandiklar = sandikTipleri.Count == 0 ? [] : await SandiklarAsync(q, sandikTipleri, limit, cancellationToken),
-                Urunler = barkodIzni ? await UrunlerAsync(q, limit, cancellationToken) : []
+                Projeler = projeTipleri.Count == 0 ? [] : await ProjelerAsync(q, projeTipleri, kapsam, limit, cancellationToken),
+                Sandiklar = sandikTipleri.Count == 0 ? [] : await SandiklarAsync(q, sandikTipleri, kapsam, limit, cancellationToken),
+                Urunler = barkodIzni ? await UrunlerAsync(q, kapsam, limit, cancellationToken) : []
             });
         }
 
         /// <summary>Proje no veya müşteri adı içinde geçen; tam eşleşen proje no önce, sonra en yeni proje.</summary>
-        private Task<List<GenelAramaProjeDto>> ProjelerAsync(string q, List<int> tipler, int limit, CancellationToken cancellationToken) =>
+        private Task<List<GenelAramaProjeDto>> ProjelerAsync(
+            string q, List<int> tipler, ProjeGorunurlukKapsami kapsam, int limit, CancellationToken cancellationToken) =>
             readQueries.ToListAsync(unitOfWork.GetRepository<Proje>().Queryable()
+                .Gorunenler(kapsam)
                 .Where(p => tipler.Contains(p.ProjeTipiId))
                 .Where(p => p.ProjeNo.ToUpper().Contains(q) || p.Musteri.ToUpper().Contains(q))
                 .OrderByDescending(p => p.ProjeNo.ToUpper() == q)
@@ -110,8 +115,10 @@ namespace _3K.Application.Features.AramaIslemleri
                 }), cancellationToken);
 
         /// <summary>Sandık no tam eşleşen (büyük/küçük harf önemsiz) sandıklar; en yeni proje önce.</summary>
-        private Task<List<GenelAramaSandikDto>> SandiklarAsync(string q, List<int> tipler, int limit, CancellationToken cancellationToken) =>
+        private Task<List<GenelAramaSandikDto>> SandiklarAsync(
+            string q, List<int> tipler, ProjeGorunurlukKapsami kapsam, int limit, CancellationToken cancellationToken) =>
             readQueries.ToListAsync(unitOfWork.GetRepository<Sandik>().Queryable()
+                .Gorunenler(kapsam)
                 .Where(s => tipler.Contains(s.Proje.ProjeTipiId))
                 .Where(s => s.SandikNo.Trim().ToUpper() == q)
                 .OrderByDescending(s => s.Proje.CreatedDate)
@@ -132,9 +139,11 @@ namespace _3K.Application.Features.AramaIslemleri
         /// Barkodu aranan metinle başlayan ürünler (barkod başına tek satır, kaç projede geçtiği); tam eşleşen önce. Seçilen
         /// barkod, barkod arama ekranında tam eşleşmeyle açılır.
         /// </summary>
-        private async Task<List<GenelAramaUrunDto>> UrunlerAsync(string q, int limit, CancellationToken cancellationToken)
+        private async Task<List<GenelAramaUrunDto>> UrunlerAsync(
+            string q, ProjeGorunurlukKapsami kapsam, int limit, CancellationToken cancellationToken)
         {
             var ceki = await readQueries.ToListAsync(unitOfWork.GetRepository<CekiSatiri>().Queryable()
+                .Gorunenler(kapsam)
                 .Where(cs => cs.BarkodNo.Trim().ToUpper().StartsWith(q))
                 .GroupBy(cs => cs.BarkodNo.Trim().ToUpper())
                 .Select(g => new GenelAramaUrunDto
@@ -147,6 +156,7 @@ namespace _3K.Application.Features.AramaIslemleri
                 .ThenBy(x => x.Barkod)
                 .Take(limit), cancellationToken);
             var elle = await readQueries.ToListAsync(unitOfWork.GetRepository<SandikIcerik>().Queryable()
+                .ProjesiGorunenler(kapsam, si => si.Sandik.Proje)
                 .Where(si => si.CekiSatiriId == null && si.BarkodNo != null && si.BarkodNo.Trim().ToUpper().StartsWith(q))
                 .GroupBy(si => si.BarkodNo!.Trim().ToUpper())
                 .Select(g => new GenelAramaUrunDto

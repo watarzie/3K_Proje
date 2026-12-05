@@ -1,6 +1,7 @@
 using _3K.Core.Entities;
 using _3K.Core.Enums;
 using _3K.Core.Exceptions;
+using _3K.Core.Interfaces;
 using _3K.Core.Models;
 using _3K.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
@@ -10,9 +11,10 @@ namespace _3K.Infrastructure.Services.Cekiler;
 
 /// <summary>Revizyon bağlamı (proje, ana çeki ve satırları), dışarı giden aktif transferler ve stok geri alma kontrolleri için sorgular.</summary>
 internal sealed class CekiRevizyonSorgulari(
-    AppDbContext context)
+    AppDbContext context,
+    IProjeGorunurlukService gorunurluk)
 {
-    internal async Task<RevizyonBaglami> RevizyonBaglaminiYukleAsync(CiktiImportBilgisi import)
+    internal async Task<RevizyonBaglami> RevizyonBaglaminiYukleAsync(CiktiImportBilgisi import, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(import.FbNo))
         {
@@ -22,7 +24,13 @@ internal sealed class CekiRevizyonSorgulari(
         }
 
         var proje = await context.Projeler
-            .FirstOrDefaultAsync(p => p.FBNo == import.FbNo || p.ProjeNo == import.FbNo);
+            .FirstOrDefaultAsync(p => p.FBNo == import.FbNo || p.ProjeNo == import.FbNo, cancellationToken);
+
+        // Görünürlük (Y-21): kapsamı sınırlı kullanıcı için olmayan ve görünmeyen proje aynı 403'tür; önizleme, onaya sunma
+        // ve onaylı uygulama (onaylayanın kapsamı) bu tek noktadan geçer. Bütün projeleri gören kullanıcıda davranış aynıdır.
+        var kapsam = await gorunurluk.KapsamAsync(cancellationToken);
+        if (!kapsam.TumProjeler && (proje == null || !ProjeGorunurlukKurali.Gorur(kapsam, proje.ProjeMuduruKullaniciId)))
+            throw new IsKuraliException(ProjeGorunurlukKurali.RetMesaji, 403);
 
         if (proje == null)
         {
@@ -41,7 +49,7 @@ internal sealed class CekiRevizyonSorgulari(
         var anaCeki = await context.Cekiler
             .Where(c => c.ProjeId == proje.Id && c.CekiTipiId == (int)CekiTipi.Normal)
             .OrderBy(c => c.Id)
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(cancellationToken);
 
         if (anaCeki == null)
         {
@@ -61,7 +69,7 @@ internal sealed class CekiRevizyonSorgulari(
             .Include(s => s.SandikIcerikleri)
             .ThenInclude(i => i.Sandik)
             .Where(s => s.CekiId == anaCeki.Id)
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
         return new RevizyonBaglami(proje, anaCeki, anaSatirlar);
     }

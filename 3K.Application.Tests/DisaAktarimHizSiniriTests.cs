@@ -62,6 +62,29 @@ public sealed class DisaAktarimHizSiniriTests
         }
     }
 
+    /// <summary>
+    /// Dosya döndürmeyen ama çok sayıda kayıtlı dosya açan istek (<see cref="IDosyaOkuyanAgirIstek"/>; proje müdürü geçmiş
+    /// doldurma, Y-20) dosya uçlarıyla aynı kotadan sınırlanır: kotası biten kullanıcının ağır isteği handler'a ulaşmaz.
+    /// </summary>
+    [Fact]
+    public async Task DosyaOkuyanAgirIstek_DosyaUclariylaAyniKotadanSinirlanir()
+    {
+        using var hizSiniri = new DisaAktarimHizSiniri();
+        for (var i = 0; i < HizSiniriBolumleri.DisaAktarimDakikaLimiti; i++)
+            Assert.True(hizSiniri.IzinVer(1));
+
+        var handlerCagrisi = 0;
+        var ret = await new DisaAktarimHizSiniriBehavior<AgirIstek, Result<int>>(hizSiniri, new SabitKullanici(1))
+            .Handle(new AgirIstek(), () => { handlerCagrisi++; return Task.FromResult(Result<int>.Success(1)); }, CancellationToken.None);
+
+        Assert.Equal((false, 429, 0), (ret.IsSuccess, ret.StatusCode, handlerCagrisi));
+        // Önizleme işaretli değildir: yalnız tarama yapan çağrı handler içinde kotadan düşer (önbellekten sayfalama düşmez).
+        Assert.False(typeof(IDosyaOkuyanAgirIstek).IsAssignableFrom(
+            typeof(_3K.Application.Features.ProjeMuduruIslemleri.Queries.ProjeMuduruGecmisDoldurmaOnizleQuery)));
+        Assert.True(typeof(IDosyaOkuyanAgirIstek).IsAssignableFrom(
+            typeof(_3K.Application.Features.ProjeMuduruIslemleri.Commands.ProjeMuduruGecmisDoldurCommand)));
+    }
+
     /// <summary>Hat sırası: yetki → doğrulama → dışa aktarım sınırı → onay; sınırlayıcı tek örnektir (sayaç paylaşılır).</summary>
     [Fact]
     public void Hatta_YetkiVeDogrulamadanSonra_OnaydanOnce_TekOrnek()
@@ -123,6 +146,8 @@ public sealed class DisaAktarimHizSiniriTests
         new(hizSiniri, new SabitKullanici(kullaniciId));
 
     private sealed class Istek;
+
+    private sealed class AgirIstek : IDosyaOkuyanAgirIstek;
 
     private sealed class SabitKullanici(int? kullaniciId) : ICurrentUserService
     {

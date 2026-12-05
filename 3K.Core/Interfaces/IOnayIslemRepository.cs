@@ -31,28 +31,42 @@ namespace _3K.Core.Interfaces
             string? kullaniciyaGuvenliHata,
             CancellationToken cancellationToken = default);
 
+        /// <summary>
+        /// Onay geçmişi. Y-21: kullanıcının kendi talebi ve verdiği karar her zaman; onay yetkisiyle görülen bekleyen kayıt
+        /// yalnız onay kuyruğuyla aynı görünürlük koşulunda (<paramref name="gorunurluk"/>) döner.
+        /// </summary>
         Task<OnayGecmisiSayfaliSonuc> GetGecmisAsync(
             int kullaniciId,
             bool bekleyenleriGorebilir,
             OnayErisimKapsami erisimKapsami,
             OnayGecmisiFiltresi filtre,
+            ProjeGorunurlukKapsami gorunurluk,
             CancellationToken cancellationToken = default);
 
+        /// <summary>Geçmiş kaydının detayı; listeyle aynı küme (görünmeyen kayıt olmayanla aynı: <c>null</c>).</summary>
         Task<OnayGecmisiKaydi?> GetGecmisDetayiAsync(
             int id,
             int kullaniciId,
             bool bekleyenleriGorebilir,
             OnayErisimKapsami erisimKapsami,
+            ProjeGorunurlukKapsami gorunurluk,
             CancellationToken cancellationToken = default);
 
+        /// <summary>
+        /// Kullanıcının onaylayabileceği bekleyen işlemler. Y-21: projeli kayıt yalnız <paramref name="gorunurluk"/>
+        /// kapsamındaysa döner; projesiz kayıt (proje bağlamı olmayan işlem) onay yetkisine göre görünür kalır.
+        /// </summary>
         Task<IReadOnlyList<OnayBekleyenSorguKaydi>> GetYetkiliBekleyenlerAsync(
             int kullaniciId,
             OnayErisimKapsami erisimKapsami,
+            ProjeGorunurlukKapsami gorunurluk,
             CancellationToken cancellationToken = default);
 
+        /// <summary>Aynı kümenin sayısı (<see cref="GetYetkiliBekleyenlerAsync"/>).</summary>
         Task<int> GetYetkiliBekleyenSayisiAsync(
             int kullaniciId,
             OnayErisimKapsami erisimKapsami,
+            ProjeGorunurlukKapsami gorunurluk,
             CancellationToken cancellationToken = default);
 
         Task<CekiRevizyonOnizlemeKaydi?> GetRevizyonOnizlemeKaydiAsync(

@@ -7,7 +7,8 @@ namespace _3K.Application.Behaviors
 {
     /// <summary>
     /// MediatR Pipeline Behavior: yanıtı <c>Result&lt;DosyaIcerigi&gt;</c> olan her istek (PDF/Excel/etiket üretimi ve
-    /// dosya indirme) <see cref="IDisaAktarimHizSiniri"/> ile kullanıcı başına sınırlanır; kota bitince handler çalışmaz
+    /// dosya indirme) ve <see cref="IDosyaOkuyanAgirIstek"/> ile işaretli istek (çok sayıda kayıtlı dosya açan ağır okuma)
+    /// <see cref="IDisaAktarimHizSiniri"/> ile kullanıcı başına aynı kotadan sınırlanır; kota bitince handler çalışmaz
     /// ve 429 döner. Dosya ucunu yanıt tipi belirler: yeni rapor ucu attribute ya da rota adı gerektirmeden kapsanır.
     /// Yetki ve doğrulamadan sonra çalışır; reddedilen ya da geçersiz istek kotadan düşmez. Kullanıcısız (sunucu içi)
     /// çağrılar sınırlanmaz: HTTP'den gelen dosya isteği oturum ister. Davranış her istek tipi için kurulur;
@@ -19,7 +20,8 @@ namespace _3K.Application.Behaviors
     {
         public const string Mesaj = "Kısa sürede çok fazla rapor veya dosya istendi. Lütfen bir dakika sonra tekrar deneyin.";
 
-        private static readonly bool DosyaIstegi = typeof(TResponse) == typeof(Result<DosyaIcerigi>);
+        private static readonly bool DosyaIstegi = typeof(TResponse) == typeof(Result<DosyaIcerigi>) ||
+            typeof(IDosyaOkuyanAgirIstek).IsAssignableFrom(typeof(TRequest));
 
         private readonly IDisaAktarimHizSiniri _hizSiniri;
         private readonly ICurrentUserService _currentUser;

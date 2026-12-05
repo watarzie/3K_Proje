@@ -200,7 +200,7 @@ public sealed class UcKSozlesmeListeVeDtoKatalogTests
         d1.UpdatedDate = new DateTime(2026, 9, 10, 10, 0, 0);
         BaglaVeEkle(uow, projeD, cekiD, [d1], [], []);
 
-        var handler = new GetUcKIsListesiQueryHandler(uow, new LookupStub());
+        var handler = new GetUcKIsListesiQueryHandler(uow, new LookupStub(), SabitGorunurluk.Tumu);
         var ilkSayfa = await handler.Handle(new GetUcKIsListesiQuery { Page = 1, PageSize = 1 }, default);
         var eskiYenidenFiltresi = await handler.Handle(new GetUcKIsListesiQuery
         {
@@ -245,7 +245,7 @@ public sealed class UcKSozlesmeListeVeDtoKatalogTests
         sandik.DurumId = (int)SandikDurum.Sevkedildi;
         var icerik = IcerikOlustur(31, satir, sandik, 2m, 0m, 0m);
         BaglaVeEkle(uow, proje, ceki, [satir], [sandik], [icerik]);
-        var handler = new GetUcKIsListesiQueryHandler(uow, new LookupStub());
+        var handler = new GetUcKIsListesiQueryHandler(uow, new LookupStub(), SabitGorunurluk.Tumu);
 
         var kapali = await handler.Handle(new GetUcKIsListesiQuery { Page = 1, PageSize = 10 }, default);
         sandik.SevkiyatDuzeltmeAcikMi = true;
@@ -296,7 +296,7 @@ public sealed class UcKSozlesmeListeVeDtoKatalogTests
                 IcerikOlustur(33, bekleyen, sandik, 0m, 0m, 0m)
             ]);
 
-        var sonuc = await new GetUcKIsListesiQueryHandler(uow, new LookupStub())
+        var sonuc = await new GetUcKIsListesiQueryHandler(uow, new LookupStub(), SabitGorunurluk.Tumu)
             .Handle(new GetUcKIsListesiQuery { Page = 1, PageSize = 10 }, default);
 
         Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);

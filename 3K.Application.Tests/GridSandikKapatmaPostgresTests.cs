@@ -9,6 +9,7 @@ using _3K.Application.Features.GridIslemleri.Commands;
 using _3K.Core.Entities;
 using _3K.Core.Enums;
 using _3K.Core.Exceptions;
+using _3K.Core.Models;
 using _3K.Infrastructure.Data;
 using _3K.Infrastructure.Data.Interceptors;
 using _3K.Infrastructure.Repositories;
@@ -53,9 +54,9 @@ public sealed class GridSandikKapatmaPostgresTests
 
             // İstatistik Grid kapanmasını ayrı sayar (toplu/otomatik değildir); Excel özetinde de ayrı satırdır.
             var servis = new SandikDurumIstatistikService(db);
-            var ozet = (await servis.IstatistikAsync(new(null, null, null, null), default)).Ozet;
+            var ozet = (await servis.IstatistikAsync(new(null, null, null, null), ProjeGorunurlukKapsami.Tumu, default)).Ozet;
             Assert.Equal((1, 0, 0, 1), (ozet.KapanmaSayisi, ozet.TopluKapanmaSayisi, ozet.OtomatikKapanmaSayisi, ozet.GridKapanmaSayisi));
-            using var excel = new XLWorkbook(new MemoryStream(await servis.ExcelOlusturAsync(new(null, null, null, null), default)));
+            using var excel = new XLWorkbook(new MemoryStream(await servis.ExcelOlusturAsync(new(null, null, null, null), ProjeGorunurlukKapsami.Tumu, default)));
             var gridSatiri = Assert.Single(excel.Worksheet("Özet").RowsUsed(), r => r.Cell(1).GetString() == "– Grid'den");
             Assert.Equal(1, gridSatiri.Cell(2).GetValue<int>());
         });

@@ -82,6 +82,7 @@ internal static class CekiExcelOkuyucu
             FbNo = baslik.FbNo,
             Musteri = baslik.Musteri,
             Lokasyon = baslik.Lokasyon,
+            ProjeMuduru = OkuProjeMuduru(workbook),
             Satirlar = satirlar,
             SandikBilgileri = OkuCekiListesiSandikBilgileri(
                 workbook,
@@ -200,11 +201,8 @@ internal static class CekiExcelOkuyucu
         bool revizyonSinirlariniUygula = false)
     {
         var sonuc = new Dictionary<string, SandikImportBilgisi>();
-        var worksheet = workbook.Worksheets.FirstOrDefault(ws =>
-        {
-            var name = NormalizeExcelText(ws.Name);
-            return name.Contains("CEKI") && name.Contains("LISTESI") && !name.Contains("CIKTI");
-        }) ?? workbook.Worksheets.FirstOrDefault(ws => NormalizeExcelText(ws.Name).Contains("PACKING LIST"));
+        var worksheet = BulCekiListesiSayfasi(workbook)
+            ?? workbook.Worksheets.FirstOrDefault(ws => NormalizeExcelText(ws.Name).Contains("PACKING LIST"));
 
         if (worksheet == null)
             return sonuc;
@@ -284,6 +282,117 @@ internal static class CekiExcelOkuyucu
         }
 
         return sonuc;
+    }
+
+    /// <summary>"ÇEKİ LİSTESİ" sayfası (ör. "ÇEKİ LİSTESİ (1)"); çıktı sayfası hariç. Sandık bilgisi ve proje müdürü buradan okunur.</summary>
+    private static IXLWorksheet? BulCekiListesiSayfasi(IXLWorkbook workbook) =>
+        workbook.Worksheets.FirstOrDefault(ws =>
+        {
+            var name = NormalizeExcelText(ws.Name);
+            return name.Contains("CEKI") && name.Contains("LISTESI") && !name.Contains("CIKTI");
+        });
+
+    /// <summary>Proje müdürü etiketinin arandığı alan: "ÇEKİ LİSTESİ" sayfasının ilk satırları ve sütunları.</summary>
+    private const int ProjeMuduruEtiketSatirSiniri = 20;
+    private const int ProjeMuduruEtiketSutunSiniri = 6;
+
+    /// <summary>
+    /// Etiketin sağında ilk dolu hücrenin arandığı en uzak sütun (gerçek düzen: B9 etiket — çoğu dosyada B9:E9 birleşik —,
+    /// F9 ':', G9 ad).
+    /// </summary>
+    private const int ProjeMuduruDegerSutunSiniri = 20;
+
+    /// <summary>':' hücresinin sağında değerin arandığı hücre sayısı (bir sütun kayması tolere edilir: G boş, H dolu).</summary>
+    private const int ProjeMuduruIkiNoktaSonrasiHucre = 2;
+
+    /// <summary>
+    /// <see cref="OkuProjeMuduru"/>'nun okuyabildiği en alt satır; akışla okuyan <see cref="CekiProjeMuduruAkisOkuyucu"/>
+    /// yalnız bu alanı kopyalar, böylece kural tek yerde kalır.
+    /// </summary>
+    internal const int ProjeMuduruOkunanSatirSiniri = ProjeMuduruEtiketSatirSiniri;
+
+    /// <summary><see cref="OkuProjeMuduru"/>'nun okuyabildiği en sağ sütun (değer sınırı + ':' sonrası hücreler).</summary>
+    internal const int ProjeMuduruOkunanSutunSiniri = ProjeMuduruDegerSutunSiniri + ProjeMuduruIkiNoktaSonrasiHucre;
+
+    /// <summary>
+    /// Başlık alanında müdür etiketinin yanında bulunabilen öteki etiketler; değer yerine bunlardan biri bulunursa müdür
+    /// yok sayılır (ör. ad hücresi boşken sağdaki "Date" etiketi ad sanılmasın).
+    /// </summary>
+    private static readonly HashSet<string> BaslikEtiketleri = new(StringComparer.Ordinal)
+    {
+        "PROJECT MANAGER", "PROJE MUDURU", "DATE", "TARIH", "CUSTOMER", "MUSTERI", "PROJECT", "PROJE", "PROJECT NAME",
+        "PROJE ADI", "PROJECT NO", "PROJE NO", "FB NO", "SERIAL NO", "LOCATION", "LOKASYON", "PAGE", "SAYFA", "REV",
+        "REVISION", "REVIZYON", "PACKING LIST", "CEKI LISTESI"
+    };
+
+    /// <summary>
+    /// "ÇEKİ LİSTESİ" sayfasından proje müdürünün ham adını okur (Madde 2, K-065). Etiket ilk 20 satırın 1–6. sütunlarında
+    /// "PROJECT MANAGER" ya da "PROJE MUDURU" (Türkçe karakter ve büyük/küçük harf duyarsız; etiketin sonundaki ':' kabul)
+    /// olarak aranır. Değer aynı satırda yalnız etiketin yakınında aranır ki başlık alanındaki başka bir hücre (tarih,
+    /// müşteri) ad sanılmasın:
+    /// <list type="bullet">
+    /// <item>Etiketin sağındaki ilk dolu hücre yalnız ':' ise değer o hücrenin hemen sağındaki 2 hücrenin ilk dolusudur
+    /// (G boş, H dolu ise H okunur); ikisi de boşsa müdür yoktur.</item>
+    /// <item>':' hücresi yoksa değer etiketin sağındaki ilk dolu hücredir (": Ad" yazımı kabul edilir, baştaki ':' görünen
+    /// adda atılır).</item>
+    /// </list>
+    /// Bulunan hücre etiket gibi görünüyorsa (':' içeriyor — ad ':' içermez — ya da bilinen başlık etiketi) müdür yoktur.
+    /// Sayfa, etiket ya da değer yoksa boş döner; bu hata değildir. Veritabanına erişmez.
+    /// </summary>
+    internal static string? OkuProjeMuduru(IXLWorkbook workbook)
+    {
+        var worksheet = BulCekiListesiSayfasi(workbook);
+        if (worksheet == null)
+            return null;
+
+        for (var r = 1; r <= ProjeMuduruEtiketSatirSiniri; r++)
+        {
+            for (var c = 1; c <= ProjeMuduruEtiketSutunSiniri; c++)
+            {
+                if (BaslikEtiketi(worksheet.Cell(r, c).GetString()) is not ("PROJECT MANAGER" or "PROJE MUDURU"))
+                    continue;
+
+                for (var d = c + 1; d <= ProjeMuduruDegerSutunSiniri; d++)
+                {
+                    var deger = worksheet.Cell(r, d).GetString();
+                    if (string.IsNullOrWhiteSpace(deger))
+                        continue;
+                    if (!YalnizIkiNokta(deger))
+                        return EtiketGibi(deger) ? null : deger;
+
+                    // ':' hücresi bulundu: değer yalnız hemen sağındaki hücrelerde aranır.
+                    for (var v = d + 1; v <= d + ProjeMuduruIkiNoktaSonrasiHucre; v++)
+                    {
+                        var aday = worksheet.Cell(r, v).GetString();
+                        if (string.IsNullOrWhiteSpace(aday) || YalnizIkiNokta(aday))
+                            continue;
+                        return EtiketGibi(aday) ? null : aday;
+                    }
+
+                    return null;
+                }
+
+                return null;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Etiket karşılaştırma biçimi: normalize, boşlukları teklenmiş, sondaki ':' ve boşluklar atılmış.</summary>
+    private static string BaslikEtiketi(string? hucre) =>
+        string.Join(' ', NormalizeExcelText(hucre).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).TrimEnd(':', ' ');
+
+    private static bool YalnizIkiNokta(string hucre) => hucre.Trim().All(k => k == ':' || char.IsWhiteSpace(k));
+
+    /// <summary>
+    /// Hücre ad değil etiket mi? Baştaki ':' (": Ad" yazımı) atıldıktan sonra ':' içeren metin ("Date:", "Tarih: 01.12")
+    /// ya da bilinen başlık etiketi.
+    /// </summary>
+    private static bool EtiketGibi(string hucre)
+    {
+        var metin = hucre.Trim().TrimStart(':', ' ');
+        return metin.Contains(':') || BaslikEtiketleri.Contains(BaslikEtiketi(metin));
     }
 
     private static Dictionary<string, string> OkuPackingListSandikIngilizceAdlari(

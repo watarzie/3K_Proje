@@ -44,6 +44,8 @@
 -- 45 numaralı betik menü düğümünü (grid-sandik-kapat) arar (şema değişikliği yoktur).
 -- 46 numaralı betik SandikMalzemeKullanimlari.MalzemeAdi kolonunu ve menü düğümünü (sandik-malzeme-kullanimi) birlikte arar.
 -- 47 numaralı betik menü düğümünü (uck-saha-gorunumu) arar (şema değişikliği yoktur).
+-- 48 numaralı betik ProjeMuduruYazilislari.AdAnahtari ve Projeler.ProjeMuduruKullaniciId kolonlarını ve iki menü düğümünü
+-- (proje-tum-projeler, proje-mudurleri) birlikte arar.
 -- Yeni betik eklenince buraya satır eklenir (CanliyaAlimBetikleriTests dosya listesiyle karşılaştırır); betiğin sonunda
 -- README'deki "Betik kaydı" bloğu bulunur. İz satırı yine yazılır: kayıt bloğundan önce elle uygulanmış veritabanı için.
 -- =====================================================================================
@@ -186,7 +188,11 @@ FROM (VALUES
     (45, '20261204_01_Grid_Sandik_Kapat_Yetkisi',   EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'grid-sandik-kapat')),
     (46, '20261204_02_Sandik_Malzeme_Kullanimi',    EXISTS (SELECT 1 FROM kolon WHERE tablo = 'SandikMalzemeKullanimlari' AND ad = 'MalzemeAdi')
                                                     AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'sandik-malzeme-kullanimi')),
-    (47, '20261204_03_UcK_Saha_Gorunumu_Yetkisi',   EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'uck-saha-gorunumu'))
+    (47, '20261204_03_UcK_Saha_Gorunumu_Yetkisi',   EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'uck-saha-gorunumu')),
+    (48, '20261205_01_Proje_Mudurleri',             EXISTS (SELECT 1 FROM kolon WHERE tablo = 'ProjeMuduruYazilislari' AND ad = 'AdAnahtari')
+                                                    AND EXISTS (SELECT 1 FROM kolon WHERE tablo = 'Projeler' AND ad = 'ProjeMuduruKullaniciId')
+                                                    AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'proje-tum-projeler')
+                                                    AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'proje-mudurleri'))
 ) AS t(sira, betik, uygulandi)
 LEFT JOIN kayit k ON k.ad = t.betik
 ORDER BY t.sira;

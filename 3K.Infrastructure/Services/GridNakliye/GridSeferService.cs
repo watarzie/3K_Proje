@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using _3K.Core.Common;
@@ -24,9 +25,9 @@ internal sealed class GridSeferService(
     internal const string IrsaliyeNoIndeksi = "IX_GridSeferleri_IrsaliyeNo";
 
     public async Task<SayfaliSonuc<GridSeferOzeti>> ListeleAsync(
-        GridSeferFiltresi filtre, IReadOnlyCollection<int> gorunurProjeTipleri, CancellationToken cancellationToken)
+        GridSeferFiltresi filtre, GridKalemGorunurlugu gorunurluk, CancellationToken cancellationToken)
     {
-        var sorgu = Suz(context.GridSeferleri.AsNoTracking(), filtre, gorunurProjeTipleri);
+        var sorgu = Suz(context.GridSeferleri.AsNoTracking(), filtre, gorunurluk);
         var toplam = await sorgu.CountAsync(cancellationToken);
         var sayfaBoyutu = SayfaKurali.Boyut(filtre.Boyut);
         var gecerliSayfa = SayfaKurali.Sayfa(filtre.Sayfa, sayfaBoyutu, toplam);
@@ -44,18 +45,20 @@ internal sealed class GridSeferService(
     }
 
     /// <summary>
-    /// Liste ve dönem raporunun ortak süzgeci (durum, oluşturma günü aralığı, arama). Proje no eşleşmesi yalnız kullanıcının
-    /// Grid R'si olan proje tiplerinde aranır. Doğrulayıcı atlanıp servis doğrudan çağrılsa da aynı Core kuralları geçersiz
-    /// süzgeci durdurur (400).
+    /// Liste ve dönem raporunun ortak süzgeci (durum, oluşturma günü aralığı, arama). Proje no eşleşmesi yalnız görünür
+    /// kalemlerde aranır (<see cref="GorunurKalem"/>). Kapsamı sınırlı kullanıcıya yalnız en az bir kalemi kapsamında olan
+    /// seferler gelir (Y-21; Count ve sayfa bu kümeden). Doğrulayıcı atlanıp servis doğrudan çağrılsa da aynı Core
+    /// kuralları geçersiz süzgeci durdurur (400).
     /// </summary>
     internal static IQueryable<GridSeferi> Suz(
-        IQueryable<GridSeferi> sorgu, GridSeferFiltresi filtre, IReadOnlyCollection<int> gorunurProjeTipleri)
+        IQueryable<GridSeferi> sorgu, GridSeferFiltresi filtre, GridKalemGorunurlugu gorunurluk)
     {
         if (!GridSeferKurali.TarihAraligiGecerli(filtre.Baslangic, filtre.Bitis))
             throw new IsKuraliException(GridSeferKurali.TarihAraligiMesaji);
         if ((NakliyeTanimKurali.MetinNormalize(filtre.Arama)?.Length ?? 0) > NakliyeTanimKurali.AramaEnFazla)
             throw new IsKuraliException(NakliyeTanimKurali.AramaMesaji);
 
+        sorgu = KapsamdakiSeferler(sorgu, gorunurluk.Kapsam);
         if (filtre.Durum is { } durum)
             sorgu = sorgu.Where(s => s.Durum == durum);
         if (filtre.Baslangic is { } baslangic)
@@ -73,24 +76,69 @@ internal sealed class GridSeferService(
             var desen = NakliyeTanimSorgusu.IcerenDesen(metin);
             // Plaka normalize saklandığı için aranan metin de aynı kuralla normalize edilir ("34 abc" → "34ABC").
             var plakaDeseni = AracKurali.PlakaNormalize(metin) is { } plaka ? NakliyeTanimSorgusu.IcerenDesen(plaka) : null;
-            var tipler = gorunurProjeTipleri.ToArray();
-            // Proje no eşleşmesi yalnız kullanıcının Grid R'si olan proje tiplerinde (tip projeden; proje silinmişse kopyadan).
+            // Proje no eşleşmesi yalnız görünür kalemlerde (tip projeden, proje silinmişse kopyadan; Y-21 kapsamı).
+            var gorunur = GorunurKalem(gorunurluk);
             sorgu = sorgu.Where(s =>
                 EF.Functions.ILike(s.SeferNo, desen, "\\") ||
                 (s.IrsaliyeNo != null && EF.Functions.ILike(s.IrsaliyeNo, desen, "\\")) ||
                 (plakaDeseni != null && EF.Functions.ILike(s.AracPlaka, plakaDeseni, "\\")) ||
                 EF.Functions.ILike(s.SoforAdSoyad, desen, "\\") ||
-                s.Kayitlar.Any(k => EF.Functions.ILike(k.ProjeNo, desen, "\\") &&
-                                    tipler.Contains(k.Proje != null ? k.Proje.ProjeTipiId : k.ProjeTipiId)));
+                s.Kayitlar.AsQueryable().Where(gorunur).Any(k => EF.Functions.ILike(k.ProjeNo, desen, "\\")));
         }
         return sorgu;
     }
 
-    public async Task<IReadOnlyList<GridSeferEklenebilir>> EklenebilirSeferlerAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Kalemin görünür olma koşulu: tipi kullanıcının Grid R'si olan tiplerden (proje silinmişse kopyadan) ve projesi
+    /// görünürlük kapsamında (Y-21; silinmiş projenin kalemi yalnız bütün projeleri gören kapsama görünür). Tek ifade:
+    /// detay, raporlar ve gizli kalem sayısı aynı koşulu (ya da değilini) kullanır.
+    /// </summary>
+    internal static Expression<Func<GridSevkKaydi, bool>> GorunurKalem(GridKalemGorunurlugu gorunurluk)
+    {
+        var tipler = gorunurluk.ProjeTipleri.ToArray();
+        return ProjeGorunurlukKurali.VeProjesiGorunur<GridSevkKaydi>(
+            k => tipler.Contains(k.Proje != null ? k.Proje.ProjeTipiId : k.ProjeTipiId), gorunurluk.Kapsam, k => k.Proje);
+    }
+
+    /// <summary>
+    /// Sefer projeler arası bir kaptır (Y-21): kapsamı sınırlı kullanıcıya yalnız en az bir kalemi (herhangi bir durumda)
+    /// kapsamında olan seferler görünür. Bütün projeleri gören kapsamda sorgu değişmez.
+    /// </summary>
+    internal static IQueryable<GridSeferi> KapsamdakiSeferler(IQueryable<GridSeferi> sorgu, ProjeGorunurlukKapsami kapsam)
+    {
+        if (kapsam.TumProjeler)
+            return sorgu;
+        var kapsamda = ProjeGorunurlukKurali.KayitIfadesi<GridSevkKaydi>(kapsam, k => k.Proje);
+        return sorgu.Where(s => s.Kayitlar.AsQueryable().Any(kapsamda));
+    }
+
+    /// <summary>
+    /// Tekil sefer uçlarının kapsam denetimi (Y-21): kapsamı sınırlı kullanıcı için seferin hiçbir kalemi kapsamda değilse
+    /// sefer yok sayılır (404, var olmayanla aynı ileti). <paramref name="hepsiKapsamdaOlmali"/> ise (düzenleme, iptal)
+    /// etkin kalemlerden biri bile kapsam dışıysa 403: başka projelerin irsaliyesini etkileyen işlem yapılamaz.
+    /// </summary>
+    internal static async Task SeferKapsamdaMiAsync(
+        AppDbContext context, int id, ProjeGorunurlukKapsami kapsam, bool hepsiKapsamdaOlmali, CancellationToken cancellationToken)
+    {
+        if (kapsam.TumProjeler)
+            return;
+        var kalemler = context.GridSevkKayitlari.AsNoTracking().Where(k => k.GridSeferiId == id);
+        var kapsamda = ProjeGorunurlukKurali.KayitIfadesi<GridSevkKaydi>(kapsam, k => k.Proje);
+        if (!await kalemler.AnyAsync(kapsamda, cancellationToken))
+            throw new KayitBulunamadiException(GridSeferKurali.BulunamadiMesaji);
+        if (hepsiKapsamdaOlmali && await kalemler
+                .Where(k => k.Durum != GridSevkKaydiDurum.GeriAlindi)
+                .AnyAsync(ProjeGorunurlukKurali.Degil(kapsamda), cancellationToken))
+            throw new IsKuraliException(ProjeGorunurlukKurali.RetMesaji, 403);
+    }
+
+    public async Task<IReadOnlyList<GridSeferEklenebilir>> EklenebilirSeferlerAsync(
+        ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken)
     {
         // Ek süresi içindeki yola çıkmış seferler (GridIrsaliyeKurali.EkDurumu ile aynı sınır), en yeni çıkış önce.
+        // Y-21: sınırlı kullanıcıya yalnız kapsamında kalemi olan seferler.
         var sinir = GridIrsaliyeKurali.EkSuresiBaslangici(TurkeyTime.Now);
-        var seferler = await context.GridSeferleri.AsNoTracking()
+        var seferler = await KapsamdakiSeferler(context.GridSeferleri.AsNoTracking(), kapsam)
             .Where(s => s.Durum == GridSeferDurum.Yolda && s.IrsaliyeNo != null && s.CikisTarihi >= sinir)
             .OrderByDescending(s => s.CikisTarihi).ThenByDescending(s => s.Id)
             .Take(GridIrsaliyeKurali.EklenebilirSeferEnFazla)
@@ -130,8 +178,12 @@ internal sealed class GridSeferService(
         };
     }
 
-    public async Task<GridSeferDetayi> DetayAsync(int id, IReadOnlyCollection<int> gorunurProjeTipleri, CancellationToken cancellationToken)
+    public Task GorunurSeferiDenetleAsync(int id, ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken) =>
+        SeferKapsamdaMiAsync(context, id, kapsam, hepsiKapsamdaOlmali: false, cancellationToken);
+
+    public async Task<GridSeferDetayi> DetayAsync(int id, GridKalemGorunurlugu gorunurluk, CancellationToken cancellationToken)
     {
+        await SeferKapsamdaMiAsync(context, id, gorunurluk.Kapsam, hepsiKapsamdaOlmali: false, cancellationToken);
         var sefer = await OzetSorgusu(context.GridSeferleri.AsNoTracking().Where(s => s.Id == id))
                         .SingleOrDefaultAsync(cancellationToken)
                     ?? throw new KayitBulunamadiException(GridSeferKurali.BulunamadiMesaji);
@@ -144,12 +196,12 @@ internal sealed class GridSeferService(
                 Cikaran = context.Kullanicilar.Where(u => u.Id == s.CikaranKullaniciId).Select(u => u.AdSoyad).FirstOrDefault()
             })
             .SingleAsync(cancellationToken);
-        // Kayıtlar yalnız kullanıcının Grid R'si olan proje tiplerinden döner (tip projeden; proje silinmişse kopyadan).
-        // Görünmeyen etkin kayıtların yalnız sayısı verilir; özet sayılar araç yükünün tamamıdır.
-        var tipler = gorunurProjeTipleri.ToArray();
+        // Kayıtlar yalnız görünür kalemlerdir (Grid R'si olan tip ve Y-21 kapsamı). Görünmeyen etkin kayıtların yalnız
+        // sayısı verilir; özet sayılar araç yükünün tamamıdır.
+        var gorunur = GorunurKalem(gorunurluk);
         var seferKayitlari = context.GridSevkKayitlari.AsNoTracking().Where(k => k.GridSeferiId == id);
         var kayitlar = await seferKayitlari
-            .Where(k => tipler.Contains(k.Proje != null ? k.Proje.ProjeTipiId : k.ProjeTipiId))
+            .Where(gorunur)
             .Select(k => new
             {
                 Kayit = k,
@@ -157,9 +209,9 @@ internal sealed class GridSeferService(
                 SefereEkleyen = context.Kullanicilar.Where(u => u.Id == k.SefereEkleyenKullaniciId).Select(u => u.AdSoyad).FirstOrDefault()
             })
             .ToListAsync(cancellationToken);
-        var gizli = await seferKayitlari.CountAsync(k => k.Durum != GridSevkKaydiDurum.GeriAlindi &&
-                                                         !tipler.Contains(k.Proje != null ? k.Proje.ProjeTipiId : k.ProjeTipiId),
-            cancellationToken);
+        var gizli = await seferKayitlari
+            .Where(k => k.Durum != GridSevkKaydiDurum.GeriAlindi)
+            .CountAsync(ProjeGorunurlukKurali.Degil(gorunur), cancellationToken);
         // "Rev. N ekleri" Excel'i yalnız ek kalemi (etkin) olan revizyonlar için alınır (irsaliye Excel'iyle aynı süzgeç).
         var ekRevizyonlari = await seferKayitlari
             .Where(k => k.Durum != GridSevkKaydiDurum.GeriAlindi && k.EklendigiRevizyonNo > 0)
@@ -207,10 +259,12 @@ internal sealed class GridSeferService(
     }
 
     public Task<GridSeferDetayi> GuncelleAsync(
-        int id, int aracId, int soforId, string? aciklama, uint version, IReadOnlyCollection<int> gorunurProjeTipleri,
+        int id, int aracId, int soforId, string? aciklama, uint version, GridKalemGorunurlugu gorunurluk,
         CancellationToken cancellationToken) =>
         unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
+            // Y-21: araç/şoför değişikliği irsaliyedeki bütün projeleri etkiler; sınırlı kullanıcı için bütün etkin kalemler kapsamda olmalı.
+            await SeferKapsamdaMiAsync(context, id, gorunurluk.Kapsam, hepsiKapsamdaOlmali: true, ct);
             if (!GridSeferKurali.AciklamaGecerli(aciklama))
                 throw new IsKuraliException(NakliyeTanimKurali.AciklamaMesaji);
             var sefer = await YukleAsync(id, version, ct);
@@ -236,13 +290,14 @@ internal sealed class GridSeferService(
             await KaydetAsync(unitOfWork, ct);
             if (revize)
                 GridSevkKaydiUzlastirici.IrsaliyeRevizyonLogu(logger, sefer.Id, 0, sefer.IrsaliyeRevizyonNo, currentUser.UserId);
-            return await DetayAsync(sefer.Id, gorunurProjeTipleri, ct);
+            return await DetayAsync(sefer.Id, gorunurluk, ct);
         }, cancellationToken);
 
     public Task<GridSeferDetayi> IptalAsync(
-        int id, string gerekce, uint version, IReadOnlyCollection<int> gorunurProjeTipleri, CancellationToken cancellationToken) =>
+        int id, string gerekce, uint version, GridKalemGorunurlugu gorunurluk, CancellationToken cancellationToken) =>
         unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
+            await SeferKapsamdaMiAsync(context, id, gorunurluk.Kapsam, hepsiKapsamdaOlmali: true, ct);
             if (!GridSeferKurali.GerekceGecerli(gerekce))
                 throw new IsKuraliException(GridSeferKurali.GerekceMesaji);
             var sefer = await YukleAsync(id, version, ct);
@@ -254,15 +309,16 @@ internal sealed class GridSeferService(
             sefer.Durum = GridSeferDurum.Iptal;
             sefer.IptalGerekcesi = NakliyeTanimKurali.MetinNormalize(gerekce);
             await KaydetAsync(unitOfWork, ct);
-            return await DetayAsync(sefer.Id, gorunurProjeTipleri, ct);
+            return await DetayAsync(sefer.Id, gorunurluk, ct);
         }, cancellationToken);
 
     public async Task<SayfaliSonuc<GridSevkKaydiModeli>> IrsaliyesizSevklerAsync(
-        string? arama, int? sayfa, int? boyut, CancellationToken cancellationToken)
+        string? arama, int? sayfa, int? boyut, ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken)
     {
         if ((NakliyeTanimKurali.MetinNormalize(arama)?.Length ?? 0) > NakliyeTanimKurali.AramaEnFazla)
             throw new IsKuraliException(NakliyeTanimKurali.AramaMesaji);
-        var sorgu = IrsaliyesizKayitlar(context.GridSevkKayitlari.AsNoTracking());
+        // Y-21: yalnız kapsamdaki projelerin kayıtları; toplam da bu kümeden.
+        var sorgu = IrsaliyesizKayitlar(context.GridSevkKayitlari.AsNoTracking()).ProjesiGorunenler(kapsam, k => k.Proje);
         if (NakliyeTanimKurali.MetinNormalize(arama) is { } metin)
         {
             var desen = NakliyeTanimSorgusu.IcerenDesen(metin);

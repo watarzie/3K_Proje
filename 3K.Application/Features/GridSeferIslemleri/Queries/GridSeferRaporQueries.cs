@@ -13,7 +13,9 @@ namespace _3K.Application.Features.GridSeferIslemleri.Queries;
 /// <summary>
 /// Sefer irsaliyesi PDF'i: yalnız yola çıkmış sefer (Yükleniyor/İptal 409). Belge şoförün tam TC kimlik numarasını içerir;
 /// bu yüzden grid-sefer-irsaliye R ve grid-seferleri R birlikte gerekir. İrsaliye aracın tamamıdır: proje tipi sınırı
-/// uygulanmaz. Sorgu durum değiştirmez; indirme numarasız uyarı logu bırakır. Dışa aktarım hız sınırına tabidir.
+/// kalemlere uygulanmaz. Görünürlük (Y-21): kapsamı sınırlı kullanıcı için kapsamında hiç kalemi olmayan sefer yoktur (detayla
+/// aynı 404); kapsamında kalemi olan seferin PDF'i bütün aracı gösterir. Sorgu durum değiştirmez; indirme numarasız uyarı logu
+/// bırakır. Dışa aktarım hız sınırına tabidir.
 /// </summary>
 public sealed class GridSeferIrsaliyeQuery : IRequest<Result<DosyaIcerigi>>, ISecuredRequest, IRequiresMenuPermissions
 {
@@ -80,7 +82,8 @@ public sealed class GridSeferRaporQueryHandlers(
     IGridSeferRaporService veri,
     IGridSeferRaporDosyaService dosyalar,
     IRolService rolService,
-    ICurrentUserService currentUser) :
+    ICurrentUserService currentUser,
+    IProjeGorunurlukService gorunurluk) :
     IRequestHandler<GridSeferIrsaliyeQuery, Result<DosyaIcerigi>>,
     IRequestHandler<GridIrsaliyeExcelQuery, Result<DosyaIcerigi>>,
     IRequestHandler<GridSeferRaporuQuery, Result<DosyaIcerigi>>,
@@ -88,7 +91,7 @@ public sealed class GridSeferRaporQueryHandlers(
 {
     public async Task<Result<DosyaIcerigi>> Handle(GridSeferIrsaliyeQuery request, CancellationToken cancellationToken)
     {
-        var belge = await veri.IrsaliyeAsync(request.Id, cancellationToken);
+        var belge = await veri.IrsaliyeAsync(request.Id, await gorunurluk.KapsamAsync(cancellationToken), cancellationToken);
         return Result<DosyaIcerigi>.Success(DosyaIcerigi.Pdf(
             dosyalar.IrsaliyePdf(belge, TurkeyTime.Now), $"Irsaliye_{belge.IrsaliyeNo}_{RaporDosyaAdi.TarihSaat()}.pdf"));
     }
@@ -96,8 +99,7 @@ public sealed class GridSeferRaporQueryHandlers(
     public async Task<Result<DosyaIcerigi>> Handle(GridIrsaliyeExcelQuery request, CancellationToken cancellationToken)
     {
         var veriler = await veri.IrsaliyeKalemleriAsync(
-            request.Id, request.Revizyon, await GridSeferGorunurlugu.ProjeTipleriAsync(rolService, currentUser, cancellationToken),
-            cancellationToken);
+            request.Id, request.Revizyon, await GorunurlukAsync(cancellationToken), cancellationToken);
         return Result<DosyaIcerigi>.Success(DosyaIcerigi.Excel(
             dosyalar.IrsaliyeKalemleriExcel(veriler),
             GridIrsaliyeExcelKurali.DosyaAdi(veriler.IrsaliyeNo, veriler.Revizyon, TurkeyTime.Now)));
@@ -106,7 +108,7 @@ public sealed class GridSeferRaporQueryHandlers(
     public async Task<Result<DosyaIcerigi>> Handle(GridSeferRaporuQuery request, CancellationToken cancellationToken)
     {
         var belge = await veri.SeferRaporuAsync(
-            request.Id, await GridSeferGorunurlugu.ProjeTipleriAsync(rolService, currentUser, cancellationToken), cancellationToken);
+            request.Id, await GorunurlukAsync(cancellationToken), cancellationToken);
         return Result<DosyaIcerigi>.Success(DosyaIcerigi.Pdf(
             dosyalar.SeferRaporuPdf(belge, TurkeyTime.Now), $"Grid_Sefer_{belge.SeferNo}_{RaporDosyaAdi.TarihSaat()}.pdf"));
     }
@@ -118,11 +120,13 @@ public sealed class GridSeferRaporQueryHandlers(
             return Result<DosyaIcerigi>.Failure(GridIrsaliyeKurali.RaporBicimiMesaji);
         var excel = format == SevkiyatRaporBicimleri.Excel;
         var rapor = await veri.DonemRaporuAsync(
-            request.Filtre(), await GridSeferGorunurlugu.ProjeTipleriAsync(rolService, currentUser, cancellationToken), excel,
-            cancellationToken);
+            request.Filtre(), await GorunurlukAsync(cancellationToken), excel, cancellationToken);
         var dosyaAdi = $"Grid_Sefer_Donem_Raporu_{RaporDosyaAdi.TarihSaat()}";
         return Result<DosyaIcerigi>.Success(excel
             ? DosyaIcerigi.Excel(dosyalar.DonemExcel(rapor), dosyaAdi + ".xlsx")
             : DosyaIcerigi.Pdf(dosyalar.DonemPdf(rapor), dosyaAdi + ".pdf"));
     }
+
+    private Task<GridKalemGorunurlugu> GorunurlukAsync(CancellationToken cancellationToken) =>
+        GridSeferGorunurlugu.KalemGorunurluguAsync(rolService, currentUser, gorunurluk, cancellationToken);
 }

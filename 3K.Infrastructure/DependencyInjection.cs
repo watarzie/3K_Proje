@@ -140,6 +140,13 @@ public static class DependencyInjection
         services.AddScoped<CekiRevizyonSorgulari>();
         services.AddScoped<CekiRevizyonOnizleyici>();
         services.AddScoped<CekiRevizyonUygulayici>();
+        // Proje müdürü = kullanıcı (Madde 2): çeki yüklemesi adı kullanıcıyla eşler, elle atama yazılışı hatırlar;
+        // görünürlük kapsamı istek içinde bir kez okunur (scoped önbellek).
+        services.AddScoped<IProjeMuduruService, ProjeMuduruService>();
+        // Süreç genelinde tek tarama/uygulama (Y-20): kilit tekil olmalıdır.
+        services.AddSingleton<ProjeMuduruGecmisDoldurmaKilidi>();
+        services.AddScoped<IProjeMuduruGecmisDoldurmaService, ProjeMuduruGecmisDoldurmaService>();
+        services.AddScoped<IProjeGorunurlukService, ProjeGorunurlukService>();
         services.AddScoped<ICekiYuklemeService, CekiYuklemeService>();
         services.AddScoped<ICekiRevizyonService, CekiRevizyonService>();
         services.AddScoped<ICekiSorguService, CekiSorguService>();

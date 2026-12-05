@@ -18,10 +18,11 @@ namespace _3K.Infrastructure.Services.Etiketler;
 internal sealed class BarkodEtiketService(AppDbContext context) : IBarkodEtiketService
 {
     public async Task<SayfaliSonuc<BarkodEtiketProjesi>> ProjeleriListeleAsync(
-        string? arama, int? sayfa, int? boyut, CancellationToken cancellationToken)
+        string? arama, int? sayfa, int? boyut, ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken)
     {
         var aranan = Aranan(arama);
         var sorgu = context.Projeler.AsNoTracking()
+            .Gorunenler(kapsam)
             .Where(p => aranan == null || p.ProjeNo.ToUpper().Contains(aranan) || p.Musteri.ToUpper().Contains(aranan)
                 || (p.FBNo != null && p.FBNo.ToUpper().Contains(aranan)));
         var toplam = await sorgu.CountAsync(cancellationToken);

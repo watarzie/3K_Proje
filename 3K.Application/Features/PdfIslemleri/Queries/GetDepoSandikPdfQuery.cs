@@ -11,12 +11,14 @@ namespace _3K.Application.Features.PdfIslemleri.Queries
         public int? ProjeTipiId { get; set; }
     }
 
-    public sealed class GetDepoSandikPdfQueryHandler(IDepoSandikRaporService depoSandikRaporu)
+    /// <summary>Genel depo sandık raporu; Y-21: yalnız görünen projelerin sandıkları.</summary>
+    public sealed class GetDepoSandikPdfQueryHandler(IDepoSandikRaporService depoSandikRaporu, IProjeGorunurlukService gorunurluk)
         : IRequestHandler<GetDepoSandikPdfQuery, Result<DosyaIcerigi>>
     {
         public async Task<Result<DosyaIcerigi>> Handle(GetDepoSandikPdfQuery request, CancellationToken cancellationToken)
         {
-            var pdf = await depoSandikRaporu.DepoSandikRaporuPdfOlusturAsync(request.ProjeTipiId);
+            var pdf = await depoSandikRaporu.DepoSandikRaporuPdfOlusturAsync(
+                await gorunurluk.KapsamAsync(cancellationToken), request.ProjeTipiId);
             var kapsam = request.ProjeTipiId switch
             {
                 (int)ProjeTipi.Normal => "_Normal",

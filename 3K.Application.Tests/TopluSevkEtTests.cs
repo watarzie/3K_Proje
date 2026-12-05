@@ -120,6 +120,34 @@ public sealed class TopluSevkEtTests
         Assert.All(izin.Groups, g => Assert.Equal(MenuPermissionMatch.All, g.Match));
 
         Assert.Empty((await resolver.ResolveAsync(Istek(Guid.NewGuid(), (10, [1, 99])), default)).Groups);
+
+        // Gövdedeki proje kimliği de yetkiye girer: sandık normal projenin, gövde proje saha → saha sevk izni de aranır.
+        var govde = await resolver.ResolveAsync(Istek(Guid.NewGuid(), (11, [1])), default);
+        Assert.Contains(MenuPermissionRequirement.Write(YetkiKodlari.Saha.SevkEt), govde.Groups.SelectMany(g => g.Requirements));
+        // Bozuk gövde (null öğe) istisna atmaz; kapalı başarısızdır.
+        Assert.Empty((await resolver.ResolveAsync(new TopluSevkEtCommand { Projeler = [null!] }, default)).Groups);
+        Assert.Empty(new TopluSevkEtCommand { Projeler = [null!] }.PermissionSandikIds);
+    }
+
+    /// <summary>
+    /// Engel satırındaki proje numarası yalnız seçilen sandıklarından birinin sahibi olan gövde projesine yazılır; sandığı
+    /// tutmayan gövde kimliği (başka projenin sandığıyla) numara döndürmez. Hiçbir şey yazılmaz.
+    /// </summary>
+    [PostgresRaporFact, Trait("Category", "Postgres")]
+    public async Task Postgres_TopluSevk_SandiginSahibiOlmayanGovdeProjesininNumarasiDonmez()
+    {
+        await FinansPostgresTests.InDatabase(async options =>
+        {
+            var k = await Kurgu.KurAsync(options);
+            var sonuc = await k.TopluSevkAsync(Istek(Guid.NewGuid(), (k.Yedek, [k.N1]), (k.Saha, [k.S2])));
+            Assert.Equal(409, sonuc.StatusCode);
+            var sorunlar = Assert.IsAssignableFrom<IEnumerable<TopluSevkEtCommandHandler.TopluSevkSorunu>>(sonuc.Error!.Issues).ToList();
+            Assert.Null(sorunlar.Single(x => x.ProjeId == k.Yedek).ProjeNo);
+            Assert.Equal("SAHA-1", sorunlar.Single(x => x.ProjeId == k.Saha).ProjeNo);
+            await using var db = new AppDbContext(options);
+            Assert.Equal(0, await db.SevkSeferleri.CountAsync());
+            Assert.Equal(0, await db.Sevkiyatlar.CountAsync());
+        });
     }
 
     /// <summary>
@@ -463,7 +491,7 @@ public sealed class TopluSevkEtTests
             await using (db)
             using (uow)
             {
-                var sonuc = await calistir(new SevkiyatQueryHandlers(uow, new EntityFrameworkReadQueryExecutor()));
+                var sonuc = await calistir(new SevkiyatQueryHandlers(uow, new EntityFrameworkReadQueryExecutor(), SabitGorunurluk.Tumu));
                 Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
                 return sonuc.Value!;
             }

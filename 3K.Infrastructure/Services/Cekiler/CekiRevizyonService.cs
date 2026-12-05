@@ -20,18 +20,20 @@ internal sealed class CekiRevizyonService(
     CekiRevizyonSorgulari sorgular,
     ILogger<CekiRevizyonService> logger) : ICekiRevizyonService
 {
-    public async Task<CekiRevizyonOnizlemeSonuc> CekiRevizyonOnizleAsync(Stream excelDosya, string dosyaAdi)
+    public async Task<CekiRevizyonOnizlemeSonuc> CekiRevizyonOnizleAsync(Stream excelDosya, string dosyaAdi,
+        CancellationToken cancellationToken = default)
     {
         var guvenliDosyaAdi = CekiRevizyonDosyasi.RevizyonDosyaAdiniDogrula(dosyaAdi);
-        var dosya = await CekiRevizyonDosyasi.RevizyonDosyasiniOkuAsync(excelDosya, guvenliDosyaAdi);
-        var baglam = await sorgular.RevizyonBaglaminiYukleAsync(dosya.Import);
+        var dosya = await CekiRevizyonDosyasi.RevizyonDosyasiniOkuAsync(excelDosya, guvenliDosyaAdi, cancellationToken);
+        var baglam = await sorgular.RevizyonBaglaminiYukleAsync(dosya.Import, cancellationToken);
 
         return await onizleyici.RevizyonOnizlemeOlusturAsync(
             dosya.Import,
             guvenliDosyaAdi,
             baglam.Proje,
             baglam.AnaCeki,
-            baglam.AnaSatirlar);
+            baglam.AnaSatirlar,
+            cancellationToken);
     }
 
     public async Task<CekiRevizyonOnayTalebiSonuc> CekiRevizyonOnayaSunAsync(
@@ -55,13 +57,14 @@ internal sealed class CekiRevizyonService(
 
         return await unitOfWork.ExecuteInTransactionAsync(async transactionCancellationToken =>
         {
-            var baglam = await sorgular.RevizyonBaglaminiYukleAsync(dosya.Import);
+            var baglam = await sorgular.RevizyonBaglaminiYukleAsync(dosya.Import, transactionCancellationToken);
             var onizleme = await onizleyici.RevizyonOnizlemeOlusturAsync(
                 dosya.Import,
                 guvenliDosyaAdi,
                 baglam.Proje,
                 baglam.AnaCeki,
-                baglam.AnaSatirlar);
+                baglam.AnaSatirlar,
+                transactionCancellationToken);
 
             RevizyonOnizlemesininUygulanabilirOldugunuDogrula(onizleme);
             var onizlemeJson = CekiRevizyonDosyasi.RevizyonOnizlemeJsoniniOlustur(onizleme);
@@ -153,7 +156,7 @@ internal sealed class CekiRevizyonService(
                     excelStream,
                     talep.DosyaAdi,
                     transactionCancellationToken);
-                var baglam = await sorgular.RevizyonBaglaminiYukleAsync(dosya.Import);
+                var baglam = await sorgular.RevizyonBaglaminiYukleAsync(dosya.Import, transactionCancellationToken);
 
                 if (baglam.Proje.Id != talep.ProjeId || baglam.AnaCeki.Id != talep.AnaCekiId)
                 {
@@ -167,7 +170,8 @@ internal sealed class CekiRevizyonService(
                     talep.DosyaAdi,
                     baglam.Proje,
                     baglam.AnaCeki,
-                    baglam.AnaSatirlar);
+                    baglam.AnaSatirlar,
+                    transactionCancellationToken);
                 if (talep.OnizlemeSurumu != CekiRevizyonOnizlemeButunlugu.Surum ||
                     !CekiRevizyonOnizlemeButunlugu.HashDogrula(
                         guncelOnizleme,

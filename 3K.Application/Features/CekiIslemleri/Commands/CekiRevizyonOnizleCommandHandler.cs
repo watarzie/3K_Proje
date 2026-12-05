@@ -16,7 +16,7 @@ namespace _3K.Application.Features.CekiIslemleri.Commands
 
         public async Task<Result<CekiRevizyonOnizlemeSonuc>> Handle(CekiRevizyonOnizleCommand request, CancellationToken cancellationToken)
         {
-            var sonuc = await _cekiRevizyon.CekiRevizyonOnizleAsync(request.ExcelDosya, request.DosyaAdi);
+            var sonuc = await _cekiRevizyon.CekiRevizyonOnizleAsync(request.ExcelDosya, request.DosyaAdi, cancellationToken);
             return Result<CekiRevizyonOnizlemeSonuc>.Success(sonuc);
         }
     }

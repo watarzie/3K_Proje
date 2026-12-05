@@ -5,7 +5,8 @@ namespace _3K.Core.Interfaces;
 /// <summary>Çeki revizyonu: ön izleme, onaya sunma ve onaylanan revizyonun uygulanması.</summary>
 public interface ICekiRevizyonService
 {
-    Task<CekiRevizyonOnizlemeSonuc> CekiRevizyonOnizleAsync(Stream excelDosya, string dosyaAdi);
+    Task<CekiRevizyonOnizlemeSonuc> CekiRevizyonOnizleAsync(Stream excelDosya, string dosyaAdi,
+        CancellationToken cancellationToken = default);
 
     Task<CekiRevizyonOnayTalebiSonuc> CekiRevizyonOnayaSunAsync(
         Stream excelDosya,

@@ -41,7 +41,8 @@ internal sealed class UcKHareketOkuyucu(AppDbContext context) : IUcKHareketOkuyu
     private static readonly Expression<Func<HareketGecmisiArsiv, bool>> ArsivToplu = h =>
         h.IslemTipiId == (int)IslemTipi.TopluDurumGuncellendi && h.ReferansTipi == UcKHareketSabitleri.TopluReferansi;
 
-    public async Task<UcKHareketSayfasi> KarsilamaHareketleriAsync(UcKHareketFiltresi filtre, CancellationToken cancellationToken = default)
+    public async Task<UcKHareketSayfasi> KarsilamaHareketleriAsync(
+        UcKHareketFiltresi filtre, ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(filtre);
         var baslangic = filtre.BaslangicDahil;
@@ -106,6 +107,9 @@ internal sealed class UcKHareketOkuyucu(AppDbContext context) : IUcKHareketOkuyu
             var projeId = filtre.ProjeId.Value;
             birlesik = birlesik.Where(x => x.ProjeId == projeId);
         }
+        // Y-21: personel özeti ve toplam da görünen projelerin hareketlerinden (proje, proje süzgeciyle aynı alandan).
+        if (GridHareketOkuyucu.GorunenProjeIdleri(context, kapsam) is { } gorunenler)
+            birlesik = birlesik.Where(x => gorunenler.Contains(x.ProjeId));
         if (!string.IsNullOrWhiteSpace(filtre.Arama))
         {
             var terim = filtre.Arama.Trim().ToLower();
@@ -214,14 +218,19 @@ internal sealed class UcKHareketOkuyucu(AppDbContext context) : IUcKHareketOkuyu
             .GroupBy(x => x.ReferansId)
             .Select(g => new UcKSonKarsilamaTarihi { ReferansId = g.Key, Tarih = g.Max(x => x.Tarih) });
 
-    public async Task<int> KarsilamaSayisiAsync(DateTime baslangicDahil, DateTime bitisHaric, CancellationToken cancellationToken = default)
+    public async Task<int> KarsilamaSayisiAsync(
+        DateTime baslangicDahil, DateTime bitisHaric, ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken = default)
     {
-        var canli = await context.HareketGecmisleri.AsNoTracking()
-            .Where(h => h.Tarih >= baslangicDahil && h.Tarih < bitisHaric)
-            .CountAsync(CanliKarsilama, cancellationToken);
-        var arsiv = await context.HareketGecmisleriArsiv.AsNoTracking()
-            .Where(h => h.Tarih >= baslangicDahil && h.Tarih < bitisHaric)
-            .CountAsync(ArsivKarsilama, cancellationToken);
+        var canliSorgu = context.HareketGecmisleri.AsNoTracking().Where(h => h.Tarih >= baslangicDahil && h.Tarih < bitisHaric);
+        var arsivSorgu = context.HareketGecmisleriArsiv.AsNoTracking().Where(h => h.Tarih >= baslangicDahil && h.Tarih < bitisHaric);
+        // Y-21: sayaç hareketin kendi projesine göre süzülür (karşılama hareketi satırın projesine yazılır).
+        if (GridHareketOkuyucu.GorunenProjeIdleri(context, kapsam) is { } gorunenler)
+        {
+            canliSorgu = canliSorgu.Where(h => gorunenler.Contains(h.ProjeId));
+            arsivSorgu = arsivSorgu.Where(h => gorunenler.Contains(h.ProjeId));
+        }
+        var canli = await canliSorgu.CountAsync(CanliKarsilama, cancellationToken);
+        var arsiv = await arsivSorgu.CountAsync(ArsivKarsilama, cancellationToken);
         return canli + arsiv;
     }
 

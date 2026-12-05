@@ -48,9 +48,11 @@ public sealed class GridSeferIptalCommand : IRequest<Result<GridSeferDetayi>>, I
 
 /// <summary>
 /// Sefer komutlarını <see cref="IGridSeferService"/> servisine aktarır; kural ve yazma servistedir. Dönen detaydaki
-/// kayıtlar kullanıcının Grid R'si olan proje tipleriyle sınırlıdır (<see cref="GridSeferGorunurlugu"/>).
+/// kayıtlar kullanıcının Grid R'si olan proje tipleri ve Y-21 kapsamıyla sınırlıdır (<see cref="GridSeferGorunurlugu"/>);
+/// kapsamı sınırlı kullanıcı yalnız bütün etkin kalemleri kapsamında olan seferi değiştirir.
 /// </summary>
-public sealed class GridSeferCommandHandlers(IGridSeferService service, IRolService rolService, ICurrentUserService currentUser) :
+public sealed class GridSeferCommandHandlers(
+    IGridSeferService service, IRolService rolService, ICurrentUserService currentUser, IProjeGorunurlukService gorunurluk) :
     IRequestHandler<GridSeferGuncelleCommand, Result<GridSeferDetayi>>,
     IRequestHandler<GridSeferIptalCommand, Result<GridSeferDetayi>>
 {
@@ -63,6 +65,6 @@ public sealed class GridSeferCommandHandlers(IGridSeferService service, IRolServ
         Result<GridSeferDetayi>.Success(await service.IptalAsync(
             request.Id, request.Gerekce, request.Version, await TiplerAsync(cancellationToken), cancellationToken));
 
-    private Task<IReadOnlyCollection<int>> TiplerAsync(CancellationToken cancellationToken) =>
-        GridSeferGorunurlugu.ProjeTipleriAsync(rolService, currentUser, cancellationToken);
+    private Task<GridKalemGorunurlugu> TiplerAsync(CancellationToken cancellationToken) =>
+        GridSeferGorunurlugu.KalemGorunurluguAsync(rolService, currentUser, gorunurluk, cancellationToken);
 }

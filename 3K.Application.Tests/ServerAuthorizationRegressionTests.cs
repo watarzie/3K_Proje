@@ -11,6 +11,8 @@ using _3K.Application.Features.GridIslemleri.Queries;
 using _3K.Application.Features.GridSeferIslemleri.Queries;
 using _3K.Application.Features.PdfIslemleri.Queries;
 using _3K.Application.Features.ProjeIslemleri.Commands;
+using _3K.Application.Features.ProjeMuduruIslemleri.Commands;
+using _3K.Application.Features.ProjeMuduruIslemleri.Queries;
 using _3K.Application.Features.RolIslemleri.Commands;
 using _3K.Application.Features.RolIslemleri.Queries;
 using _3K.Application.Features.SandikIslemleri.Commands;
@@ -760,6 +762,175 @@ public class ServerAuthorizationRegressionTests
         Assert.Contains("CekiSatirlari", executor.Sql[0]);
     }
 
+    // ===== Proje müdürü = kullanıcı (Madde 2, Y-19) =====
+
+    [Theory]
+    // Atama adayları (kullanıcı listesi): atamayla aynı ilke; atama izni (proje-mudurleri W) ve bütün projeleri görme R
+    // birlikte (AND). Biri eksikse 403, handler çalışmaz.
+    [InlineData(YetkiTipi.W, YetkiTipi.R, true)]
+    [InlineData(YetkiTipi.R, YetkiTipi.R, false)]
+    [InlineData(YetkiTipi.W, YetkiTipi.N, false)]
+    [InlineData(YetkiTipi.N, YetkiTipi.W, false)]
+    public async Task ProjeMuduruAdaylari_AtamaYazmaVeTumProjelerOkumaBirlikteGerekir(
+        YetkiTipi atama, YetkiTipi tumProjeler, bool izinli)
+    {
+        var fixture = new Fixture(YetkiKodlari.Proje.ProjeMudurleri, atama,
+            ekMenu: YetkiKodlari.Proje.TumProjeler, ekSeviye: tumProjeler);
+        var sonuc = await fixture.Run(new ProjeMuduruAdaylariQuery { Arama = "dene" });
+        Assert.Equal(izinli, sonuc.IsSuccess);
+        if (!izinli)
+            Assert.Equal(403, sonuc.StatusCode);
+        Assert.Equal(izinli ? 1 : 0, fixture.Executed);
+    }
+
+    [Fact]
+    public async Task ProjeMuduruAdaylari_KullanicilarIzniYerineGecmez()
+    {
+        // Kullanıcı yönetimi W olan ama atama izni olmayan rol aday listesini (kullanıcıları) bu uçtan okuyamaz.
+        var fixture = new Fixture(YetkiKodlari.Kullanicilar, YetkiTipi.W,
+            ekMenu: YetkiKodlari.Proje.TumProjeler, ekSeviye: YetkiTipi.R);
+        var sonuc = await fixture.Run(new ProjeMuduruAdaylariQuery());
+        Assert.Equal((false, 403, 0), (sonuc.IsSuccess, sonuc.StatusCode, fixture.Executed));
+    }
+
+    [Theory]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Proje.AktifProjeler, YetkiTipi.W, true)]
+    // Atama izninin R'si yetmez: atama W ister.
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Proje.AktifProjeler, YetkiTipi.R, false)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Proje.AktifProjeler, null, false)]
+    [InlineData(ProjeTipi.Saha, YetkiKodlari.Proje.AktifProjeler, YetkiTipi.W, false)]
+    [InlineData(ProjeTipi.Saha, YetkiKodlari.Saha.Yonetimi, YetkiTipi.W, true)]
+    public async Task ProjeMuduruAta_TipinProjeOkumaIzniVeAtamaYazmaIzniBirlikteGerekir(
+        ProjeTipi tip, string projeMenusu, YetkiTipi? atama, bool izinli)
+    {
+        // Proje tipi veritabanından okunur; atama izni (proje-mudurleri W) ve bütün projeleri görme (R) ayrıca AND'lenir.
+        // Bu teoride bütün projeleri görme izni hep vardır; yokluğu ProjeMuduruAta_TumProjelerOlmadan403'te.
+        var fixture = new Fixture(projeMenusu, YetkiTipi.R, header: YetkiKodlari.Proje.ProjeMudurleri,
+            ekMenu: atama.HasValue ? YetkiKodlari.Proje.ProjeMudurleri : null, ekSeviye: atama,
+            ucuncuMenu: YetkiKodlari.Proje.TumProjeler, ucuncuSeviye: YetkiTipi.R);
+        fixture.Seed(tip);
+        var sonuc = await fixture.Run(new ProjeMuduruAtaCommand { ProjeId = 10, KullaniciId = 9 });
+        Assert.Equal(izinli, sonuc.IsSuccess);
+        if (!izinli)
+            Assert.Equal(403, sonuc.StatusCode);
+    }
+
+    [Fact]
+    public async Task ProjeMuduruAta_TumProjelerOlmadan403()
+    {
+        // Proje okuma ve atama yazma izni var, bütün projeleri görme yok: müdür bağı görünürlük dağıtır (Y-18). Kapsamı
+        // sınırlı kullanıcı kendini başka projeye atayarak görünürlüğünü genişletemez; bu yüzden ayrıca "kendini atama"
+        // kısıtı yoktur (atayabilen zaten bütün projeleri görür).
+        var fixture = new Fixture(YetkiKodlari.Proje.AktifProjeler, YetkiTipi.W,
+            ekMenu: YetkiKodlari.Proje.ProjeMudurleri, ekSeviye: YetkiTipi.W);
+        fixture.Seed(ProjeTipi.Normal);
+        var sonuc = await fixture.Run(new ProjeMuduruAtaCommand { ProjeId = 10, KullaniciId = 1 });
+        Assert.Equal((false, 403, 0), (sonuc.IsSuccess, sonuc.StatusCode, fixture.Executed));
+    }
+
+    [Fact]
+    public async Task ProjeMuduruAta_OlmayanProje403_AtamaIzniTekBasinaYetmez()
+    {
+        var fixture = new Fixture(YetkiKodlari.Proje.AktifProjeler, YetkiTipi.W,
+            ekMenu: YetkiKodlari.Proje.ProjeMudurleri, ekSeviye: YetkiTipi.W,
+            ucuncuMenu: YetkiKodlari.Proje.TumProjeler, ucuncuSeviye: YetkiTipi.R);
+        fixture.Seed(ProjeTipi.Normal);
+        Assert.Equal(403, (await fixture.Run(new ProjeMuduruAtaCommand { ProjeId = 999, KullaniciId = 1 })).StatusCode);
+        Assert.Equal(403, (await fixture.Run(new ProjeMuduruAtaCommand { ProjeId = 0 })).StatusCode);
+
+        var yalnizAtama = new Fixture(YetkiKodlari.Proje.ProjeMudurleri, YetkiTipi.W);
+        yalnizAtama.Seed(ProjeTipi.Normal);
+        Assert.Equal(403, (await yalnizAtama.Run(new ProjeMuduruAtaCommand { ProjeId = 10 })).StatusCode);
+        Assert.Equal(0, fixture.Executed + yalnizAtama.Executed);
+    }
+
+    [Theory]
+    [InlineData(null, null, YetkiKodlari.Proje.AktifProjeler, true)]
+    [InlineData(null, null, YetkiKodlari.Proje.ProjeMudurleri, false)]
+    [InlineData(null, true, YetkiKodlari.Proje.SevkEdilen, true)]
+    [InlineData(null, true, YetkiKodlari.Proje.AktifProjeler, false)]
+    [InlineData((int)ProjeTipi.Saha, null, YetkiKodlari.Saha.Yonetimi, true)]
+    public async Task ProjeMuduruSecenekleri_ProjeListesiyleAyniPolitika(int? tip, bool? sevkEdilen, string menu, bool izinli)
+    {
+        var fixture = new Fixture(menu, YetkiTipi.R);
+        var secenek = await fixture.Run(new ProjeMuduruSecenekleriQuery { ProjeTipiId = tip, IsSevkEdilen = sevkEdilen });
+        var liste = await fixture.Run(new _3K.Application.Features.ProjeIslemleri.Queries.ProjeListeleQuery
+        {
+            ProjeTipiId = tip, IsSevkEdilen = sevkEdilen
+        });
+        Assert.Equal((izinli, izinli), (secenek.IsSuccess, liste.IsSuccess));
+    }
+
+    [Theory]
+    // Geçmiş doldurma (Y-20): atama izni W ve bütün projeleri görme R birlikte (AND). Biri eksikse 403, handler çalışmaz.
+    [InlineData(YetkiTipi.W, YetkiTipi.R, true)]
+    [InlineData(YetkiTipi.R, YetkiTipi.R, false)]
+    [InlineData(YetkiTipi.W, YetkiTipi.N, false)]
+    [InlineData(YetkiTipi.N, YetkiTipi.W, false)]
+    public async Task ProjeMuduruGecmisDoldurma_AtamaYazmaVeTumProjelerOkumaBirlikteGerekir(
+        YetkiTipi atama, YetkiTipi tumProjeler, bool izinli)
+    {
+        await Dene(new ProjeMuduruGecmisDoldurmaOnizleQuery());
+        await Dene(new ProjeMuduruGecmisDoldurCommand { PlanOzeti = new string('a', 64) });
+
+        async Task Dene<T>(T istek) where T : notnull
+        {
+            var fixture = new Fixture(YetkiKodlari.Proje.ProjeMudurleri, atama,
+                ekMenu: YetkiKodlari.Proje.TumProjeler, ekSeviye: tumProjeler);
+            var sonuc = await fixture.Run(istek);
+            Assert.Equal(izinli, sonuc.IsSuccess);
+            if (!izinli)
+                Assert.Equal(403, sonuc.StatusCode);
+            Assert.Equal(izinli ? 1 : 0, fixture.Executed);
+        }
+    }
+
+    [Fact]
+    public async Task ProjeMuduruOkumaVeGecmisDoldurmaUclari_IzinEksikse403_HandlerCalismaz()
+    {
+        // Adaylar: bütün projeleri görme tek başına yetmez (atama W de gerekir).
+        var adaylar = new Fixture(YetkiKodlari.Proje.TumProjeler, YetkiTipi.R);
+        Assert.Equal(403, (await adaylar.Run(new ProjeMuduruAdaylariQuery())).StatusCode);
+
+        // Seçenekler: proje listesi politikası; atama izninin W'si yerine geçmez.
+        var secenek = new Fixture(YetkiKodlari.Proje.ProjeMudurleri, YetkiTipi.W);
+        Assert.Equal(403, (await secenek.Run(new ProjeMuduruSecenekleriQuery())).StatusCode);
+
+        // Geçmiş doldurma: atama W tek başına yetmez (bütün projeleri görme R de gerekir).
+        var gecmis = new Fixture(YetkiKodlari.Proje.ProjeMudurleri, YetkiTipi.W);
+        Assert.Equal(403, (await gecmis.Run(new ProjeMuduruGecmisDoldurmaOnizleQuery())).StatusCode);
+        Assert.Equal(403, (await gecmis.Run(new ProjeMuduruGecmisDoldurCommand { PlanOzeti = new string('a', 64) })).StatusCode);
+        Assert.Equal(0, adaylar.Executed + secenek.Executed + gecmis.Executed);
+    }
+
+    [Fact]
+    public async Task ProjeMuduruGecmisDoldurma_KullanicilarVeAktifProjelerIzniYetmez()
+    {
+        var fixture = new Fixture(YetkiKodlari.Kullanicilar, YetkiTipi.W,
+            ekMenu: YetkiKodlari.Proje.AktifProjeler, ekSeviye: YetkiTipi.W);
+        Assert.Equal(403, (await fixture.Run(new ProjeMuduruGecmisDoldurmaOnizleQuery())).StatusCode);
+        Assert.Equal(403, (await fixture.Run(new ProjeMuduruGecmisDoldurCommand { PlanOzeti = new string('a', 64) })).StatusCode);
+        Assert.Equal(0, fixture.Executed);
+    }
+
+    [Fact]
+    public async Task ProjeBaglamliPolitika_YetersizIzinReddi_KayitYokVeGorunmezReddiyleAyniMesaj()
+    {
+        // Proje tipinin izni olmayan kullanıcı: var olan projede yetersiz izin reddi, olmayan kayıt reddi ve görünürlük
+        // kapısının reddi aynı metindir (proje tipi/varlığı yanıttan çıkarılamaz, Y-21).
+        var fixture = new Fixture(YetkiKodlari.Stok.Kok, YetkiTipi.R);
+        fixture.Seed(ProjeTipi.Normal);
+        var yetersiz = await fixture.Run(new _3K.Application.Features.SandikIslemleri.Queries.GetSandikIcerikQuery { SandikId = 40 });
+        var olmayan = await fixture.Run(new _3K.Application.Features.SandikIslemleri.Queries.GetSandikIcerikQuery { SandikId = 999 });
+        Assert.Equal((403, _3K.Core.Models.ProjeGorunurlukKurali.RetMesaji), (yetersiz.StatusCode, yetersiz.Error!.Message));
+        Assert.Equal((yetersiz.StatusCode, yetersiz.Error.Message), (olmayan.StatusCode, olmayan.Error!.Message));
+        // Proje bağı olmayan sabit politikada mesaj ayrıdır (gizlenecek kayıt yok).
+        var sabit = await new Fixture(YetkiKodlari.Dashboard, YetkiTipi.R)
+            .Run(new _3K.Application.Features.StokIslemleri.Queries.StokListeleQuery());
+        Assert.Equal((403, "Bu işlem için gerekli yetkileriniz bulunmuyor."), (sabit.StatusCode, sabit.Error!.Message));
+        Assert.Equal(0, fixture.Executed);
+    }
+
     private sealed class Fixture
     {
         public OrtakMemoryUow Uow { get; } = new();
@@ -768,9 +939,9 @@ public class ServerAuthorizationRegressionTests
         private readonly CurrentUserService _user;
         public int Executed { get; private set; }
         public Fixture(string menu, YetkiTipi permission, string? header = "grid-modulu", bool authenticated = true,
-            string? ekMenu = null, YetkiTipi? ekSeviye = null)
+            string? ekMenu = null, YetkiTipi? ekSeviye = null, string? ucuncuMenu = null, YetkiTipi? ucuncuSeviye = null)
         {
-            Roles = new(menu, permission, ekMenu, ekSeviye ?? permission);
+            Roles = new(menu, permission, ekMenu, ekSeviye ?? permission, ucuncuMenu, ucuncuSeviye ?? permission);
             var context = new DefaultHttpContext();
             context.Request.Headers["X-Menu-Kod"] = header;
             context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "7")], authenticated ? "test" : null));
@@ -806,7 +977,8 @@ public class ServerAuthorizationRegressionTests
         public IReadOnlyCollection<MenuPermissionRequirement> RequiredMenuPermissions => [new("ilk", YetkiTipi.R), new("ikinci", YetkiTipi.W)];
         public MenuPermissionMatch PermissionMatch => Any ? MenuPermissionMatch.Any : MenuPermissionMatch.All;
     }
-    private sealed class Roles(string grantedMenu, YetkiTipi granted, string? ekMenu = null, YetkiTipi? ekGranted = null) : IRolService
+    private sealed class Roles(string grantedMenu, YetkiTipi granted, string? ekMenu = null, YetkiTipi? ekGranted = null,
+        string? ucuncuMenu = null, YetkiTipi? ucuncuGranted = null) : IRolService
     {
         public List<(string Menu, YetkiTipi Yetki)> Calls { get; } = [];
         public List<int> OkunanRoller { get; } = [];
@@ -815,7 +987,8 @@ public class ServerAuthorizationRegressionTests
             Calls.Add((menu, required));
             // Ek menü (ör. ayrı işlem izni) kendi seviyesini taşıyabilir; verilmezse ana izinle aynıdır.
             return Task.FromResult((menu == grantedMenu && granted >= required) ||
-                (menu == ekMenu && (ekGranted ?? granted) >= required));
+                (menu == ekMenu && (ekGranted ?? granted) >= required) ||
+                (menu == ucuncuMenu && (ucuncuGranted ?? granted) >= required));
         }
         public Task<List<MenuTanimi>> GetMenuAgaciAsync(CancellationToken ct = default) => Task.FromResult(new List<MenuTanimi>());
         public Task<List<RolYetki>> GetRolYetkileriAsync(int rolId, CancellationToken ct = default)

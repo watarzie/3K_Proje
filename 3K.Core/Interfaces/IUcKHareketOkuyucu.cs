@@ -8,8 +8,12 @@ namespace _3K.Core.Interfaces;
 /// </summary>
 public interface IUcKHareketOkuyucu
 {
-    /// <summary>Süzgece uyan hareketler (yeniden eskiye, sayfalı) ve süzgecin personel özeti.</summary>
-    Task<UcKHareketSayfasi> KarsilamaHareketleriAsync(UcKHareketFiltresi filtre, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Süzgece uyan hareketler (yeniden eskiye, sayfalı) ve süzgecin personel özeti; yalnız <paramref name="kapsam"/>
+    /// içindeki projelerin hareketleri (Y-21; toplam ve özet de bu kümeden).
+    /// </summary>
+    Task<UcKHareketSayfasi> KarsilamaHareketleriAsync(
+        UcKHareketFiltresi filtre, ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken = default);
 
     /// <summary>Verilen çeki satırlarının en son karşılama kaydı; kaydı olmayan satır sözlükte yoktur.</summary>
     Task<IReadOnlyDictionary<int, UcKSonKarsilama>> SonKarsilamalariAsync(
@@ -23,6 +27,10 @@ public interface IUcKHareketOkuyucu
     /// </summary>
     IQueryable<UcKSonKarsilamaTarihi> SonKarsilamaTarihleri();
 
-    /// <summary>Aralıktaki karşılama kaydı sayısı (bitiş hariç; eski toplu kayıt sayılmaz).</summary>
-    Task<int> KarsilamaSayisiAsync(DateTime baslangicDahil, DateTime bitisHaric, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Aralıktaki karşılama kaydı sayısı (bitiş hariç; eski toplu kayıt sayılmaz); yalnız <paramref name="kapsam"/> içindeki
+    /// projelerin.
+    /// </summary>
+    Task<int> KarsilamaSayisiAsync(
+        DateTime baslangicDahil, DateTime bitisHaric, ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken = default);
 }

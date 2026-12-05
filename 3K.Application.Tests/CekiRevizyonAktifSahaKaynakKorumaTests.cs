@@ -182,7 +182,7 @@ public sealed class CekiRevizyonAktifSahaKaynakKorumaTests
         IReadOnlyCollection<CekiRevizyonOnizlemeSatiri> onizleme,
         IReadOnlyCollection<CekiSatiri> kaynaklar) =>
         // Koruma birim testi: DbContext yok; bu aşamada sorgu veya değişiklik yapılmamalı.
-        new CekiRevizyonOnizleyici(null!, koruma, null!).RevizyonSahaAktarimRiskleriniEkleAsync(onizleme, (int)tip, kaynaklar);
+        new CekiRevizyonOnizleyici(null!, koruma, null!, null!).RevizyonSahaAktarimRiskleriniEkleAsync(onizleme, (int)tip, kaynaklar);
 
     private static Task UygulamayiKontrolEtAsync(KorumaStub koruma, ProjeTipi tip,
         IReadOnlyCollection<CekiSatiri> kaynaklar, CancellationToken cancellationToken = default) =>

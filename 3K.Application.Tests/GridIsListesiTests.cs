@@ -139,7 +139,7 @@ public sealed class GridIsListesiTests
         };
         var handler = new GetGridIsListesiQueryHandler(
             new TestUnitOfWork(satirlar),
-            new TestLookupCacheService());
+            new TestLookupCacheService(), SabitGorunurluk.Tumu);
 
         var ilkSayfa = await handler.Handle(
             new GetGridIsListesiQuery { Page = 1, PageSize = 1 },
@@ -173,7 +173,7 @@ public sealed class GridIsListesiTests
         var satir = YeniEksikSatir(101, 1, $"P-{(int)projeTipi}", projeTipi, DateTime.UtcNow);
         var handler = new GetGridIsListesiQueryHandler(
             new TestUnitOfWork(new[] { satir }),
-            new TestLookupCacheService());
+            new TestLookupCacheService(), SabitGorunurluk.Tumu);
 
         var sonuc = await handler.Handle(new GetGridIsListesiQuery(), CancellationToken.None);
 
@@ -199,7 +199,7 @@ public sealed class GridIsListesiTests
         });
         var handler = new GetGridIsListesiQueryHandler(
             new TestUnitOfWork(new[] { satir }),
-            new TestLookupCacheService());
+            new TestLookupCacheService(), SabitGorunurluk.Tumu);
 
         var sonuc = await handler.Handle(new GetGridIsListesiQuery(), CancellationToken.None);
 
@@ -228,7 +228,7 @@ public sealed class GridIsListesiTests
         satir.AktifGridSevkKarsilananMiktari = legacy ? null : 0;
         satir.AktifGridSevkPartisiErkenSonuclandirildiMi = legacy ? null : false;
         var handler = new GetGridIsListesiQueryHandler(
-            new TestUnitOfWork([satir]), new TestLookupCacheService());
+            new TestUnitOfWork([satir]), new TestLookupCacheService(), SabitGorunurluk.Tumu);
 
         var sonuc = await handler.Handle(new GetGridIsListesiQuery(), default);
 

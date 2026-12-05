@@ -67,7 +67,7 @@ public sealed class UcKSahaPostgresTests
             UcKHareketFiltresi Filtre(UcKHareketTuru tur = UcKHareketTuru.Karsilama, int boyut = 10, int? kullanici = null, int? proje = null, string? arama = null) =>
                 new(new DateTime(2026, 11, 25), new DateTime(2026, 12, 3), tur, kullanici, proje, arama, 1, boyut);
 
-            var karsilama = await okuyucu.KarsilamaHareketleriAsync(Filtre());
+            var karsilama = await okuyucu.KarsilamaHareketleriAsync(Filtre(), ProjeGorunurlukKapsami.Tumu);
             Assert.Equal(4, karsilama.ToplamKayit);
             Assert.Equal([(false, "1002"), (false, "1001"), (false, "1001"), (true, "1001")],
                 karsilama.Kayitlar.Select(k => (k.ArsivdenMi, k.ReferansId!)));
@@ -77,37 +77,37 @@ public sealed class UcKSahaPostgresTests
             Assert.Equal([(70, "Ali 3K", 2, (decimal?)3.5m), (71, "Veli 3K", 2, (decimal?)3m)],
                 karsilama.PersonelOzeti.OrderBy(p => p.KullaniciId).Select(p => (p.KullaniciId, p.KullaniciAdi, p.KayitSayisi, p.KarsilananAdet)));
 
-            var sayfa2 = await okuyucu.KarsilamaHareketleriAsync(Filtre(boyut: 3) with { SayfaNo = 2 });
+            var sayfa2 = await okuyucu.KarsilamaHareketleriAsync(Filtre(boyut: 3) with { SayfaNo = 2 }, ProjeGorunurlukKapsami.Tumu);
             Assert.Equal([(true, "1001")], sayfa2.Kayitlar.Select(k => (k.ArsivdenMi, k.ReferansId!)));
 
-            var toplu = await okuyucu.KarsilamaHareketleriAsync(Filtre(UcKHareketTuru.Toplu));
+            var toplu = await okuyucu.KarsilamaHareketleriAsync(Filtre(UcKHareketTuru.Toplu), ProjeGorunurlukKapsami.Tumu);
             Assert.Equal([("TopluDurumGuncelleme", 500)], toplu.Kayitlar.Select(k => (k.ReferansTipi, k.ProjeId)));
             Assert.Equal([(71, (decimal?)null)], toplu.PersonelOzeti.Select(p => (p.KullaniciId, p.KarsilananAdet)));
-            Assert.Equal(5, (await okuyucu.KarsilamaHareketleriAsync(Filtre(UcKHareketTuru.Karsilama | UcKHareketTuru.Toplu))).ToplamKayit);
+            Assert.Equal(5, (await okuyucu.KarsilamaHareketleriAsync(Filtre(UcKHareketTuru.Karsilama | UcKHareketTuru.Toplu), ProjeGorunurlukKapsami.Tumu)).ToplamKayit);
 
-            var personelSuzulu = await okuyucu.KarsilamaHareketleriAsync(Filtre(kullanici: 71));
+            var personelSuzulu = await okuyucu.KarsilamaHareketleriAsync(Filtre(kullanici: 71), ProjeGorunurlukKapsami.Tumu);
             Assert.Equal(2, personelSuzulu.ToplamKayit);
             Assert.All(personelSuzulu.Kayitlar, k => Assert.Equal(71, k.KullaniciId));
             // Personel süzgeci özeti daraltmaz.
             Assert.Equal([70, 71], personelSuzulu.PersonelOzeti.Select(p => p.KullaniciId).Order());
             // Proje süzgeci satırın projesine göredir: hareketin yanlış projesi (500) eşleşmez.
-            Assert.Equal(["1002"], (await okuyucu.KarsilamaHareketleriAsync(Filtre(proje: 501))).Kayitlar.Select(k => k.ReferansId!));
-            Assert.Equal(3, (await okuyucu.KarsilamaHareketleriAsync(Filtre(proje: 500))).ToplamKayit);
-            Assert.Equal(1, (await okuyucu.KarsilamaHareketleriAsync(Filtre(arama: "pa-501"))).ToplamKayit);
-            Assert.Equal(2, (await okuyucu.KarsilamaHareketleriAsync(Filtre(arama: "veli"))).ToplamKayit);
+            Assert.Equal(["1002"], (await okuyucu.KarsilamaHareketleriAsync(Filtre(proje: 501), ProjeGorunurlukKapsami.Tumu)).Kayitlar.Select(k => k.ReferansId!));
+            Assert.Equal(3, (await okuyucu.KarsilamaHareketleriAsync(Filtre(proje: 500), ProjeGorunurlukKapsami.Tumu)).ToplamKayit);
+            Assert.Equal(1, (await okuyucu.KarsilamaHareketleriAsync(Filtre(arama: "pa-501"), ProjeGorunurlukKapsami.Tumu)).ToplamKayit);
+            Assert.Equal(2, (await okuyucu.KarsilamaHareketleriAsync(Filtre(arama: "veli"), ProjeGorunurlukKapsami.Tumu)).ToplamKayit);
 
             // Satırın son karşılaması (canlı ve arşiv; Gelmedi/Geri Gönderildi ve Grid hareketi sayılmaz) ve günlük sayı.
             var son = await okuyucu.SonKarsilamalariAsync([1001, 1002, 9999]);
             Assert.Equal([1001, 1002], son.Keys.Order());
             Assert.Equal((Gun.AddHours(1), "Ali 3K"), (son[1001].Tarih, son[1001].KullaniciAdi));
             Assert.Equal((Gun.AddHours(4), "Veli 3K"), (son[1002].Tarih, son[1002].KullaniciAdi));
-            Assert.Equal(4, await okuyucu.KarsilamaSayisiAsync(Gun.Date, Gun.Date.AddDays(1)));
+            Assert.Equal(4, await okuyucu.KarsilamaSayisiAsync(Gun.Date, Gun.Date.AddDays(1), ProjeGorunurlukKapsami.Tumu));
             Assert.Equal([("1001", Gun.AddHours(1)), ("1002", Gun.AddHours(4))],
                 (await okuyucu.SonKarsilamaTarihleri().ToListAsync()).OrderBy(x => x.ReferansId).Select(x => (x.ReferansId, x.Tarih)));
 
             // Handler: proje tipi satırın projesinden, ek ayrıştırılır.
             var handler = new GetUcKKarsilamaGecmisiQueryHandler(
-                okuyucu, new UnitOfWork(db, NullLogger<UnitOfWork>.Instance), new EntityFrameworkReadQueryExecutor(), new Lookup());
+                okuyucu, new UnitOfWork(db, NullLogger<UnitOfWork>.Instance), new EntityFrameworkReadQueryExecutor(), new Lookup(), SabitGorunurluk.Tumu);
             var ekran = (await handler.Handle(
                 new GetUcKKarsilamaGecmisiQuery { Baslangic = new(2026, 11, 25), Bitis = new(2026, 12, 2), Tur = UcKKarsilamaTuru.Hepsi, PageSize = 10 },
                 CancellationToken.None)).Value!;
@@ -186,7 +186,7 @@ public sealed class UcKSahaPostgresTests
                 new EntityFrameworkReadQueryExecutor(),
                 new Lookup(),
                 saha,
-                new UcKHareketOkuyucu(db));
+                new UcKHareketOkuyucu(db), SabitGorunurluk.Tumu);
             async Task<UcKSahaUrunleriDto> Getir(GetUcKSahaUrunleriQuery q) => (await handler.Handle(q, CancellationToken.None)).Value!;
             async Task<List<int>> Kimlikler(GetUcKSahaUrunleriQuery q) => (await Getir(q)).Liste.Items.Select(x => x.CekiSatiriId).ToList();
 
@@ -239,7 +239,7 @@ public sealed class UcKSahaPostgresTests
                 new EntityFrameworkReadQueryExecutor(),
                 new Lookup(),
                 new OrtakSaha(),
-                new UcKHareketOkuyucu(db));
+                new UcKHareketOkuyucu(db), SabitGorunurluk.Tumu);
             async Task<UcKSahaUrunleriDto> Getir(GetUcKSahaUrunleriQuery q) => (await handler.Handle(q, CancellationToken.None)).Value!;
 
             // Boş kapsam: özetin toplama sorgusu satır döndürmez, özet sıfırdır.

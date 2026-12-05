@@ -5,6 +5,7 @@ using _3K.Core.Entities;
 using _3K.Core.Enums;
 using _3K.Core.Helpers;
 using _3K.Core.Interfaces;
+using _3K.Core.Models;
 
 namespace _3K.Application.Features.UcKIslemleri.Queries
 {
@@ -18,16 +19,20 @@ namespace _3K.Application.Features.UcKIslemleri.Queries
         private const string TipTeslim = "teslim";
         private readonly IUnitOfWork _unitOfWork;
         private readonly ILookupCacheService _lookupCache;
+        private readonly IProjeGorunurlukService _gorunurluk;
 
-        public GetUcKIsListesiQueryHandler(IUnitOfWork unitOfWork, ILookupCacheService lookupCache)
+        public GetUcKIsListesiQueryHandler(IUnitOfWork unitOfWork, ILookupCacheService lookupCache, IProjeGorunurlukService gorunurluk)
         {
             _unitOfWork = unitOfWork;
             _lookupCache = lookupCache;
+            _gorunurluk = gorunurluk;
         }
 
-        public Task<Result<UcKIsListesiDto>> Handle(GetUcKIsListesiQuery request, CancellationToken cancellationToken)
+        public async Task<Result<UcKIsListesiDto>> Handle(GetUcKIsListesiQuery request, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            // Y-21: liste, sayaçlar ve proje grupları yalnız görünen projelerin satırlarından.
+            var gorunurKapsam = await _gorunurluk.KapsamAsync(cancellationToken);
 
             var page = Math.Max(request.Page, 1);
             var pageSize = Math.Clamp(request.PageSize, 1, 100);
@@ -35,6 +40,7 @@ namespace _3K.Application.Features.UcKIslemleri.Queries
 
             var query = _unitOfWork.GetRepository<CekiSatiri>()
                 .Queryable()
+                .Gorunenler(gorunurKapsam)
                 .Where(cs => cs.Ceki.Proje.DurumId != (int)ProjeDurum.SevkEdildi ||
                     cs.SandikIcerikleri.Any(si => si.Sandik.SevkiyatDuzeltmeAcikMi))
                 .Where(cs => !cs.SandikIcerikleri.Any() ||
@@ -152,7 +158,7 @@ namespace _3K.Application.Features.UcKIslemleri.Queries
                 HasMore = page * pageSize < orderedProjectGroups.Count
             };
 
-            return Task.FromResult(Result<UcKIsListesiDto>.Success(dto));
+            return Result<UcKIsListesiDto>.Success(dto);
         }
 
         private UcKIsListesiItemDto? MapItem(IsListesiRow row)

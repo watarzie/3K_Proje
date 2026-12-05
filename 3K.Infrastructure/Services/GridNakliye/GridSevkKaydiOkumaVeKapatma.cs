@@ -94,11 +94,14 @@ internal sealed class GridSatirSeferOkuyucu(AppDbContext context, ILogger<GridSa
         }
     }
 
-    public async Task<int> IrsaliyesizSevkSayisiAsync(CancellationToken cancellationToken)
+    public async Task<int> IrsaliyesizSevkSayisiAsync(ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken)
     {
         try
         {
-            return await context.GridSevkKayitlari.AsNoTracking().CountAsync(GridIrsaliyeKurali.IrsaliyesizKayitIfadesi, cancellationToken);
+            // Y-21: sayı, liste ile aynı kapsamdan (yalnız görünen projelerin kayıtları).
+            return await context.GridSevkKayitlari.AsNoTracking()
+                .ProjesiGorunenler(kapsam, k => k.Proje)
+                .CountAsync(GridIrsaliyeKurali.IrsaliyesizKayitIfadesi, cancellationToken);
         }
         catch (PostgresException ex) when (TabloYok(ex))
         {

@@ -83,14 +83,18 @@ namespace _3K.Application.Features.GridIslemleri.Queries
         public int? Boyut { get; set; }
     }
 
-    /// <summary>İrsaliyesiz sevk listesini sefer servisinden okur (süzme, sıralama, sayfalama veritabanında).</summary>
-    public sealed class GetGridSahaIrsaliyesizSevklerQueryHandler(IGridSeferService seferler)
+    /// <summary>
+    /// İrsaliyesiz sevk listesini sefer servisinden okur (süzme, sıralama, sayfalama veritabanında); Y-21: yalnız görünen
+    /// projelerin kayıtları.
+    /// </summary>
+    public sealed class GetGridSahaIrsaliyesizSevklerQueryHandler(IGridSeferService seferler, IProjeGorunurlukService gorunurluk)
         : IRequestHandler<GetGridSahaIrsaliyesizSevklerQuery, Result<SayfaliSonuc<GridSevkKaydiModeli>>>
     {
         public async Task<Result<SayfaliSonuc<GridSevkKaydiModeli>>> Handle(
             GetGridSahaIrsaliyesizSevklerQuery request, CancellationToken cancellationToken) =>
             Result<SayfaliSonuc<GridSevkKaydiModeli>>.Success(
-                await seferler.IrsaliyesizSevklerAsync(request.Arama, request.Sayfa, request.Boyut, cancellationToken));
+                await seferler.IrsaliyesizSevklerAsync(
+                    request.Arama, request.Sayfa, request.Boyut, await gorunurluk.KapsamAsync(cancellationToken), cancellationToken));
     }
 
     /// <summary>Grid Sahası ürün listesinin sıralama alanları (istemciden gelen değer bu kümeyle sınırlıdır).</summary>

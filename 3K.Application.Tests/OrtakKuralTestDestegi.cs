@@ -206,7 +206,7 @@ internal sealed class OrtakSatirSeferOkuyucu : IGridSatirSeferOkuyucu
         IReadOnlyCollection<int> cekiSatiriIdler, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyDictionary<int, IReadOnlyList<GridIrsaliyesizKayit>>>(new Dictionary<int, IReadOnlyList<GridIrsaliyesizKayit>>());
 
-    public Task<int> IrsaliyesizSevkSayisiAsync(CancellationToken cancellationToken) => Task.FromResult(0);
+    public Task<int> IrsaliyesizSevkSayisiAsync(ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken) => Task.FromResult(0);
 }
 
 /// <summary>Satır silmede kapatılacak sevk kaydı yok (bellek testleri).</summary>

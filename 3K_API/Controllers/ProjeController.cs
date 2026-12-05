@@ -2,6 +2,8 @@ using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using _3K.Application.Features.ProjeIslemleri.Commands;
 using _3K.Application.Features.ProjeIslemleri.Queries;
+using _3K.Application.Features.ProjeMuduruIslemleri.Commands;
+using _3K.Application.Features.ProjeMuduruIslemleri.Queries;
 using _3K.Core.Enums;
 using _3K_API.Extensions;
 
@@ -24,16 +26,19 @@ namespace _3K_API.Controllers
             [FromQuery] string? searchTerm = null,
             [FromQuery] bool? isSevkEdilen = null,
             [FromQuery] int pageNumber = 1,
-            [FromQuery] int pageSize = 15)
+            [FromQuery] int pageSize = 15,
+            [FromQuery] int? projeMuduruKullaniciId = null,
+            CancellationToken ct = default)
         {
             var result = await _mediator.Send(new ProjeListeleQuery
             {
                 ProjeTipiId = projeTipiId,
                 SearchTerm = searchTerm,
                 IsSevkEdilen = isSevkEdilen,
+                ProjeMuduruKullaniciId = projeMuduruKullaniciId,
                 PageNumber = pageNumber,
                 PageSize = pageSize
-            });
+            }, ct);
             return result.ToActionResult();
         }
 
@@ -47,6 +52,7 @@ namespace _3K_API.Controllers
             [FromQuery] bool? isSevkEdilen = null,
             [FromQuery] int take = 50,
             [FromQuery] List<int>? includeIds = null,
+            [FromQuery] int? projeMuduruKullaniciId = null,
             CancellationToken cancellationToken = default)
         {
             var result = await _mediator.Send(new ProjeDropdownQuery
@@ -54,6 +60,7 @@ namespace _3K_API.Controllers
                 ProjeTipiId = projeTipiId,
                 SearchTerm = searchTerm,
                 IsSevkEdilen = isSevkEdilen,
+                ProjeMuduruKullaniciId = projeMuduruKullaniciId,
                 Take = take,
                 IncludeIds = includeIds ?? []
             }, cancellationToken);
@@ -262,6 +269,46 @@ namespace _3K_API.Controllers
             var result = await _mediator.Send(new ProjeFotografBaglantisiSilCommand { ProjeId = id, BaglantiId = baglantiId });
             return result.ToActionResult();
         }
+
+        /// <summary>
+        /// Projeye müdür olarak kullanıcı atar (Madde 2, Y-19): gövde <c>{ kullaniciId }</c>, boş = kaldır. Tipin proje okuma
+        /// izni, proje-mudurleri W ve proje-tum-projeler R; kullanıcı yoksa 404. Sevk edilmiş projede de çalışır.
+        /// </summary>
+        [HttpPut("{id:int}/proje-muduru")]
+        public async Task<ActionResult> ProjeMuduruAta(int id, [FromBody] ProjeMuduruAtaCommand command, CancellationToken ct)
+        {
+            command.ProjeId = id;
+            return (await _mediator.Send(command, ct)).ToActionResult();
+        }
+
+        /// <summary>
+        /// Proje listesinin müdür süzgeci ({id, adSoyad}): kapsamdaki projelerde müdür olan kullanıcılar; izin proje
+        /// listesininkidir (projeTipiId ve isSevkEdilen yalnız izni seçer).
+        /// </summary>
+        [HttpGet("proje-muduru-secenekleri")]
+        public async Task<ActionResult> ProjeMuduruSecenekleri([FromQuery] ProjeMuduruSecenekleriQuery query, CancellationToken ct) =>
+            (await _mediator.Send(query, ct)).ToActionResult();
+
+        /// <summary>Atama penceresinin kullanıcı seçimi ({id, adSoyad, rolAdi}, en fazla 50); izin atamayla aynı.</summary>
+        [HttpGet("proje-muduru-adaylari")]
+        public async Task<ActionResult> ProjeMuduruAdaylari([FromQuery] ProjeMuduruAdaylariQuery query, CancellationToken ct) =>
+            (await _mediator.Send(query, ct)).ToActionResult();
+
+        /// <summary>
+        /// Geçmiş projelere müdür doldurma önizlemesi (Y-20): özet, plan özeti ve sayfalı satırlar; veri değiştirmez.
+        /// Tarama kayıtlı çeki dosyalarını açar (ağır; dışa aktarım sınırına tabidir); <c>yenile</c> verilmezse sayfa ve
+        /// süzgeç kullanıcının önbellekteki son taramasından döner. İzin proje-mudurleri W ve proje-tum-projeler R.
+        /// </summary>
+        [HttpGet("proje-muduru-gecmis-doldurma/onizle")]
+        public async Task<ActionResult> ProjeMuduruGecmisDoldurmaOnizle(
+            [FromQuery] ProjeMuduruGecmisDoldurmaOnizleQuery query, CancellationToken ct) =>
+            (await _mediator.Send(query, ct)).ToActionResult();
+
+        /// <summary>Önizlenen planı uygular (en fazla 200 proje); plan özeti güncel değilse 409 ve hiçbir şey yazılmaz.</summary>
+        [HttpPost("proje-muduru-gecmis-doldurma")]
+        public async Task<ActionResult> ProjeMuduruGecmisDoldur(
+            [FromBody] ProjeMuduruGecmisDoldurCommand command, CancellationToken ct) =>
+            (await _mediator.Send(command, ct)).ToActionResult();
 
         /// <summary>
         /// Projeyi ve tüm alt verilerini (sandık, ürün, çeki vb.) siler

@@ -45,7 +45,17 @@ public sealed class TopluSevkEtCommandHandler(
                 if (transactionTekrari != null)
                     return transactionTekrari;
 
-                var projeIdleri = request.Projeler.Select(p => p.ProjeId).ToArray();
+                // Engel satırındaki proje numarası yalnız seçilen sandıklarından en az birinin sahibi olan gövde projesine
+                // yazılır: sandığı tutmayan gövde kimliği başka projenin numarasını döndürmez (yetki ve görünürlük yine
+                // gövdedeki her proje için aranır; bu ikinci savunmadır).
+                var sandikIdleri = request.Projeler.SelectMany(p => p.SandikIds).Distinct().ToArray();
+                var sandikProjeleri = (await readQueries.ToListAsync(unitOfWork.GetRepository<Sandik>().Queryable()
+                        .Where(s => sandikIdleri.Contains(s.Id))
+                        .Select(s => new { s.Id, s.ProjeId }), ct))
+                    .ToDictionary(s => s.Id, s => s.ProjeId);
+                var projeIdleri = request.Projeler
+                    .Where(p => p.SandikIds.Any(id => sandikProjeleri.TryGetValue(id, out var sahip) && sahip == p.ProjeId))
+                    .Select(p => p.ProjeId).ToArray();
                 var projeNolari = (await unitOfWork.GetRepository<Proje>().FindAsync(p => projeIdleri.Contains(p.Id)))
                     .ToDictionary(p => p.Id, p => p.ProjeNo);
                 var islem = new ProjeSevkIslemi(unitOfWork, hareketService, sahaTamamlamaService, readQueries);

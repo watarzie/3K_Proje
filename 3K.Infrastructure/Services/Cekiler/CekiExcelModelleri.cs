@@ -6,6 +6,9 @@ internal sealed class CiktiImportBilgisi
     public string FbNo { get; set; } = string.Empty;
     public string? Musteri { get; set; }
     public string? Lokasyon { get; set; }
+
+    /// <summary>"ÇEKİ LİSTESİ" sayfasındaki proje müdürünün ham adı; yoksa boş (revizyon yalnız bilgi olarak gösterir).</summary>
+    public string? ProjeMuduru { get; set; }
     public List<CiktiSatirImportBilgisi> Satirlar { get; set; } = new();
     public Dictionary<string, SandikImportBilgisi> SandikBilgileri { get; set; } = new();
 }

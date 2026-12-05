@@ -3,13 +3,23 @@ namespace _3K.Infrastructure.Services;
 /// <summary>Yalnız ilgili projenin arşivindeki normal dosyalar okunabilir; link/junction izlenmez.</summary>
 public static class RevizyonDosyaDeposu
 {
-    public static string? GuvenliYol(string uploadsRoot, int projeId, string? kayitliYol)
+    public static string? GuvenliYol(string uploadsRoot, int projeId, string? kayitliYol) =>
+        ProjeKlasorundekiYol(uploadsRoot, projeId, kayitliYol, "Revizyonlar");
+
+    /// <summary>
+    /// Veritabanında kayıtlı dosya yolu <c>Uploads/&lt;projeId&gt;</c> (verilirse onun <paramref name="altKlasor"/> alt
+    /// klasörü) altındaki var olan normal bir dosyaysa tam yolunu, değilse boş döner. Yol <see cref="Path.GetFullPath(string)"/>
+    /// ile çözülür ("..", göreli yol); kökün dışına çıkan, başka projenin klasörünü gösteren, olmayan ya da yolunda bağlantı
+    /// (symlink/junction) bulunan dosya okunmaz. Ana çeki ve revizyon dosyaları bu klasörlere sunucunun ürettiği adla yazılır.
+    /// </summary>
+    public static string? ProjeKlasorundekiYol(string uploadsRoot, int projeId, string? kayitliYol, string? altKlasor = null)
     {
         if (projeId <= 0 || string.IsNullOrWhiteSpace(kayitliYol)) return null;
         try
         {
             var uploads = Path.GetFullPath(uploadsRoot);
-            var root = Path.GetFullPath(Path.Combine(uploads, projeId.ToString(System.Globalization.CultureInfo.InvariantCulture), "Revizyonlar"));
+            var projeKlasoru = Path.Combine(uploads, projeId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            var root = Path.GetFullPath(altKlasor is null ? projeKlasoru : Path.Combine(projeKlasoru, altKlasor));
             var path = Path.GetFullPath(kayitliYol);
             var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             if (!path.StartsWith(root + Path.DirectorySeparatorChar, comparison) || !File.Exists(path)) return null;

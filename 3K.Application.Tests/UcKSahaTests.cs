@@ -254,7 +254,7 @@ public sealed class UcKSahaTests
         };
         var saha = new OrtakSaha();
         saha.AktifKaynaklar.Add(1001);
-        var handler = new GetUcKSahaUrunleriQueryHandler(uow, SynchronousReadQueryExecutor.Instance, new Lookup(), saha, okuyucu);
+        var handler = new GetUcKSahaUrunleriQueryHandler(uow, SynchronousReadQueryExecutor.Instance, new Lookup(), saha, okuyucu, SabitGorunurluk.Tumu);
         async Task<UcKSahaUrunleriDto> Getir(GetUcKSahaUrunleriQuery q) => (await handler.Handle(q, CancellationToken.None)).Value!;
         async Task<List<int>> Kimlikler(GetUcKSahaUrunleriQuery q) => (await Getir(q)).Liste.Items.Select(x => x.CekiSatiriId).ToList();
         var once = Goruntu(uow);
@@ -295,7 +295,7 @@ public sealed class UcKSahaTests
     {
         var uow = new OrtakMemoryUow();
         var okuyucu = new SahteOkuyucu([]);
-        var handler = new GetUcKSahaUrunleriQueryHandler(uow, SynchronousReadQueryExecutor.Instance, new Lookup(), new OrtakSaha(), okuyucu);
+        var handler = new GetUcKSahaUrunleriQueryHandler(uow, SynchronousReadQueryExecutor.Instance, new Lookup(), new OrtakSaha(), okuyucu, SabitGorunurluk.Tumu);
         async Task<UcKSahaUrunleriDto> Getir(GetUcKSahaUrunleriQuery q) => (await handler.Handle(q, CancellationToken.None)).Value!;
 
         // 3K'da ürün yokken özet sıfırdır (toplama grubu oluşmaz).
@@ -344,7 +344,7 @@ public sealed class UcKSahaTests
             Kayit(3, UcKHareketSabitleri.TopluReferansi, "1001,1002", "3K Toplu Tam Geldi", null, "2", "toplu", arsiv: true),
             Kayit(4, "CekiSatiri", "9999", "3K Durum Göncellendi", "1", "14", "Fazla | Karşılanan: 1")
         ]);
-        var handler = new GetUcKKarsilamaGecmisiQueryHandler(okuyucu, uow, SynchronousReadQueryExecutor.Instance, new Lookup());
+        var handler = new GetUcKKarsilamaGecmisiQueryHandler(okuyucu, uow, SynchronousReadQueryExecutor.Instance, new Lookup(), SabitGorunurluk.Tumu);
         var once = Goruntu(uow);
 
         var sonuc = (await handler.Handle(new GetUcKKarsilamaGecmisiQuery { PageSize = 10, KullaniciId = 70, ProjeId = 500, Arama = " pa " }, CancellationToken.None)).Value!;
@@ -389,9 +389,13 @@ public sealed class UcKSahaTests
         public Dictionary<int, (DateTime Tarih, string Personel)> SonTarihler { get; } = [];
         public int BugunSayisi { get; init; }
 
-        public Task<UcKHareketSayfasi> KarsilamaHareketleriAsync(UcKHareketFiltresi filtre, CancellationToken cancellationToken = default)
+        public ProjeGorunurlukKapsami? SonKapsam { get; private set; }
+
+        public Task<UcKHareketSayfasi> KarsilamaHareketleriAsync(
+            UcKHareketFiltresi filtre, ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken = default)
         {
             SonFiltre = filtre;
+            SonKapsam = kapsam;
             var ekli = kayitlar.Select(k => UcKKarsilamaAciklamaKurali.KarsilananMiktariniAyristir(k.Aciklama)).Where(x => x.HasValue).ToList();
             return Task.FromResult(new UcKHareketSayfasi
             {
@@ -409,8 +413,12 @@ public sealed class UcKSahaTests
         public IQueryable<UcKSonKarsilamaTarihi> SonKarsilamaTarihleri() =>
             SonTarihler.Select(x => new UcKSonKarsilamaTarihi { ReferansId = x.Key.ToString(), Tarih = x.Value.Tarih }).ToList().AsQueryable();
 
-        public Task<int> KarsilamaSayisiAsync(DateTime baslangicDahil, DateTime bitisHaric, CancellationToken cancellationToken = default) =>
-            Task.FromResult(BugunSayisi);
+        public Task<int> KarsilamaSayisiAsync(
+            DateTime baslangicDahil, DateTime bitisHaric, ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken = default)
+        {
+            SonKapsam = kapsam;
+            return Task.FromResult(BugunSayisi);
+        }
     }
 
     private sealed class Lookup : ILookupCacheService

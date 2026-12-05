@@ -68,7 +68,8 @@ public sealed class GridIrsaliyeCommandHandlers(
     ILookupCacheService lookupCache,
     ISahaTamamlamaService sahaTamamlama,
     IGridSevkBaglami sevkBaglami,
-    IRolService rolService) :
+    IRolService rolService,
+    IProjeGorunurlukService gorunurluk) :
     IRequestHandler<GridIrsaliyeOlusturCommand, Result<GridSeferDetayi>>,
     IRequestHandler<GridIrsaliyeyeEkleCommand, Result<GridSeferDetayi>>
 {
@@ -123,6 +124,9 @@ public sealed class GridIrsaliyeCommandHandlers(
                 await kayitlar.KilitleAsync(request.Kalemler.Select(k => k.CekiSatiriId).ToList(), request.KayitIdler, ct);
                 if (await TekrarAsync(kayitlar.EkTekrariAsync, request.IslemAnahtari, hash, ct) is { } islemdeTekrar)
                     return islemdeTekrar;
+                // Y-21: kapsamında hiç kalemi olmayan sefer sınırlı kullanıcı için yoktur (var olmayanla aynı 404). Sürüm
+                // karşılaştırmasından önce: yanlış sürüm 409'u görünmeyen seferin varlığını ve sürümünü sızdırmasın.
+                await seferler.GorunurSeferiDenetleAsync(request.Id, await gorunurluk.KapsamAsync(ct), ct);
                 // Sefer önce denetlenir (yoksa 404; sürüm, iptal, irsaliyesiz ya da 30 günü geçmiş 409): satırlara dokunulmaz.
                 var revizyon = await kayitlar.EkAcAsync(request.Id, request.Version, request.IslemAnahtari, hash, ct);
                 var hazirlik = await HazirlaAsync(request.Kalemler, request.KayitIdler, ct);
@@ -260,8 +264,8 @@ public sealed class GridIrsaliyeCommandHandlers(
         ex is ConcurrencyConflictException ||
         ex is UniqueConstraintViolationException u && u.ConstraintName == anahtarIndeksi;
 
-    private Task<IReadOnlyCollection<int>> TiplerAsync(CancellationToken cancellationToken) =>
-        GridSeferGorunurlugu.ProjeTipleriAsync(rolService, currentUser, cancellationToken);
+    private Task<GridKalemGorunurlugu> TiplerAsync(CancellationToken cancellationToken) =>
+        GridSeferGorunurlugu.KalemGorunurluguAsync(rolService, currentUser, gorunurluk, cancellationToken);
 
     private sealed record Uygulama(CekiSatiri Satir, int ProjeId, GridIrsaliyeGirebilir Girebilir, decimal Miktar);
 

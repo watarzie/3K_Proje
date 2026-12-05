@@ -35,7 +35,18 @@ namespace _3K.Application.Features.ProjeIslemleri.DTOs
         public string? OlcuResmiNo { get; set; }
         public string? NakilOlcuResmiNo { get; set; }
         public string? SonMontajResmiNo { get; set; }
+
+        /// <summary>Projenin müdürü olan sistem kullanıcısı (Madde 2); müdürsüz projede boş.</summary>
+        public int? ProjeMuduruKullaniciId { get; set; }
+
+        /// <summary>Müdür olan kullanıcının adı soyadı; müdürsüz projede boş.</summary>
         public string? ProjeMuduru { get; set; }
+
+        /// <summary>
+        /// Çekide okunan ham müdür adı izi (<see cref="Proje.ProjeMuduru"/>); yalnız bilgi amaçlıdır, görünürlük ve süzgeç
+        /// <see cref="ProjeMuduruKullaniciId"/> ile çalışır. Müdürü elle kaldırılan projede de kalır.
+        /// </summary>
+        public string? CekidekiProjeMuduru { get; set; }
 
         /// <summary>
         /// Fotoğraf ve gerçekleşen çeki bağlantıları (eklenme sırasıyla, <see cref="ProjeFotografBaglantisiDto.Tur"/> ile);

@@ -2,6 +2,7 @@ using _3K.Core.Entities;
 using _3K.Core.Enums;
 using _3K.Core.Helpers;
 using _3K.Core.Interfaces;
+using _3K.Core.Models;
 using _3K.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -18,10 +19,12 @@ namespace _3K.Infrastructure.Services
             _sahaTamamlamaService = sahaTamamlamaService;
         }
 
-        public async Task<DashboardOzetRawStats> GetOzetStatsAsync(CancellationToken ct = default)
+        public async Task<DashboardOzetRawStats> GetOzetStatsAsync(ProjeGorunurlukKapsami kapsam, CancellationToken ct = default)
         {
+            // Y-21: her sayaç görünen projelerin kayıtlarından; bütün projeleri gören kapsamda sorgular değişmez.
             // ── Proje durum sayıları (proje tipi + durum bazlı tek sorgu) ──
             var projeDurumRows = await _context.Projeler
+                .Gorunenler(kapsam)
                 .Select(p => new
                 {
                     p.ProjeTipiId,
@@ -65,6 +68,7 @@ namespace _3K.Infrastructure.Services
 
             // ── Sandık sayıları proje tipi ve durum bazında (tek sorgu) ──
             var sandikDurumCounts = await _context.Sandiklar
+                .Gorunenler(kapsam)
                 .GroupBy(s => new { s.Proje.ProjeTipiId, s.DurumId })
                 .Select(g => new { g.Key.ProjeTipiId, g.Key.DurumId, Count = g.Count() })
                 .ToListAsync(ct);
@@ -100,6 +104,7 @@ namespace _3K.Infrastructure.Services
             // ── Eksik ürün sayısı ──
             var normalSatirStatsRows = await _context.CekiSatirlari
                 .AsNoTracking()
+                .Gorunenler(kapsam)
                 .Where(cs => cs.Ceki.Proje.ProjeTipiId == (int)ProjeTipi.Normal)
                 .Where(cs => !cs.KaynakCekiSatiriId.HasValue)
                 .Select(cs => new NormalSatirStatsRow
@@ -131,6 +136,7 @@ namespace _3K.Infrastructure.Services
             // Yalnızca SQL'de gruplanmış sayaçlar yüklenir; ürünler belleğe taşınmaz.
             var sahaYedekIcerikleri = _context.SandikIcerikleri
                 .AsNoTracking()
+                .ProjesiGorunenler(kapsam, si => si.Sandik.Proje)
                 .Where(si => si.Sandik.Proje.ProjeTipiId == (int)ProjeTipi.Saha || si.Sandik.Proje.ProjeTipiId == (int)ProjeTipi.Yedek);
             var sahaYedekToplamCounts = await sahaYedekIcerikleri
                 .GroupBy(si => si.Sandik.Proje.ProjeTipiId)
@@ -158,6 +164,7 @@ namespace _3K.Infrastructure.Services
 
             // ── Depo sandık sayıları (lokasyon bazlı) ──
             var depoSandikCountsByTip = await _context.Sandiklar
+                .Gorunenler(kapsam)
                 .Where(s => s.DurumId != (int)SandikDurum.Sevkedildi)
                 .Where(s => s.SandikIcerikleri.Any(si =>
                     (si.CekiSatiriId != null && (si.CekiSatiri!.GelenMiktar > 0

@@ -30,6 +30,17 @@ public static class YetkiKodlari
         /// (Projeler tavanıdır).
         /// </summary>
         public const string FotografBaglantisi = "proje-fotograf-baglantisi";
+        /// <summary>
+        /// Bütün projeleri görme (R; Madde 2, Y-18): izni olan kullanıcı proje müdüründen bağımsız bütün projeleri görür,
+        /// olmayan yalnız müdürü kendisi olan projeleri. Kenar menüde görünmeyen kök düğümdür (üst düğüm alt düğümün tavanı
+        /// olduğu için Projeler altına konmaz).
+        /// </summary>
+        public const string TumProjeler = "proje-tum-projeler";
+        /// <summary>
+        /// Proje müdürü atama (Madde 2, Y-19; rotasız işlem düğümü, etiket "Proje Müdürü Atama"): W projeye müdür olarak
+        /// kullanıcı atar/kaldırır ve geçmiş doldurmayı çalıştırır (her ikisi ayrıca proje-tum-projeler R ister).
+        /// </summary>
+        public const string ProjeMudurleri = "proje-mudurleri";
     }
 
     public static class Sandik

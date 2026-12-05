@@ -19,17 +19,20 @@ namespace _3K.Application.Features.OnayIslemleri.Queries
         private readonly ICurrentUserService _currentUserService;
         private readonly IOnayYetkiService _onayYetkiService;
         private readonly IRolService _rolService;
+        private readonly IProjeGorunurlukService _gorunurluk;
 
         public GetOnayGecmisiQueryHandler(
             IOnayIslemRepository onayRepository,
             ICurrentUserService currentUserService,
             IOnayYetkiService onayYetkiService,
-            IRolService rolService)
+            IRolService rolService,
+            IProjeGorunurlukService gorunurluk)
         {
             _onayRepository = onayRepository;
             _currentUserService = currentUserService;
             _onayYetkiService = onayYetkiService;
             _rolService = rolService;
+            _gorunurluk = gorunurluk;
         }
 
         public async Task<Result<OnayGecmisiListeDto>> Handle(
@@ -61,11 +64,14 @@ namespace _3K.Application.Features.OnayIslemleri.Queries
                 SayfaBoyutu = request.SayfaBoyutu
             };
 
+            // Y-21: bekleyen (başkasının) kayıtlar onay kuyruğuyla aynı görünürlük süzgecinden geçer.
+            var gorunurluk = await _gorunurluk.KapsamAsync(cancellationToken);
             var sonuc = await _onayRepository.GetGecmisAsync(
                 kullaniciId.Value,
                 bekleyenleriGorebilir,
                 erisimKapsami,
                 filtre,
+                gorunurluk,
                 cancellationToken);
 
             var toplamSayfa = sonuc.ToplamKayit == 0
@@ -154,6 +160,7 @@ namespace _3K.Application.Features.OnayIslemleri.Queries
         private readonly IOnayYetkiService _onayYetkiService;
         private readonly IRolService _rolService;
         private readonly IFinansPoOnayService _finansPoOnay;
+        private readonly IProjeGorunurlukService _gorunurluk;
         private readonly ILogger<GetOnayGecmisiDetayiQueryHandler> _logger;
 
         public GetOnayGecmisiDetayiQueryHandler(
@@ -162,6 +169,7 @@ namespace _3K.Application.Features.OnayIslemleri.Queries
             IOnayYetkiService onayYetkiService,
             IRolService rolService,
             IFinansPoOnayService finansPoOnay,
+            IProjeGorunurlukService gorunurluk,
             ILogger<GetOnayGecmisiDetayiQueryHandler> logger)
         {
             _onayRepository = onayRepository;
@@ -169,6 +177,7 @@ namespace _3K.Application.Features.OnayIslemleri.Queries
             _onayYetkiService = onayYetkiService;
             _rolService = rolService;
             _finansPoOnay = finansPoOnay;
+            _gorunurluk = gorunurluk;
             _logger = logger;
         }
 
@@ -189,11 +198,14 @@ namespace _3K.Application.Features.OnayIslemleri.Queries
                 kullaniciId.Value,
                 cancellationToken);
 
+            // Görünmeyen projenin bekleyen kaydı olmayan kayıtla aynı 404'ü alır (Y-21; varlık yanıttan çıkarılamaz).
+            var gorunurluk = await _gorunurluk.KapsamAsync(cancellationToken);
             var kayit = await _onayRepository.GetGecmisDetayiAsync(
                 request.Id,
                 kullaniciId.Value,
                 bekleyenleriGorebilir,
                 erisimKapsami,
+                gorunurluk,
                 cancellationToken);
 
             if (kayit == null)

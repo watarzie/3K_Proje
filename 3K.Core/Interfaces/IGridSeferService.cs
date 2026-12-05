@@ -6,27 +6,36 @@ namespace _3K.Core.Interfaces;
 /// Grid seferleri (Grid Nakliye Faz 5: sefer = irsaliye; yalnız Grid Sahası'ndaki irsaliye komutuyla doğar, bkz.
 /// <see cref="IGridIrsaliyeKayitService"/>): sayfalı liste, mevcut irsaliyeye ek için seçenekler, araç/şoför seçenekleri,
 /// detay, düzenleme, iptal ve Grid Sahası'nın irsaliyesiz sevk listesi. Sefer komutları ekranın okuduğu sürümle (xmin)
-/// yapılır; uyuşmazlık 409. Sefer silinmez, onaya bağlanmaz. Görünür proje tipleri kullanıcının Grid R'si olan proje
-/// tipleridir: detaydaki kayıtlar ve listedeki proje no araması bu tiplerle sınırlıdır, özet sayılar araç yükünün
-/// tamamıdır.
+/// yapılır; uyuşmazlık 409. Sefer silinmez, onaya bağlanmaz. Kalem görünürlüğü (<see cref="GridKalemGorunurlugu"/>):
+/// kullanıcının Grid R'si olan proje tipleri ve proje görünürlük kapsamı (Y-21). Detaydaki kayıtlar ve listedeki proje no
+/// araması görünür kalemlerle sınırlıdır, özet sayılar araç yükünün tamamıdır. Kapsamı sınırlı kullanıcı yalnız en az bir
+/// kalemi kapsamında olan seferi görür; düzenleme ve iptal seferin bütün etkin kalemlerinin kapsamda olmasını ister (403).
 /// </summary>
 public interface IGridSeferService
 {
     /// <summary>En yeni önce, veritabanında süzülmüş ve sayfalanmış seferler.</summary>
     Task<SayfaliSonuc<GridSeferOzeti>> ListeleAsync(
-        GridSeferFiltresi filtre, IReadOnlyCollection<int> gorunurProjeTipleri, CancellationToken cancellationToken);
+        GridSeferFiltresi filtre, GridKalemGorunurlugu gorunurluk, CancellationToken cancellationToken);
 
     /// <summary>
     /// "Mevcut irsaliyeye ekle" seçenekleri: çıkışı ek süresi (<see cref="GridIrsaliyeKurali.EkSuresiGun"/> gün) içindeki
     /// yola çıkmış seferler, en yeni çıkış önce, en çok <see cref="GridIrsaliyeKurali.EklenebilirSeferEnFazla"/>.
     /// </summary>
-    Task<IReadOnlyList<GridSeferEklenebilir>> EklenebilirSeferlerAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyList<GridSeferEklenebilir>> EklenebilirSeferlerAsync(ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken);
 
     /// <summary>Aktif araçlar (plakaya göre) ve aktif, kimliği kayıtlı şoförler (ada göre).</summary>
     Task<GridSeferSecenekleri> SeceneklerAsync(CancellationToken cancellationToken);
 
     /// <summary>Sefer yoksa 404.</summary>
-    Task<GridSeferDetayi> DetayAsync(int id, IReadOnlyCollection<int> gorunurProjeTipleri, CancellationToken cancellationToken);
+    Task<GridSeferDetayi> DetayAsync(int id, GridKalemGorunurlugu gorunurluk, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Tekil sefer komutlarının kapsam denetimi (Y-21): kapsamı sınırlı kullanıcı için seferin hiçbir kalemi kapsamda değilse
+    /// <see cref="Exceptions.KayitBulunamadiException"/> (404, var olmayan seferle aynı ileti). Sürüm ya da durum
+    /// karşılaştırmasından önce çağrılır ki görünmeyen seferin varlığı ve sürümü sızmasın. Bütün projeleri gören kapsamda
+    /// hiçbir şey yapmaz.
+    /// </summary>
+    Task GorunurSeferiDenetleAsync(int id, ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken);
 
     /// <summary>
     /// Araç, şoför ve açıklama düzenlemesi; iptal edilmiş sefer 409. Araç ya da şoför değiştiyse yenisi aktif (şoför kimlikli)
@@ -35,12 +44,12 @@ public interface IGridSeferService
     /// uyuşmazlığı 409.
     /// </summary>
     Task<GridSeferDetayi> GuncelleAsync(
-        int id, int aracId, int soforId, string? aciklama, uint version, IReadOnlyCollection<int> gorunurProjeTipleri,
+        int id, int aracId, int soforId, string? aciklama, uint version, GridKalemGorunurlugu gorunurluk,
         CancellationToken cancellationToken);
 
     /// <summary>Yalnız etkin (geri alınmamış) kaydı yokken; gerekçe 5–500 karakter. Zaten iptal edilmiş sefer 409.</summary>
     Task<GridSeferDetayi> IptalAsync(
-        int id, string gerekce, uint version, IReadOnlyCollection<int> gorunurProjeTipleri, CancellationToken cancellationToken);
+        int id, string gerekce, uint version, GridKalemGorunurlugu gorunurluk, CancellationToken cancellationToken);
 
     /// <summary>
     /// Grid Sahası'nın irsaliyesiz sevkleri: sefersiz, geri alınmamış ve ürünü duran (satırı silinmemiş) kayıtlar; bütün
@@ -48,7 +57,7 @@ public interface IGridSeferService
     /// açıklamasında.
     /// </summary>
     Task<SayfaliSonuc<GridSevkKaydiModeli>> IrsaliyesizSevklerAsync(
-        string? arama, int? sayfa, int? boyut, CancellationToken cancellationToken);
+        string? arama, int? sayfa, int? boyut, ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -119,11 +128,12 @@ public sealed record GridIrsaliyeSatirYazimi(int CekiSatiriId, decimal AcikParti
 public interface IGridSeferRaporService
 {
     /// <summary>
-    /// Yalnız Yolda sefer (değilse 409, yoksa 404). Kalemler aracın bütün etkin yüküdür (proje tipi sınırı uygulanmaz);
-    /// kesimden sonra geri alınan kalemler ayrı bölümdedir. Tek salt okunur REPEATABLE READ anlık görüntüsünden okunur.
-    /// TC kimlik numarası yalnız burada çözülür; her çağrı numarasız uyarı logu yazar.
+    /// Yalnız Yolda sefer (değilse 409, yoksa 404). Kapsamı (<paramref name="kapsam"/>, Y-21) sınırlı kullanıcı için
+    /// kapsamında hiç kalemi olmayan sefer yoktur (404, durum denetiminden önce). Kalemler aracın bütün etkin yüküdür (proje
+    /// tipi ve kapsam sınırı kalemlere uygulanmaz); kesimden sonra geri alınan kalemler ayrı bölümdedir. Tek salt okunur
+    /// REPEATABLE READ anlık görüntüsünden okunur. TC kimlik numarası yalnız burada çözülür; her çağrı numarasız uyarı logu yazar.
     /// </summary>
-    Task<GridSeferBelgesi> IrsaliyeAsync(int id, CancellationToken cancellationToken);
+    Task<GridSeferBelgesi> IrsaliyeAsync(int id, ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken);
 
     /// <summary>
     /// İrsaliye kalemleri Excel'inin verisi (yalnız Yolda sefer; değilse 409, yoksa 404): <paramref name="revizyon"/> boşsa
@@ -131,10 +141,10 @@ public interface IGridSeferRaporService
     /// Grid R'si olmayan tipte etkin kalem varsa 409 (eksik irsaliye üretilmez). Tek salt okunur anlık görüntü.
     /// </summary>
     Task<GridIrsaliyeExcelVerisi> IrsaliyeKalemleriAsync(
-        int id, int? revizyon, IReadOnlyCollection<int> gorunurProjeTipleri, CancellationToken cancellationToken);
+        int id, int? revizyon, GridKalemGorunurlugu gorunurluk, CancellationToken cancellationToken);
 
     /// <summary>Her durumda; kalemler yalnız görünür tiplerden, görünmeyen etkin kayıtların yalnız sayısı. Sefer yoksa 404.</summary>
-    Task<GridSeferBelgesi> SeferRaporuAsync(int id, IReadOnlyCollection<int> gorunurProjeTipleri, CancellationToken cancellationToken);
+    Task<GridSeferBelgesi> SeferRaporuAsync(int id, GridKalemGorunurlugu gorunurluk, CancellationToken cancellationToken);
 
     /// <summary>
     /// Liste süzgeçleriyle seçilen seferler (en yeni önce), en çok <see cref="GridIrsaliyeKurali.RaporEnFazlaSefer"/>
@@ -143,7 +153,7 @@ public interface IGridSeferRaporService
     /// <see cref="GridIrsaliyeKurali.RaporEnFazlaKalem"/>.
     /// </summary>
     Task<GridSeferDonemRaporu> DonemRaporuAsync(
-        GridSeferFiltresi filtre, IReadOnlyCollection<int> gorunurProjeTipleri, bool kalemleriOku, CancellationToken cancellationToken);
+        GridSeferFiltresi filtre, GridKalemGorunurlugu gorunurluk, bool kalemleriOku, CancellationToken cancellationToken);
 }
 
 /// <summary>İrsaliye kalemleri Excel'inin verisi: irsaliye no, istenen revizyon (yoksa tümü) ve yazılacak satırlar.</summary>
@@ -189,8 +199,8 @@ public interface IGridSatirSeferOkuyucu
     Task<IReadOnlyDictionary<int, IReadOnlyList<GridIrsaliyesizKayit>>> IrsaliyesizKayitlarAsync(
         IReadOnlyCollection<int> cekiSatiriIdler, CancellationToken cancellationToken);
 
-    /// <summary>Bütün irsaliyesiz sevk kayıtlarının sayısı (Grid Sahası özet kartı); kayıt tablosu yoksa 0.</summary>
-    Task<int> IrsaliyesizSevkSayisiAsync(CancellationToken cancellationToken);
+    /// <summary>Kapsamdaki irsaliyesiz sevk kayıtlarının sayısı (Grid Sahası özet kartı, Y-21); kayıt tablosu yoksa 0.</summary>
+    Task<int> IrsaliyesizSevkSayisiAsync(ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken);
 }
 
 /// <summary>

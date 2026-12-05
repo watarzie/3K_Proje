@@ -231,7 +231,7 @@ public sealed class GridSahaTests
             Kayit(6, "CekiSatiri", "1001", "Grid Toplu GridKapandi", "8", "14", "Toplu GridKapandi — Açıklama yok")
         ]);
         var lookup = new Lookup();
-        var handler = new GetGridMalKabulGecmisiQueryHandler(okuyucu, uow, SynchronousReadQueryExecutor.Instance, lookup);
+        var handler = new GetGridMalKabulGecmisiQueryHandler(okuyucu, uow, SynchronousReadQueryExecutor.Instance, lookup, SabitGorunurluk.Tumu);
 
         var sonuc = (await handler.Handle(new GetGridMalKabulGecmisiQuery { PageSize = 10 }, CancellationToken.None)).Value!;
 
@@ -266,10 +266,13 @@ public sealed class GridSahaTests
     private sealed class SahteOkuyucu(IReadOnlyList<GridHareketKaydi> kayitlar) : IGridHareketOkuyucu
     {
         public GridHareketFiltresi? SonFiltre { get; private set; }
+        public ProjeGorunurlukKapsami? SonKapsam { get; private set; }
 
-        public Task<GridHareketSayfasi> GridHareketleriAsync(GridHareketFiltresi filtre, CancellationToken cancellationToken = default)
+        public Task<GridHareketSayfasi> GridHareketleriAsync(
+            GridHareketFiltresi filtre, ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken = default)
         {
             SonFiltre = filtre;
+            SonKapsam = kapsam;
             return Task.FromResult(new GridHareketSayfasi
             {
                 Kayitlar = kayitlar,
@@ -283,8 +286,12 @@ public sealed class GridSahaTests
 
         public IQueryable<GridSonMalKabulTarihi> SonMalKabulTarihleri() => Enumerable.Empty<GridSonMalKabulTarihi>().AsQueryable();
 
-        public Task<int> MalKabulSayisiAsync(DateTime baslangicDahil, DateTime bitisHaric, CancellationToken cancellationToken = default) =>
-            Task.FromResult(0);
+        public Task<int> MalKabulSayisiAsync(
+            DateTime baslangicDahil, DateTime bitisHaric, ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken = default)
+        {
+            SonKapsam = kapsam;
+            return Task.FromResult(0);
+        }
     }
 
     private sealed class Lookup : ILookupCacheService

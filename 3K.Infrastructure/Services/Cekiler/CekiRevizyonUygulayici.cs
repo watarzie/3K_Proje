@@ -50,7 +50,7 @@ internal sealed class CekiRevizyonUygulayici(
 
         try
         {
-            var baglam = await sorgular.RevizyonBaglaminiYukleAsync(import);
+            var baglam = await sorgular.RevizyonBaglaminiYukleAsync(import, cancellationToken);
             var proje = baglam.Proje;
             var anaCeki = baglam.AnaCeki;
             var anaSatirlar = baglam.AnaSatirlar;

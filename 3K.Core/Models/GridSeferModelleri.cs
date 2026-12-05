@@ -57,6 +57,13 @@ public static class GridSeferKurali
     public static bool DurumGecerli(GridSeferDurum durum) => Enum.IsDefined(durum);
 }
 
+/// <summary>
+/// Sefer kalemlerinin kullanıcıya görünürlüğü: Grid R'si olan proje tipleri ve proje görünürlük kapsamı (Y-21). Kalem,
+/// tipi görünürse ve projesi kapsamdaysa görünür (silinmiş projenin kalemi yalnız bütün projeleri gören kapsama görünür).
+/// Sınırlı kapsamda sefer, en az bir kalemi kapsamda değilse yok sayılır (404, var olmayan seferle aynı).
+/// </summary>
+public sealed record GridKalemGorunurlugu(IReadOnlyCollection<int> ProjeTipleri, ProjeGorunurlukKapsami Kapsam);
+
 /// <summary>Sefer listesi süzgeci (oluşturma gününe göre tarih aralığı).</summary>
 public sealed record GridSeferFiltresi(
     GridSeferDurum? Durum, DateTime? Baslangic, DateTime? Bitis, string? Arama, int? Sayfa, int? Boyut);

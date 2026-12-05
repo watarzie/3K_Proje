@@ -83,7 +83,7 @@ public sealed partial class GridSeferleriPostgresTests
                 kayitlar.Select(k => (k.PartiNo, k.PartiKapandi, k.Durum)));
 
             await using (var db = new AppDbContext(options))
-                Assert.Equal([kayitlar[1].Id], (await SeferServisi(db).IrsaliyesizSevklerAsync(null, null, null, Ct)).Items.Select(k => k.Id));
+                Assert.Equal([kayitlar[1].Id], (await SeferServisi(db).IrsaliyesizSevklerAsync(null, null, null, ProjeGorunurlukKapsami.Tumu, Ct)).Items.Select(k => k.Id));
             var red = await IrsaliyeAsync(options, aracId, soforId, [], [teslimAlinan.Id]);
             Assert.Equal((409, GridIrsaliyeKurali.KayitBaglanmisMesaji),
                 (red.StatusCode, Assert.Single(Assert.IsAssignableFrom<IEnumerable<GridIrsaliyeEngeli>>(red.Error!.Issues)).Mesaj));

@@ -22,7 +22,8 @@ namespace _3K.Application.Features.UcKIslemleri.Queries
         IReadQueryExecutor queryExecutor,
         ILookupCacheService lookupCache,
         ISahaTamamlamaService sahaTamamlamaService,
-        IUcKHareketOkuyucu hareketOkuyucu)
+        IUcKHareketOkuyucu hareketOkuyucu,
+        IProjeGorunurlukService gorunurluk)
         : IRequestHandler<GetUcKSahaUrunleriQuery, Result<UcKSahaUrunleriDto>>
     {
         public async Task<Result<UcKSahaUrunleriDto>> Handle(GetUcKSahaUrunleriQuery request, CancellationToken cancellationToken)
@@ -31,8 +32,11 @@ namespace _3K.Application.Features.UcKIslemleri.Queries
             var sayfaBoyutu = Math.Clamp(request.PageSize, 1, 100);
             var bugun = TurkeyTime.Now.Date;
 
+            // Y-21: liste, toplam ve özet sayılar yalnız görünen projelerden.
+            var gorunurKapsam = await gorunurluk.KapsamAsync(cancellationToken);
             var mevcut = queryExecutor.AsNoTracking(
                 GridSorgulari.SevkKilidiDisinda(unitOfWork.GetRepository<CekiSatiri>().Queryable())
+                    .Gorunenler(gorunurKapsam)
                     .Where(UcKSorgulari.MevcutPozitifIfadesi));
 
             // Özet tek satırlık toplama sorgusuyla veritabanında hesaplanır (kapsam büyüdükçe satırlar belleğe taşınmaz);
@@ -55,7 +59,7 @@ namespace _3K.Application.Features.UcKIslemleri.Queries
                     })
                     .Take(1),
                 cancellationToken)).FirstOrDefault() ?? new OzetToplami();
-            var bugunKarsilama = await hareketOkuyucu.KarsilamaSayisiAsync(bugun, bugun.AddDays(1), cancellationToken);
+            var bugunKarsilama = await hareketOkuyucu.KarsilamaSayisiAsync(bugun, bugun.AddDays(1), gorunurKapsam, cancellationToken);
 
             var kapsam = UcKSahaKapsami.SandikDisiMi(request.Kapsam)
                 ? mevcut.Where(UcKSorgulari.SandikDisiPozitifIfadesi)

@@ -60,7 +60,8 @@ public sealed class GridSeferDetayQuery : IRequest<Result<GridSeferDetayi>>, ISe
 }
 
 /// <summary>Sefer sorgularını servisten okur; süzme, sıralama ve sayfalama veritabanındadır. Sorgular durum değiştirmez.</summary>
-public sealed class GridSeferQueryHandlers(IGridSeferService service, IRolService rolService, ICurrentUserService currentUser) :
+public sealed class GridSeferQueryHandlers(
+    IGridSeferService service, IRolService rolService, ICurrentUserService currentUser, IProjeGorunurlukService gorunurluk) :
     IRequestHandler<GridSeferleriQuery, Result<SayfaliSonuc<GridSeferOzeti>>>,
     IRequestHandler<EklenebilirGridSeferleriQuery, Result<IReadOnlyList<GridSeferEklenebilir>>>,
     IRequestHandler<GridSeferSecenekleriQuery, Result<GridSeferSecenekleri>>,
@@ -68,15 +69,19 @@ public sealed class GridSeferQueryHandlers(IGridSeferService service, IRolServic
 {
     public async Task<Result<SayfaliSonuc<GridSeferOzeti>>> Handle(GridSeferleriQuery request, CancellationToken cancellationToken) =>
         Result<SayfaliSonuc<GridSeferOzeti>>.Success(await service.ListeleAsync(
-            request.Filtre(), await GridSeferGorunurlugu.ProjeTipleriAsync(rolService, currentUser, cancellationToken), cancellationToken));
+            request.Filtre(), await GorunurlukAsync(cancellationToken), cancellationToken));
 
     public async Task<Result<IReadOnlyList<GridSeferEklenebilir>>> Handle(EklenebilirGridSeferleriQuery request, CancellationToken cancellationToken) =>
-        Result<IReadOnlyList<GridSeferEklenebilir>>.Success(await service.EklenebilirSeferlerAsync(cancellationToken));
+        Result<IReadOnlyList<GridSeferEklenebilir>>.Success(
+            await service.EklenebilirSeferlerAsync(await gorunurluk.KapsamAsync(cancellationToken), cancellationToken));
 
     public async Task<Result<GridSeferSecenekleri>> Handle(GridSeferSecenekleriQuery request, CancellationToken cancellationToken) =>
         Result<GridSeferSecenekleri>.Success(await service.SeceneklerAsync(cancellationToken));
 
     public async Task<Result<GridSeferDetayi>> Handle(GridSeferDetayQuery request, CancellationToken cancellationToken) =>
         Result<GridSeferDetayi>.Success(await service.DetayAsync(
-            request.Id, await GridSeferGorunurlugu.ProjeTipleriAsync(rolService, currentUser, cancellationToken), cancellationToken));
+            request.Id, await GorunurlukAsync(cancellationToken), cancellationToken));
+
+    private Task<GridKalemGorunurlugu> GorunurlukAsync(CancellationToken cancellationToken) =>
+        GridSeferGorunurlugu.KalemGorunurluguAsync(rolService, currentUser, gorunurluk, cancellationToken);
 }

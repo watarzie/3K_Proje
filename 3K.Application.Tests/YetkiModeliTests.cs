@@ -1,5 +1,6 @@
 using _3K.Application.Behaviors;
 using _3K.Application.Common;
+using _3K.Application.Features.RolIslemleri;
 using _3K.Application.Features.RolIslemleri.Commands;
 using _3K.Application.Features.RolIslemleri.Queries;
 using _3K.Core.Constants;
@@ -154,6 +155,41 @@ public class YetkiModeliTests
         Assert.Contains(roles.Permissions, x => x.MenuTanimiId == SekmeGiderler && x.YetkiTipiId == 3);
         Assert.Equal(1, roles.UpdateCount);
         Assert.Single(uow.Repo<YetkiDegisikligi>().Rows);
+    }
+
+    // ===== Bütün projeleri görme izni (Madde 2, Y-18/Y-21): görünürlük dağıtır, aktörde yoksa verilemez =====
+
+    private const int TumProjelerId = 5277;
+
+    [Theory]
+    [InlineData(null, YetkiTipi.R, 1, false)]              // kapsamı sınırlı yönetici yeni R veremez (kendi rolüne de)
+    [InlineData(null, YetkiTipi.W, 2, false)]              // R'si olan W veremez
+    [InlineData(null, YetkiTipi.R, 2, true)]               // R'si olan R verebilir
+    [InlineData(null, YetkiTipi.W, 3, true)]
+    [InlineData(YetkiTipi.R, YetkiTipi.R, 1, true)]        // rol ekranı mevcut seviyeyi geri gönderir: değişiklik değil
+    [InlineData(YetkiTipi.R, YetkiTipi.W, 2, false)]       // R → W yükseltme aktörün W'sini ister
+    [InlineData(YetkiTipi.R, YetkiTipi.N, 1, true)]        // kaldırmak serbest
+    public async Task RolGuncelleme_TumProjelerIzni_AktorunSeviyesiniAsamaz(
+        YetkiTipi? mevcut, YetkiTipi istenen, int aktorSeviyesi, bool basarili)
+    {
+        var (uow, roles) = RoleFixture();
+        uow.Repo<MenuTanimi>().Rows.Add(new() { Id = TumProjelerId, Kod = YetkiKodlari.Proje.TumProjeler });
+        roles.Grants[YetkiKodlari.Proje.TumProjeler] = aktorSeviyesi;
+        if (mevcut is { } seviye)
+            roles.Seed(new RolYetki { RolId = 7, MenuTanimiId = TumProjelerId, YetkiTipiId = (int)seviye });
+
+        var result = await new RolGuncelleCommandHandler(uow, roles, new OrtakUser()).Handle(new()
+        {
+            Id = 7, Ad = "Test rolü", Yetkiler = [new() { MenuTanimiId = TumProjelerId, YetkiTipiId = (int)istenen }]
+        }, default);
+
+        Assert.Equal(basarili, result.IsSuccess);
+        if (basarili)
+            return;
+        Assert.Equal((403, YetkiAtamaKurallari.TumProjelerVermeMesaji), (result.StatusCode, result.Error!.Message));
+        // Ret durumunda izinler ve denetim kaydı yazılmaz.
+        Assert.Equal(0, roles.UpdateCount);
+        Assert.Empty(uow.Repo<YetkiDegisikligi>().Rows);
     }
 
     [Fact]
@@ -474,6 +510,8 @@ public class YetkiModeliTests
             Task.FromResult(Permissions.Where(x => x.RolId == 0 || x.RolId == rolId).ToList());
         public Task YetkileriGuncelleAsync(int rolId, List<RolYetki> yetkiler, CancellationToken ct = default)
         { Permissions = yetkiler; UpdateCount++; return Task.CompletedTask; }
+        /// <summary>Rolün güncellemeden önceki izni (güncelleme sayılmaz).</summary>
+        public void Seed(RolYetki yetki) => Permissions.Add(yetki);
     }
 
     private sealed class RecordingNotifier(Action<IEnumerable<int>, string> onNotify) : ISseNotifier

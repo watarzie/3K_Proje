@@ -14,8 +14,12 @@ namespace _3K.Application.Features.RolIslemleri;
 /// </summary>
 internal static class YetkiAtamaKurallari
 {
+    /// <summary>Bütün projeleri görme iznini (<c>proje-tum-projeler</c>) aktörün sahip olmadığı seviyede verme reddi.</summary>
+    public const string TumProjelerVermeMesaji =
+        "Bütün projeleri görme iznini yalnız bu izne aynı seviyede sahip kullanıcı verebilir.";
+
     public static async Task<Result<List<RolYetkiItemDto>>> DogrulaVeSinirlaAsync(IUnitOfWork unitOfWork, IRolService rolService,
-        ICurrentUserService currentUser, IReadOnlyCollection<RolYetkiItemDto> permissions,
+        ICurrentUserService currentUser, int rolId, IReadOnlyCollection<RolYetkiItemDto> permissions,
         CancellationToken ct)
     {
         if (!currentUser.IsAuthenticated || currentUser.UserId is not int actor ||
@@ -33,6 +37,23 @@ internal static class YetkiAtamaKurallari
 
         var agac = new YetkiAgaci(menus.Values.Select(x => new YetkiDugumu(x.Id, x.Kod, x.ParentId)));
         var etkin = agac.RolSeviyeleri(permissions.ToDictionary(x => x.MenuTanimiId, x => x.YetkiTipiId));
+
+        // Proje görünürlüğü (Y-18, Y-21): bütün projeleri görme izni görünürlük dağıtır. Rolün mevcut seviyesinin üstüne
+        // (yeni verme ya da R'den W'ye) yalnız bu izne o seviyede sahip aktör çıkarabilir; kapsamı sınırlı rol yöneticisi
+        // kendi rolüne ya da başka role vererek kapsamını genişletemez. Mevcut seviyeyi geri göndermek (rol ekranı bütün
+        // izinleri gönderir) ve izni kaldırmak bu kurala girmez.
+        var tumProjeler = menus.Values.FirstOrDefault(x => x.Kod == YetkiKodlari.Proje.TumProjeler);
+        if (tumProjeler != null && etkin.TryGetValue(tumProjeler.Id, out var yeniSeviye) && yeniSeviye > YetkiTipi.N)
+        {
+            var mevcutSeviye = (await rolService.GetRolYetkileriAsync(rolId, ct))
+                .Where(x => x.MenuTanimiId == tumProjeler.Id)
+                .Select(x => (YetkiTipi)x.YetkiTipiId)
+                .DefaultIfEmpty(YetkiTipi.N)
+                .Max();
+            if (yeniSeviye > mevcutSeviye &&
+                !await rolService.HasUserPermissionAsync(actor, YetkiKodlari.Proje.TumProjeler, yeniSeviye, ct))
+                return Result<List<RolYetkiItemDto>>.Failure(TumProjelerVermeMesaji, 403);
+        }
         return Result<List<RolYetkiItemDto>>.Success(permissions.Select(permission => new RolYetkiItemDto
         {
             MenuTanimiId = permission.MenuTanimiId,

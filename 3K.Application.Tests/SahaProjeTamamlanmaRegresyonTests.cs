@@ -36,9 +36,9 @@ public sealed class SahaProjeTamamlanmaRegresyonTests
         var iptalIcerik = proje.Sandiklar.Single().SandikIcerikleri.Last();
         var repo = new ProjeRepo(proje);
         var saha = new SahaStub();
-        var sonuc = await new ProjeListeleQueryHandler(repo, new LookupStub(), saha, OrtakRoller.TumIzinler(), new OrtakUser())
+        var sonuc = await new ProjeListeleQueryHandler(repo, new LookupStub(), saha, OrtakRoller.TumIzinler(), new OrtakUser(), SabitGorunurluk.Tumu)
             .Handle(new ProjeListeleQuery(), default);
-        var dashboard = await new DashboardProjelerQueryHandler(repo, new LookupStub(), saha)
+        var dashboard = await new DashboardProjelerQueryHandler(repo, new LookupStub(), saha, SabitGorunurluk.Tumu)
             .Handle(new DashboardProjelerQuery(), default);
 
         Assert.True(sonuc.IsSuccess);
@@ -63,9 +63,9 @@ public sealed class SahaProjeTamamlanmaRegresyonTests
         var saha = new SahaStub { IsTamamlama = new Dictionary<int, decimal> { [5] = 1 } };
         var repo = new ProjeRepo(proje);
 
-        var sonuc = await new ProjeListeleQueryHandler(repo, new LookupStub(), saha, OrtakRoller.TumIzinler(), new OrtakUser())
+        var sonuc = await new ProjeListeleQueryHandler(repo, new LookupStub(), saha, OrtakRoller.TumIzinler(), new OrtakUser(), SabitGorunurluk.Tumu)
             .Handle(new ProjeListeleQuery(), default);
-        var dashboard = await new DashboardProjelerQueryHandler(repo, new LookupStub(), saha)
+        var dashboard = await new DashboardProjelerQueryHandler(repo, new LookupStub(), saha, SabitGorunurluk.Tumu)
             .Handle(new DashboardProjelerQuery(), default);
 
         var dto = Assert.Single(sonuc.Value!.Items);
@@ -106,7 +106,7 @@ public sealed class SahaProjeTamamlanmaRegresyonTests
         };
         proje.Sandiklar.Single().SandikIcerikleri.Add(ikinci);
 
-        var sonuc = await new ProjeListeleQueryHandler(new ProjeRepo(proje), new LookupStub(), new SahaStub(), OrtakRoller.TumIzinler(), new OrtakUser())
+        var sonuc = await new ProjeListeleQueryHandler(new ProjeRepo(proje), new LookupStub(), new SahaStub(), OrtakRoller.TumIzinler(), new OrtakUser(), SabitGorunurluk.Tumu)
             .Handle(new ProjeListeleQuery(), default);
 
         var dto = Assert.Single(sonuc.Value!.Items);
@@ -194,14 +194,19 @@ public sealed class SahaProjeTamamlanmaRegresyonTests
     internal sealed class ProjeRepo(Proje proje) : IProjeRepository
     {
         public Task<(IEnumerable<Proje> Items, int TotalCount)> GetFilteredPagedAsync(
-            int? tip, string? arama, bool? sevk, int sayfa, int boyut, CancellationToken token = default)
+            int? tip, string? arama, bool? sevk, int? mudur, int sayfa, int boyut, ProjeGorunurlukKapsami kapsam,
+            CancellationToken token = default)
             => Task.FromResult<(IEnumerable<Proje>, int)>(([proje], 1));
+        public Task<IReadOnlyDictionary<int, string>> ProjeMuduruAdlariAsync(IReadOnlyCollection<int> ids, CancellationToken token = default)
+            => Task.FromResult<IReadOnlyDictionary<int, string>>(new Dictionary<int, string>());
         public Task<IEnumerable<Proje>> GetAllWithDetailsAsync(CancellationToken token = default) => throw new NotSupportedException();
         public Task<int> CountAsync(CancellationToken token = default) => throw new NotSupportedException();
         public Task<IEnumerable<Proje>> GetPagedWithDetailsAsync(int page, int size, CancellationToken token = default) => throw new NotSupportedException();
-        public Task<IEnumerable<Proje>> GetAllLightAsync(CancellationToken token = default) => throw new NotSupportedException();
-        public Task<IEnumerable<Proje>> GetLightFilteredAsync(int? tip, string? arama, bool? sevk,
-            int take, IReadOnlyCollection<int>? ids, CancellationToken token = default) => throw new NotSupportedException();
+        public Task<IEnumerable<Proje>> GetAllLightAsync(ProjeGorunurlukKapsami kapsam, CancellationToken token = default) =>
+            throw new NotSupportedException();
+        public Task<IEnumerable<Proje>> GetLightFilteredAsync(int? tip, string? arama, bool? sevk, int? mudur,
+            int take, IReadOnlyCollection<int>? ids, ProjeGorunurlukKapsami kapsam, CancellationToken token = default) =>
+            throw new NotSupportedException();
     }
 
     internal sealed class LookupStub : ILookupCacheService

@@ -20,7 +20,8 @@ namespace _3K.Application.Features.GridIslemleri.Queries
         IGridHareketOkuyucu hareketOkuyucu,
         IUnitOfWork unitOfWork,
         IReadQueryExecutor queryExecutor,
-        ILookupCacheService lookupCache)
+        ILookupCacheService lookupCache,
+        IProjeGorunurlukService gorunurluk)
         : IRequestHandler<GetGridMalKabulGecmisiQuery, Result<GridMalKabulGecmisiDto>>
     {
         public async Task<Result<GridMalKabulGecmisiDto>> Handle(GetGridMalKabulGecmisiQuery request, CancellationToken cancellationToken)
@@ -39,6 +40,7 @@ namespace _3K.Application.Features.GridIslemleri.Queries
                     string.IsNullOrWhiteSpace(request.Arama) ? null : request.Arama.Trim(),
                     sayfa,
                     sayfaBoyutu),
+                await gorunurluk.KapsamAsync(cancellationToken),
                 cancellationToken);
 
             var satirlar = await SatirBilgileriAsync(sonuc.Kayitlar, cancellationToken);

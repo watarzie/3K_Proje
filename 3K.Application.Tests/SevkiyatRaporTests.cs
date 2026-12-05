@@ -294,7 +294,7 @@ public sealed class SevkiyatRaporTests
                 await using var db = new AppDbContext(options);
                 using var uow = new UnitOfWork(db, NullLogger<UnitOfWork>.Instance);
                 var dosya = new YakalayanDosyaServisi();
-                return (await calistir(new SevkiyatRaporQueryHandlers(uow, new EntityFrameworkReadQueryExecutor(), new AdliLookup(), dosya)), dosya);
+                return (await calistir(new SevkiyatRaporQueryHandlers(uow, new EntityFrameworkReadQueryExecutor(), new AdliLookup(), dosya, SabitGorunurluk.Tumu)), dosya);
             }
 
             // Plaka süzgeci: yalnız 34 ABC 123 seferi; projeler proje no, sandıklar doğal sırayla.

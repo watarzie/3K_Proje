@@ -65,7 +65,7 @@ public sealed partial class GridSeferleriPostgresTests
             // Kayıtlar irsaliyeyle aynı işlemde yazıldığı için (revizyon 0) kesimde sayılır.
             await using (var db = new AppDbContext(options))
             {
-                var belge = await RaporServisi(db, NullLogger<GridSeferRaporService>.Instance).IrsaliyeAsync(sefer, Ct);
+                var belge = await RaporServisi(db, NullLogger<GridSeferRaporService>.Instance).IrsaliyeAsync(sefer, ProjeGorunurlukKapsami.Tumu, Ct);
                 Assert.Equal(4, belge.IrsaliyeRevizyonNo);
                 var kalem = Assert.Single(belge.Kalemler);
                 Assert.Equal((s1.SatirId, 6m), (kalem.CekiSatiriId!.Value, kalem.Miktar));
@@ -87,9 +87,9 @@ public sealed partial class GridSeferleriPostgresTests
                                                      k.Mesaj.Contains("kullanıcı 7"));
             await using (var db = new AppDbContext(options))
             {
-                var revize = await SeferServisi(db).DetayAsync(ikinci, TumTipler, Ct);
+                var revize = await SeferServisi(db).DetayAsync(ikinci, TumKalemler, Ct);
                 Assert.Equal((1, 0), (revize.IrsaliyeRevizyonNo, revize.KalemSayisi));
-                var belge = await RaporServisi(db, NullLogger<GridSeferRaporService>.Instance).IrsaliyeAsync(ikinci, Ct);
+                var belge = await RaporServisi(db, NullLogger<GridSeferRaporService>.Instance).IrsaliyeAsync(ikinci, ProjeGorunurlukKapsami.Tumu, Ct);
                 Assert.Equal(("PA-501", 10m), (Assert.Single(belge.GeriAlinanlar).ProjeNo, belge.GeriAlinanlar[0].Miktar));
             }
         });

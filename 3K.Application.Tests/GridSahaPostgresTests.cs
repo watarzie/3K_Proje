@@ -66,7 +66,7 @@ public sealed class GridSahaPostgresTests
             GridHareketFiltresi Filtre(GridHareketTuru tur = GridHareketTuru.MalKabul, int boyut = 10, int? kullanici = null, string? arama = null) =>
                 new(new DateTime(2026, 10, 15), new DateTime(2026, 10, 22), tur, kullanici, null, arama, 1, boyut);
 
-            var malKabul = await okuyucu.GridHareketleriAsync(Filtre());
+            var malKabul = await okuyucu.GridHareketleriAsync(Filtre(), ProjeGorunurlukKapsami.Tumu);
             Assert.Equal(6, malKabul.ToplamKayit);
             Assert.Equal([(false, "1003"), (false, "1006"), (false, "1004"), (false, "1002"), (false, "1001"), (true, "1001")],
                 malKabul.Kayitlar.Select(k => (k.ArsivdenMi, k.ReferansId!)));
@@ -74,18 +74,18 @@ public sealed class GridSahaPostgresTests
             Assert.Equal([(70, "Ayşe Grid", 3), (71, "Mehmet Grid", 3)],
                 malKabul.PersonelOzeti.OrderBy(p => p.KullaniciId).Select(p => (p.KullaniciId, p.KullaniciAdi, p.IslemSayisi)));
 
-            var sayfa2 = await okuyucu.GridHareketleriAsync(Filtre(boyut: 3) with { SayfaNo = 2 });
+            var sayfa2 = await okuyucu.GridHareketleriAsync(Filtre(boyut: 3) with { SayfaNo = 2 }, ProjeGorunurlukKapsami.Tumu);
             Assert.Equal([(false, "1002"), (false, "1001"), (true, "1001")], sayfa2.Kayitlar.Select(k => (k.ArsivdenMi, k.ReferansId!)));
 
-            Assert.Equal(["TopluSevk"], (await okuyucu.GridHareketleriAsync(Filtre(GridHareketTuru.TopluSevk))).Kayitlar.Select(k => k.ReferansTipi));
-            Assert.Equal(7, (await okuyucu.GridHareketleriAsync(Filtre(GridHareketTuru.MalKabul | GridHareketTuru.TopluSevk))).ToplamKayit);
-            var personelSuzulu = await okuyucu.GridHareketleriAsync(Filtre(kullanici: 71));
+            Assert.Equal(["TopluSevk"], (await okuyucu.GridHareketleriAsync(Filtre(GridHareketTuru.TopluSevk), ProjeGorunurlukKapsami.Tumu)).Kayitlar.Select(k => k.ReferansTipi));
+            Assert.Equal(7, (await okuyucu.GridHareketleriAsync(Filtre(GridHareketTuru.MalKabul | GridHareketTuru.TopluSevk), ProjeGorunurlukKapsami.Tumu)).ToplamKayit);
+            var personelSuzulu = await okuyucu.GridHareketleriAsync(Filtre(kullanici: 71), ProjeGorunurlukKapsami.Tumu);
             Assert.Equal(3, personelSuzulu.ToplamKayit);
             Assert.All(personelSuzulu.Kayitlar, k => Assert.Equal(71, k.KullaniciId));
             // Personel süzgeci özeti daraltmaz: seçim listesi ve özet öteki personeli de göstermeye devam eder.
             Assert.Equal([70, 71], personelSuzulu.PersonelOzeti.Select(p => p.KullaniciId).Order());
-            Assert.Equal(1, (await okuyucu.GridHareketleriAsync(Filtre(arama: "pa-501"))).ToplamKayit);
-            Assert.Equal(3, (await okuyucu.GridHareketleriAsync(Filtre(arama: "ayşe"))).ToplamKayit);
+            Assert.Equal(1, (await okuyucu.GridHareketleriAsync(Filtre(arama: "pa-501"), ProjeGorunurlukKapsami.Tumu)).ToplamKayit);
+            Assert.Equal(3, (await okuyucu.GridHareketleriAsync(Filtre(arama: "ayşe"), ProjeGorunurlukKapsami.Tumu)).ToplamKayit);
 
             // Satırın son mal kabulü (canlı ve arşiv; sevk güncellemesi ve aralık sayılmaz) ve günlük sayı.
             var son = await okuyucu.SonMalKabulleriAsync([1001, 1002, 1003, 1006, 9999]);
@@ -94,7 +94,7 @@ public sealed class GridSahaPostgresTests
             // Grid Kapandı ve Trafo Sevk de satırın son mal kabulüdür; aynı durumdaki trafo düzeltmesi sayılmaz.
             Assert.Equal((Gun.AddHours(8), "Mehmet Grid"), (son[1003].Tarih, son[1003].KullaniciAdi));
             Assert.Equal(Gun.AddHours(7), son[1006].Tarih);
-            Assert.Equal(6, await okuyucu.MalKabulSayisiAsync(Gun.Date, Gun.Date.AddDays(1)));
+            Assert.Equal(6, await okuyucu.MalKabulSayisiAsync(Gun.Date, Gun.Date.AddDays(1), ProjeGorunurlukKapsami.Tumu));
         });
     }
 
@@ -149,7 +149,7 @@ public sealed class GridSahaPostgresTests
                 new Lookup(),
                 new OrtakSaha(),
                 new GridHareketOkuyucu(db),
-                new GridSatirSeferOkuyucu(db, NullLogger<GridSatirSeferOkuyucu>.Instance));
+                new GridSatirSeferOkuyucu(db, NullLogger<GridSatirSeferOkuyucu>.Instance), SabitGorunurluk.Tumu);
             async Task<_3K.Application.Features.GridIslemleri.DTOs.GridSahaUrunleriDto> Getir(GetGridSahaUrunleriQuery q) =>
                 (await handler.Handle(q, CancellationToken.None)).Value!;
 

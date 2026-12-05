@@ -23,7 +23,8 @@ namespace _3K.Application.Features.GridIslemleri.Queries
         ILookupCacheService lookupCache,
         ISahaTamamlamaService sahaTamamlamaService,
         IGridHareketOkuyucu hareketOkuyucu,
-        IGridSatirSeferOkuyucu seferOkuyucu)
+        IGridSatirSeferOkuyucu seferOkuyucu,
+        IProjeGorunurlukService gorunurluk)
         : IRequestHandler<GetGridSahaUrunleriQuery, Result<GridSahaUrunleriDto>>
     {
         public async Task<Result<GridSahaUrunleriDto>> Handle(GetGridSahaUrunleriQuery request, CancellationToken cancellationToken)
@@ -32,8 +33,11 @@ namespace _3K.Application.Features.GridIslemleri.Queries
             var sayfaBoyutu = Math.Clamp(request.PageSize, 1, 100);
             var bugun = TurkeyTime.Now.Date;
 
+            // Y-21: liste, toplam ve özet sayılar yalnız görünen projelerden.
+            var gorunurKapsam = await gorunurluk.KapsamAsync(cancellationToken);
             var gelmis = queryExecutor.AsNoTracking(
                 GridSorgulari.SevkKilidiDisinda(unitOfWork.GetRepository<CekiSatiri>().Queryable())
+                    .Gorunenler(gorunurKapsam)
                     .Where(GridSorgulari.GridSahaDurumIfadesi));
             var bekleyenler = gelmis.Where(GridSorgulari.BekleyenPozitifIfadesi);
 
@@ -45,8 +49,8 @@ namespace _3K.Application.Features.GridIslemleri.Queries
                     Bekleyen = bekleyen
                 })),
                 cancellationToken);
-            var bugunMalKabul = await hareketOkuyucu.MalKabulSayisiAsync(bugun, bugun.AddDays(1), cancellationToken);
-            var irsaliyesizSayisi = await seferOkuyucu.IrsaliyesizSevkSayisiAsync(cancellationToken);
+            var bugunMalKabul = await hareketOkuyucu.MalKabulSayisiAsync(bugun, bugun.AddDays(1), gorunurKapsam, cancellationToken);
+            var irsaliyesizSayisi = await seferOkuyucu.IrsaliyesizSevkSayisiAsync(gorunurKapsam, cancellationToken);
 
             var kapsam = GridSahaKapsami.TumuMu(request.Kapsam) ? gelmis
                 : GridSahaKapsami.IrsaliyesizMi(request.Kapsam) ? IrsaliyesizKayitli(gelmis)
