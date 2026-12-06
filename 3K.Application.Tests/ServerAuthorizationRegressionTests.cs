@@ -484,7 +484,9 @@ public class ServerAuthorizationRegressionTests
         {
             await fixture.Run(new SandikKaliteOnaylaCommand { SandikId = 40 }),
             await fixture.Run(new TopluSandikKaliteOnaylaCommand { ProjeId = 10, SandikIds = [40] }),
-            await fixture.Run(new SandikKaliteOnayiKaldirCommand { SandikId = 40, Gerekce = "Kapak hasarlı" })
+            await fixture.Run(new SandikKaliteOnayiKaldirCommand { SandikId = 40, Gerekce = "Kapak hasarlı" }),
+            // Kontrol maddesi işaretleme (C-20) onay verir ya da kaldırır: aynı iki izin.
+            await fixture.Run(new SandikKaliteMaddesiIsaretleCommand { SandikId = 40, MaddeTanimId = 1, Isaretli = true })
         };
 
         Assert.All(sonuclar, s =>
@@ -492,7 +494,7 @@ public class ServerAuthorizationRegressionTests
             if (izinli) Assert.True(s.IsSuccess, s.Error?.Message);
             else Assert.Equal(403, s.StatusCode);
         });
-        Assert.Equal(izinli ? 3 : 0, fixture.Executed);
+        Assert.Equal(izinli ? 4 : 0, fixture.Executed);
         if (izinli)
             Assert.Contains(fixture.Roles.Calls, c => c == (YetkiKodlari.Sandik.KaliteOnayi, YetkiTipi.W));
     }
@@ -519,11 +521,19 @@ public class ServerAuthorizationRegressionTests
         var fixture = new Fixture(menu, seviye);
         fixture.Seed(tip);
 
-        var sonuc = await fixture.Run(new GetSandikKaliteOnayGecmisiQuery { SandikId = 40 });
+        // Kontrol maddeleri listesi (C-20) de yalnız okumadır: geçmişle aynı izin.
+        var sonuclar = new[]
+        {
+            await fixture.Run(new GetSandikKaliteOnayGecmisiQuery { SandikId = 40 }),
+            await fixture.Run(new GetSandikKaliteKontrolQuery { SandikId = 40 })
+        };
 
-        if (izinli) Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
-        else Assert.Equal(403, sonuc.StatusCode);
-        Assert.Equal(izinli ? 1 : 0, fixture.Executed);
+        Assert.All(sonuclar, sonuc =>
+        {
+            if (izinli) Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
+            else Assert.Equal(403, sonuc.StatusCode);
+        });
+        Assert.Equal(izinli ? 2 : 0, fixture.Executed);
         Assert.DoesNotContain(fixture.Roles.Calls, c => c.Menu == YetkiKodlari.Sandik.KaliteOnayi);
     }
 
@@ -535,6 +545,8 @@ public class ServerAuthorizationRegressionTests
 
         Assert.Equal(403, (await fixture.Run(new GetSandikKaliteOnayGecmisiQuery { SandikId = 999 })).StatusCode);
         Assert.Equal(403, (await fixture.Run(new GetSandikKaliteOnayGecmisiQuery { SandikId = 0 })).StatusCode);
+        Assert.Equal(403, (await fixture.Run(new GetSandikKaliteKontrolQuery { SandikId = 999 })).StatusCode);
+        Assert.Equal(403, (await fixture.Run(new SandikKaliteMaddesiIsaretleCommand { SandikId = 999, MaddeTanimId = 1, Isaretli = true })).StatusCode);
         Assert.Equal(0, fixture.Executed);
     }
 
@@ -740,6 +752,47 @@ public class ServerAuthorizationRegressionTests
         var fixture = new Fixture(YetkiKodlari.Sandik.MalzemeKullanimi, seviye);
 
         var sonuc = await fixture.Run(new GetSandikMalzemeAdlariQuery { Arama = "çivi" });
+
+        if (izinli) Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
+        else Assert.Equal(403, sonuc.StatusCode);
+    }
+
+    /// <summary>
+    /// Kalite kontrol maddesi tanımları (C-20): ekleme, düzenleme, kaldırma ve sıralama yalnız sandik-kalite-maddeleri W ile;
+    /// R yetmez, kalite onayı W'si (sandik-kalite-onayi) de açmaz. Proje/sandık kaydı taşımaz, proje tipi okunmaz.
+    /// </summary>
+    [Theory]
+    [InlineData(YetkiKodlari.Sandik.KaliteMaddeleri, YetkiTipi.W, true)]
+    [InlineData(YetkiKodlari.Sandik.KaliteMaddeleri, YetkiTipi.R, false)]
+    [InlineData(YetkiKodlari.Sandik.KaliteOnayi, YetkiTipi.W, false)]
+    public async Task KaliteMaddeTanimlari_YonetimYalnizMaddeYonetimiYazmaIzniyle(string kod, YetkiTipi seviye, bool izinli)
+    {
+        object[] komutlar =
+        [
+            new KaliteMaddeTanimiEkleCommand { Baslik = "Nem" },
+            new KaliteMaddeTanimiGuncelleCommand { Id = 1, Baslik = "Nem" },
+            new KaliteMaddeTanimiKaldirCommand { Id = 1 },
+            new KaliteMaddeTanimlariSiralaCommand { TanimIdleri = [1] }
+        ];
+        foreach (var komut in komutlar)
+        {
+            var fixture = new Fixture(kod, seviye);
+            var sonuc = await fixture.Run(komut);
+            if (izinli) Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
+            else Assert.Equal(403, sonuc.StatusCode);
+        }
+    }
+
+    /// <summary>Tanım listesini madde yönetimi ya da kalite onayı izninin R'si okur (biri yeter); başka izin açmaz.</summary>
+    [Theory]
+    [InlineData(YetkiKodlari.Sandik.KaliteMaddeleri, true)]
+    [InlineData(YetkiKodlari.Sandik.KaliteOnayi, true)]
+    [InlineData(YetkiKodlari.Sandik.UcKModulu, false)]
+    public async Task KaliteMaddeTanimlari_OkumaMaddeYonetimiYaDaKaliteOnayiOkumasiyla(string kod, bool izinli)
+    {
+        var fixture = new Fixture(kod, YetkiTipi.R);
+
+        var sonuc = await fixture.Run(new GetKaliteMaddeTanimlariQuery());
 
         if (izinli) Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
         else Assert.Equal(403, sonuc.StatusCode);

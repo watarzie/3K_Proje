@@ -211,6 +211,73 @@ namespace _3K_API.Controllers
             return result.ToActionResult();
         }
 
+        /// <summary>Sandığın kalite kontrol maddeleri (C-20): aktif maddeler, geçerli işaretleri ve geçerli kalite onayı.</summary>
+        [HttpGet("{sandikId}/kalite-kontrol")]
+        public async Task<ActionResult> GetKaliteKontrol(int sandikId, CancellationToken cancellationToken)
+        {
+            var result = await _mediator.Send(new GetSandikKaliteKontrolQuery { SandikId = sandikId }, cancellationToken);
+            return result.ToActionResult();
+        }
+
+        /// <summary>
+        /// Kalite kontrol maddesini işaretler ya da işaretini kaldırır; son eksik aktif madde Kapandı sandıkta onay verir,
+        /// onaylı sandıkta işaret kaldırmak onayı gerekçeyle kaldırır. Yanıt güncel kontrol listesidir.
+        /// </summary>
+        [HttpPost("kalite-maddesi")]
+        public async Task<ActionResult> KaliteMaddesiIsaretle([FromBody] SandikKaliteMaddesiIsaretleCommand command,
+            CancellationToken cancellationToken)
+        {
+            var result = await _mediator.Send(command, cancellationToken);
+            return result.ToActionResult();
+        }
+
+        /// <summary>Aktif kalite kontrol maddesi tanımları, sıra sırasıyla (bütün proje tipleri için ortak liste).</summary>
+        [HttpGet("kalite-madde-tanimlari")]
+        public async Task<ActionResult> GetKaliteMaddeTanimlari(CancellationToken cancellationToken)
+        {
+            var result = await _mediator.Send(new GetKaliteMaddeTanimlariQuery(), cancellationToken);
+            return result.ToActionResult();
+        }
+
+        /// <summary>Listenin sonuna kalite kontrol maddesi ekler; yanıt güncel aktif listedir.</summary>
+        [HttpPost("kalite-madde-tanimlari")]
+        public async Task<ActionResult> KaliteMaddeTanimiEkle([FromBody] KaliteMaddeTanimiEkleCommand command,
+            CancellationToken cancellationToken)
+        {
+            var result = await _mediator.Send(command, cancellationToken);
+            return result.ToActionResult();
+        }
+
+        /// <summary>Aktif listenin yeni sırası (bütün aktif tanım kimlikleri birer kez); yanıt güncel aktif listedir.</summary>
+        [HttpPut("kalite-madde-tanimlari/sira")]
+        public async Task<ActionResult> KaliteMaddeTanimlariSirala([FromBody] KaliteMaddeTanimlariSiralaCommand command,
+            CancellationToken cancellationToken)
+        {
+            var result = await _mediator.Send(command, cancellationToken);
+            return result.ToActionResult();
+        }
+
+        /// <summary>Kalite kontrol maddesinin başlığını ve açıklamasını değiştirir; yanıt güncel aktif listedir.</summary>
+        [HttpPut("kalite-madde-tanimlari/{id:int}")]
+        public async Task<ActionResult> KaliteMaddeTanimiGuncelle(int id, [FromBody] KaliteMaddeTanimiGuncelleCommand command,
+            CancellationToken cancellationToken)
+        {
+            command.Id = id;
+            var result = await _mediator.Send(command, cancellationToken);
+            return result.ToActionResult();
+        }
+
+        /// <summary>
+        /// Kalite kontrol maddesini listeden kaldırır (pasifleştirir; işaret geçmişi kalır, hiçbir sandık değişmez). Yanıt
+        /// güncel aktif listedir.
+        /// </summary>
+        [HttpDelete("kalite-madde-tanimlari/{id:int}")]
+        public async Task<ActionResult> KaliteMaddeTanimiKaldir(int id, CancellationToken cancellationToken)
+        {
+            var result = await _mediator.Send(new KaliteMaddeTanimiKaldirCommand { Id = id }, cancellationToken);
+            return result.ToActionResult();
+        }
+
         /// <summary>Sandığın malzeme listesi (C-19): satırlar, düzenlenebilirlik ve nedeni, kaydetmede gönderilecek sürüm.</summary>
         [HttpGet("{sandikId}/malzemeler")]
         public async Task<ActionResult> GetMalzemeler(int sandikId, CancellationToken cancellationToken)

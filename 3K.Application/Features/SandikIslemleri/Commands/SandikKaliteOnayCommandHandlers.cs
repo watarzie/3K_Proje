@@ -13,13 +13,15 @@ using _3K.Core.Models;
 namespace _3K.Application.Features.SandikIslemleri.Commands
 {
     /// <summary>
-    /// Tekil kalite onayı: yalnız Kapandı sandık; geçerli onay varsa yeni kayıt yazılmaz. Transaction'da önce sandık kilidi
+    /// Tekil kalite onayı: yalnız Kapandı ve kilitsiz (sahaya aktarılmamış, saha üzerinden sevk edilmemiş;
+    /// <see cref="SandikKaliteOnayKurali.SahaKilidiHatasi"/>) sandık; geçerli onay varsa yeni kayıt yazılmaz. Transaction'da önce sandık kilidi
     /// (<see cref="ISandikKaliteOnayKilidi"/>) alınır, onay anı kilitten sonra alınır: içerik değişikliğinin commit sonrası
     /// uzlaştırması bu onayı ya bekleyip görür ya da onay onun kesiminden sonraya düşer.
     /// </summary>
     public sealed class SandikKaliteOnaylaCommandHandler(
         IUnitOfWork unitOfWork,
         ICurrentUserService currentUser,
+        ISahaTamamlamaService sahaTamamlama,
         ISandikKaliteOnayKilidi? kilit = null) : IRequestHandler<SandikKaliteOnaylaCommand, Result<SandikKaliteOnaySonucDto>>
     {
         public async Task<Result<SandikKaliteOnaySonucDto>> Handle(
@@ -39,6 +41,8 @@ namespace _3K.Application.Features.SandikIslemleri.Commands
                         return Result<SandikKaliteOnaySonucDto>.Failure("Sandık bulunamadı.", 404);
                     if (SandikKaliteOnayKurali.VerilebilirlikHatasi(sandik.DurumId) is { } hata)
                         return Result<SandikKaliteOnaySonucDto>.Failure(hata);
+                    if ((await SandikKaliteSahaKilidi.HatalarAsync(sahaTamamlama, [sandik], ct)).TryGetValue(sandik.Id, out var kilitHatasi))
+                        return Result<SandikKaliteOnaySonucDto>.Failure(kilitHatasi);
 
                     var sonuc = await new SandikKaliteOnayIslemi(unitOfWork)
                         .OnaylaAsync([sandik], kullaniciId, toplu: false, ct);
@@ -48,6 +52,11 @@ namespace _3K.Application.Features.SandikIslemleri.Commands
             catch (UniqueConstraintViolationException ex) when (ex.ConstraintName == SandikKaliteOnayIslemi.AktifOnayIndeksi)
             {
                 return Result<SandikKaliteOnaySonucDto>.Failure(SandikKaliteOnayKurali.EszamanliOnayMesaji, 409);
+            }
+            catch (UniqueConstraintViolationException ex) when (ex.ConstraintName == SandikKaliteMaddeIslemi.AktifMaddeIndeksi)
+            {
+                // Eksik madde işaretlenirken aynı maddeyi başka bir kullanıcı işaretledi (C-20).
+                return Result<SandikKaliteOnaySonucDto>.Failure(SandikKaliteMaddeKurali.EszamanliDegisiklikMesaji, 409);
             }
             catch (ConcurrencyConflictException)
             {
@@ -59,13 +68,14 @@ namespace _3K.Application.Features.SandikIslemleri.Commands
     }
 
     /// <summary>
-    /// Toplu kalite onayı: bütün sandıklar projede olmalı ve Kapandı olmalı; biri değilse hiçbiri onaylanmaz (400, issues =
-    /// kapalı olmayan sandık numaraları, doğal sırayla). Onaylama ve hareket kaydı tek transaction'dadır. Sandık kilitleri
+    /// Toplu kalite onayı: bütün sandıklar projede olmalı, Kapandı ve kilitsiz olmalı; biri değilse hiçbiri onaylanmaz (400,
+    /// issues = kapalı olmayan ya da kilitli sandık numaraları, doğal sırayla). Onaylama ve hareket kaydı tek transaction'dadır. Sandık kilitleri
     /// kimlik sırasıyla, onay anından önce alınır (tekil onayla aynı gerekçe).
     /// </summary>
     public sealed class TopluSandikKaliteOnaylaCommandHandler(
         IUnitOfWork unitOfWork,
         ICurrentUserService currentUser,
+        ISahaTamamlamaService sahaTamamlama,
         ISandikKaliteOnayKilidi? kilit = null) : IRequestHandler<TopluSandikKaliteOnaylaCommand, Result<SandikKaliteOnaySonucDto>>
     {
         public async Task<Result<SandikKaliteOnaySonucDto>> Handle(
@@ -99,6 +109,16 @@ namespace _3K.Application.Features.SandikIslemleri.Commands
                             kapaliOlmayanlar);
                     }
 
+                    // Sahaya aktarılmış ya da saha üzerinden sevk edilmiş sandık (3K listesindeki kilit) onaylanmaz.
+                    var kilitHatalari = await SandikKaliteSahaKilidi.HatalarAsync(sahaTamamlama, sandiklar, ct);
+                    if (kilitHatalari.Count > 0)
+                    {
+                        return Result<SandikKaliteOnaySonucDto>.Failure(
+                            $"Seçimdeki {kilitHatalari.Count} sandık sahaya aktarılmış ya da saha üzerinden sevk edilmiş; hiçbir sandık onaylanmadı.",
+                            400,
+                            sandiklar.Where(s => kilitHatalari.ContainsKey(s.Id)).Select(s => s.SandikNo).ToList());
+                    }
+
                     var sonuc = await new SandikKaliteOnayIslemi(unitOfWork)
                         .OnaylaAsync(sandiklar, kullaniciId, toplu: true, ct);
                     return Result<SandikKaliteOnaySonucDto>.Success(sonuc);
@@ -107,6 +127,11 @@ namespace _3K.Application.Features.SandikIslemleri.Commands
             catch (UniqueConstraintViolationException ex) when (ex.ConstraintName == SandikKaliteOnayIslemi.AktifOnayIndeksi)
             {
                 return Result<SandikKaliteOnaySonucDto>.Failure(SandikKaliteOnayKurali.EszamanliOnayMesaji, 409);
+            }
+            catch (UniqueConstraintViolationException ex) when (ex.ConstraintName == SandikKaliteMaddeIslemi.AktifMaddeIndeksi)
+            {
+                // Eksik madde işaretlenirken aynı maddeyi başka bir kullanıcı işaretledi (C-20).
+                return Result<SandikKaliteOnaySonucDto>.Failure(SandikKaliteMaddeKurali.EszamanliDegisiklikMesaji, 409);
             }
             catch (ConcurrencyConflictException)
             {
@@ -118,8 +143,9 @@ namespace _3K.Application.Features.SandikIslemleri.Commands
     }
 
     /// <summary>
-    /// Elle kaldırma: gerekçe zorunlu; yalnız geçerli onay kaldırılır, kayıt silinmez. Onay yazan diğer komutlarla aynı
-    /// sandık kilidini alır (tutarlılık; kapatmalar sıraya girer).
+    /// Elle kaldırma: gerekçe zorunlu; yalnız geçerli onay kaldırılır, kayıt silinmez. Sandığın geçerli kontrol maddeleri
+    /// (C-20) de aynı gerekçeyle kapanır. Onay yazan diğer komutlarla aynı sandık kilidini alır (tutarlılık; kapatmalar
+    /// sıraya girer).
     /// </summary>
     public sealed class SandikKaliteOnayiKaldirCommandHandler(
         IUnitOfWork unitOfWork,
@@ -149,8 +175,12 @@ namespace _3K.Application.Features.SandikIslemleri.Commands
                     return Result.Failure(SandikKaliteOnayKurali.GecerliOnayYokMesaji);
 
                 var gerekce = SandikKaliteOnayKurali.GerekceNormalize(request.Gerekce);
-                SandikKaliteOnayKurali.Kapat(onay, SandikKaliteOnayKaldirmaTuru.ElleKaldirildi, kullaniciId, TurkeyTime.Now, gerekce);
+                var simdi = TurkeyTime.Now;
+                SandikKaliteOnayKurali.Kapat(onay, SandikKaliteOnayKaldirmaTuru.ElleKaldirildi, kullaniciId, simdi, gerekce);
                 repo.Update(onay);
+                // Onay bütün aktif kontrol maddelerinin işaretli olmasıdır (C-20): onay kalkınca geçerli maddeler de aynı gerekçeyle kapanır.
+                await new SandikKaliteMaddeIslemi(unitOfWork).GecerlileriKapatAsync(
+                    [sandik], SandikKaliteOnayKaldirmaTuru.ElleKaldirildi, kullaniciId, simdi, gerekce);
                 await unitOfWork.SaveChangesAsync(ct);
 
                 await hareketService.HareketKaydetAsync(new HareketGecmisi

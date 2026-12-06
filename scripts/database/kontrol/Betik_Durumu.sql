@@ -46,6 +46,7 @@
 -- 47 numaralı betik menü düğümünü (uck-saha-gorunumu) arar (şema değişikliği yoktur).
 -- 48 numaralı betik ProjeMuduruYazilislari.AdAnahtari ve Projeler.ProjeMuduruKullaniciId kolonlarını ve iki menü düğümünü
 -- (proje-tum-projeler, proje-mudurleri) birlikte arar.
+-- 49 numaralı betik SandikKaliteKontrolMaddeleri.MaddeNo kolonunu arar (izin eklemez; geri doldurma aynı transaction'da).
 -- Yeni betik eklenince buraya satır eklenir (CanliyaAlimBetikleriTests dosya listesiyle karşılaştırır); betiğin sonunda
 -- README'deki "Betik kaydı" bloğu bulunur. İz satırı yine yazılır: kayıt bloğundan önce elle uygulanmış veritabanı için.
 -- =====================================================================================
@@ -192,7 +193,10 @@ FROM (VALUES
     (48, '20261205_01_Proje_Mudurleri',             EXISTS (SELECT 1 FROM kolon WHERE tablo = 'ProjeMuduruYazilislari' AND ad = 'AdAnahtari')
                                                     AND EXISTS (SELECT 1 FROM kolon WHERE tablo = 'Projeler' AND ad = 'ProjeMuduruKullaniciId')
                                                     AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'proje-tum-projeler')
-                                                    AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'proje-mudurleri'))
+                                                    AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'proje-mudurleri')),
+    (49, '20261206_01_Sandik_Kalite_Kontrol_Maddeleri', EXISTS (SELECT 1 FROM kolon WHERE tablo = 'SandikKaliteKontrolMaddeleri' AND ad = 'MaddeTanimId')
+                                                    AND EXISTS (SELECT 1 FROM kolon WHERE tablo = 'KaliteKontrolMaddeTanimlari' AND ad = 'AktifMi')
+                                                    AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'sandik-kalite-maddeleri'))
 ) AS t(sira, betik, uygulandi)
 LEFT JOIN kayit k ON k.ad = t.betik
 ORDER BY t.sira;

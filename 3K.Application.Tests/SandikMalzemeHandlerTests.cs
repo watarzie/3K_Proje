@@ -454,7 +454,7 @@ public sealed class SandikMalzemeHandlerTests
         k.Malzeme(10, 1, "Çivi", 2m, Kg, sira: 1);
         k.Malzeme(11, 1, "Bant", 3m, Metre, sira: 2);
 
-        var sonuc = await new TopluSandikKaliteOnaylaCommandHandler(k.Uow, new OrtakUser())
+        var sonuc = await new TopluSandikKaliteOnaylaCommandHandler(k.Uow, new OrtakUser(), new OrtakSaha())
             .Handle(new TopluSandikKaliteOnaylaCommand { ProjeId = ProjeId, SandikIds = [1, 2] }, default);
 
         Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);

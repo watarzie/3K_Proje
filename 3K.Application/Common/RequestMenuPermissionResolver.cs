@@ -211,8 +211,13 @@ public sealed class RequestMenuPermissionResolver(IUnitOfWork unitOfWork, IReadQ
             KaliteOnayi: true),
         SandikKaliteOnayiKaldirCommand x => new(ProjectMenuOperation.CrateQualityApproval, YetkiTipi.R, SandikIds: [x.SandikId],
             KaliteOnayi: true),
+        // Kontrol maddesi işaretleme (C-20) onay verir ya da kaldırır: kalite onayı komutlarıyla aynı iki izin.
+        SandikKaliteMaddesiIsaretleCommand x => new(ProjectMenuOperation.CrateQualityApproval, YetkiTipi.R, SandikIds: [x.SandikId],
+            KaliteOnayi: true),
         // Kalite onayı geçmişi yalnız okumadır: tipin 3K/sandık R'si yeter, sandik-kalite-onayi W istenmez.
         GetSandikKaliteOnayGecmisiQuery x => new(ProjectMenuOperation.CrateQualityApproval, YetkiTipi.R, SandikIds: [x.SandikId]),
+        // Kontrol maddeleri listesi (C-20) de yalnız okumadır: geçmişle aynı izin.
+        GetSandikKaliteKontrolQuery x => new(ProjectMenuOperation.CrateQualityApproval, YetkiTipi.R, SandikIds: [x.SandikId]),
         // Sandık malzeme kullanımı (C-19): kalite onayı kalıbı — tipin 3K/sandık R'si ve ayrı sandik-malzeme-kullanimi
         // (görme ve rapor R, kaydetme W) AND; proje tipi DB'den. Rapor da malzeme verisi olduğu için aynı R'yi ister.
         GetSandikMalzemeleriQuery x => new(ProjectMenuOperation.CrateMaterialUsage, YetkiTipi.R, SandikIds: [x.SandikId],

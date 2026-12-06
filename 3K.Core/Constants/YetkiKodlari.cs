@@ -97,6 +97,12 @@ public static class YetkiKodlari
         /// </summary>
         public const string KaliteOnayi = "sandik-kalite-onayi";
         /// <summary>
+        /// Sandık kalite kontrol maddeleri listesinin yönetimi (W: madde ekler, düzenler, sıralar, kaldırır; R: tanımları
+        /// okur). Liste bütün proje tipleri için ortaktır; tanım değişikliği hiçbir sandığı değiştirmez. Proje tipinden
+        /// bağımsız tek izin (kenar menüde görünmeyen kök düğüm); kalite penceresi tanımları sandığın okuma izniyle gösterir.
+        /// </summary>
+        public const string KaliteMaddeleri = "sandik-kalite-maddeleri";
+        /// <summary>
         /// Grid'den sandık kapatma (W): içindeki bütün ürünler Grid Kapandı olan sandığı Grid personeli Grid modülünden
         /// 3K'nın normal Kapandı durumuna alır (C-18). Proje tipinden bağımsız tek izin; sandığın gerçek proje tipinin Grid
         /// okuma izniyle birlikte istenir (kenar menüde görünmeyen kök düğüm).

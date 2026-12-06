@@ -185,7 +185,9 @@ internal sealed class OrtakSaha : ISahaTamamlamaService
     public Task<Dictionary<int, decimal>> GetSahaIptalKapananMapAsync(IEnumerable<int> ids, CancellationToken token = default) => Task.FromResult(new Dictionary<int, decimal>());
     public Task<Dictionary<int, decimal>> GetSevkEdilenGerceklesenTamamlamaMapAsync(IEnumerable<int> ids, CancellationToken token = default) => Map(ids);
     public Task<HashSet<int>> GetAktifSandikBazliAktarimSatirIdsAsync(IEnumerable<int> ids, CancellationToken token = default) => Task.FromResult(ids.Where(AktifKaynaklar.Contains).ToHashSet());
-    public Task<KaynakSandikSahaAktarimDurumu> GetKaynakSandikSahaAktarimDurumuAsync(IEnumerable<int> ids, CancellationToken token = default) => Task.FromResult(new KaynakSandikSahaAktarimDurumu());
+    /// <summary>Kaynak sandıkların saha aktarım durumu (varsayılan boş: hiçbir sandık sahaya aktarılmamış).</summary>
+    public KaynakSandikSahaAktarimDurumu KaynakSandikDurumu { get; set; } = new();
+    public Task<KaynakSandikSahaAktarimDurumu> GetKaynakSandikSahaAktarimDurumuAsync(IEnumerable<int> ids, CancellationToken token = default) => Task.FromResult(KaynakSandikDurumu);
     public Task SenkronizeKaynakProjelerAsync(IEnumerable<int> ids, CancellationToken token = default) { SenkronizeEdilen.AddRange(ids); return Task.CompletedTask; }
     public Task SenkronizeKaynakProjelerBySahaSandikIdsAsync(IEnumerable<int> ids, CancellationToken token = default) => Task.CompletedTask;
 }

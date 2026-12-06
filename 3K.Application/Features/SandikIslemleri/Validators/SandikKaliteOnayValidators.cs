@@ -48,4 +48,74 @@ namespace _3K.Application.Features.SandikIslemleri.Validators
             RuleFor(x => x.SandikId).GreaterThan(0).WithMessage("Geçerli bir sandık seçin.");
         }
     }
+
+    /// <summary>
+    /// Kontrol maddesi işaretleme (C-20): madde tanımı kimliği pozitif (varlığı ve aktifliği handler'da); gerekçe isteğe bağlı ama kırpıldıktan sonra en fazla 500 karakter. Onaylı
+    /// sandıkta gerekçenin zorunluluğu sandığın durumuna bağlı olduğu için handler'da denetlenir.
+    /// </summary>
+    public class SandikKaliteMaddesiIsaretleCommandValidator : AbstractValidator<SandikKaliteMaddesiIsaretleCommand>
+    {
+        public SandikKaliteMaddesiIsaretleCommandValidator()
+        {
+            RuleFor(x => x.SandikId).GreaterThan(0).WithMessage("Geçerli bir sandık seçin.");
+            RuleFor(x => x.MaddeTanimId).GreaterThan(0).WithMessage(SandikKaliteMaddeKurali.GecersizMaddeMesaji);
+            RuleFor(x => x.Gerekce)
+                .Must(g => SandikKaliteMaddeKurali.GerekceUzunlukHatasi(g) == null)
+                .WithMessage(SandikKaliteOnayKurali.GerekceUzunMesaji);
+        }
+    }
+
+    public class GetSandikKaliteKontrolQueryValidator : AbstractValidator<GetSandikKaliteKontrolQuery>
+    {
+        public GetSandikKaliteKontrolQueryValidator()
+        {
+            RuleFor(x => x.SandikId).GreaterThan(0).WithMessage("Geçerli bir sandık seçin.");
+        }
+    }
+
+    /// <summary>Madde tanımı ekleme: başlık zorunlu (en fazla 200), açıklama isteğe bağlı (en fazla 1000); kırpılarak.</summary>
+    public class KaliteMaddeTanimiEkleCommandValidator : AbstractValidator<KaliteMaddeTanimiEkleCommand>
+    {
+        public KaliteMaddeTanimiEkleCommandValidator()
+        {
+            RuleFor(x => x.Baslik).Must(b => KaliteMaddeTanimKurali.BaslikHatasi(b) == null)
+                .WithMessage(x => KaliteMaddeTanimKurali.BaslikHatasi(x.Baslik)!);
+            RuleFor(x => x.Aciklama).Must(a => KaliteMaddeTanimKurali.AciklamaHatasi(a) == null)
+                .WithMessage(KaliteMaddeTanimKurali.AciklamaUzunMesaji);
+        }
+    }
+
+    /// <summary>Madde tanımı düzenleme: ekleme kuralları ve geçerli kimlik.</summary>
+    public class KaliteMaddeTanimiGuncelleCommandValidator : AbstractValidator<KaliteMaddeTanimiGuncelleCommand>
+    {
+        public KaliteMaddeTanimiGuncelleCommandValidator()
+        {
+            RuleFor(x => x.Id).GreaterThan(0).WithMessage(SandikKaliteMaddeKurali.GecersizMaddeMesaji);
+            RuleFor(x => x.Baslik).Must(b => KaliteMaddeTanimKurali.BaslikHatasi(b) == null)
+                .WithMessage(x => KaliteMaddeTanimKurali.BaslikHatasi(x.Baslik)!);
+            RuleFor(x => x.Aciklama).Must(a => KaliteMaddeTanimKurali.AciklamaHatasi(a) == null)
+                .WithMessage(KaliteMaddeTanimKurali.AciklamaUzunMesaji);
+        }
+    }
+
+    public class KaliteMaddeTanimiKaldirCommandValidator : AbstractValidator<KaliteMaddeTanimiKaldirCommand>
+    {
+        public KaliteMaddeTanimiKaldirCommandValidator()
+        {
+            RuleFor(x => x.Id).GreaterThan(0).WithMessage(SandikKaliteMaddeKurali.GecersizMaddeMesaji);
+        }
+    }
+
+    /// <summary>
+    /// Sıralama isteğinin biçimi (boş değil, tekrarsız, en fazla 20); bütün aktif tanımları içerip içermediği handler'da
+    /// aynı kuralla (<see cref="KaliteMaddeTanimKurali.SiralamaHatasi"/>) denetlenir.
+    /// </summary>
+    public class KaliteMaddeTanimlariSiralaCommandValidator : AbstractValidator<KaliteMaddeTanimlariSiralaCommand>
+    {
+        public KaliteMaddeTanimlariSiralaCommandValidator()
+        {
+            RuleFor(x => x.TanimIdleri).Must(KaliteMaddeTanimKurali.SiralamaBicimiGecerli)
+                .WithMessage(KaliteMaddeTanimKurali.SiralamaMesaji);
+        }
+    }
 }

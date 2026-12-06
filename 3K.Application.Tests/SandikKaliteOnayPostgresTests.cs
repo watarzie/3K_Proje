@@ -429,7 +429,7 @@ public sealed class SandikKaliteOnayPostgresTests
                 using var uow = new UnitOfWork(db, NullLogger<UnitOfWork>.Instance);
                 try
                 {
-                    sonuc = await new SandikKaliteOnaylaCommandHandler(uow, k.Kullanici, new SandikKaliteOnayKilidi(db))
+                    sonuc = await new SandikKaliteOnaylaCommandHandler(uow, k.Kullanici, new SahaTamamlamaService(db), new SandikKaliteOnayKilidi(db))
                         .Handle(new SandikKaliteOnaylaCommand { SandikId = k.SandikId }, default);
                 }
                 catch (ConcurrencyConflictException ex)
@@ -531,7 +531,7 @@ public sealed class SandikKaliteOnayPostgresTests
 
         public async Task<(int Onaylanan, int ZatenOnayli)> OnaylaAsync(int? sandikId = null)
         {
-            var sonuc = await CalistirAsync((uow, db) => new SandikKaliteOnaylaCommandHandler(uow, Kullanici, new SandikKaliteOnayKilidi(db))
+            var sonuc = await CalistirAsync((uow, db) => new SandikKaliteOnaylaCommandHandler(uow, Kullanici, new SahaTamamlamaService(db), new SandikKaliteOnayKilidi(db))
                 .Handle(new SandikKaliteOnaylaCommand { SandikId = sandikId ?? SandikId }, default));
             Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
             return (sonuc.Value!.OnaylananSayisi, sonuc.Value.ZatenOnayliSayisi);

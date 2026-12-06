@@ -40,6 +40,16 @@ namespace _3K.Application.Features.SandikIslemleri.DTOs
         public bool KaliteOnayliMi { get; set; }
         public DateTime? KaliteOnayTarihi { get; set; }
         public string? KaliteOnaylayanAdi { get; set; }
+        /// <summary>
+        /// Geçerli işaretli AKTİF kalite kontrol maddesi sayısı (C-20; <c>SandikKaliteMaddeKurali.GecerliMi</c>): sandık geri
+        /// açılınca, içeriği değişince veya düzeltmeye açılınca düşer; pasif tanımın işareti sayılmaz.
+        /// </summary>
+        public int KaliteMaddeSayisi { get; set; }
+        /// <summary>
+        /// Aktif kalite kontrol maddesi sayısı ("x/N" paydası; bütün sandıklarda aynı). Onaylı sandık sonradan eklenen madde
+        /// yüzünden N'den az işaretle de onaylı kalır (<see cref="KaliteOnayliMi"/>). Yalnız proje sandık listesinde dolar.
+        /// </summary>
+        public int KaliteMaddeToplam { get; set; }
 
         // Fiziksel Özellikler
         public decimal? En { get; set; }

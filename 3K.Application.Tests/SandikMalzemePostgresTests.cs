@@ -621,11 +621,11 @@ public sealed class SandikMalzemePostgresTests(ITestOutputHelper cikti)
         public Task<Result<SandikKaliteOnaySonucDto>> OnaylaAsync(bool kilitli = true) => OnaylaAsync(SandikId, kilitli);
 
         public Task<Result<SandikKaliteOnaySonucDto>> OnaylaAsync(int sandikId, bool kilitli = true) =>
-            CalistirAsync((uow, db) => new SandikKaliteOnaylaCommandHandler(uow, Kullanici, kilitli ? new SandikKaliteOnayKilidi(db) : null)
+            CalistirAsync((uow, db) => new SandikKaliteOnaylaCommandHandler(uow, Kullanici, new SahaTamamlamaService(db), kilitli ? new SandikKaliteOnayKilidi(db) : null)
                 .Handle(new SandikKaliteOnaylaCommand { SandikId = sandikId }, default));
 
         public Task<Result<SandikKaliteOnaySonucDto>> TopluOnaylaAsync(params int[] sandikIdleri) =>
-            CalistirAsync((uow, db) => new TopluSandikKaliteOnaylaCommandHandler(uow, Kullanici, new SandikKaliteOnayKilidi(db))
+            CalistirAsync((uow, db) => new TopluSandikKaliteOnaylaCommandHandler(uow, Kullanici, new SahaTamamlamaService(db), new SandikKaliteOnayKilidi(db))
                 .Handle(new TopluSandikKaliteOnaylaCommand { ProjeId = ProjeId, SandikIds = [.. sandikIdleri] }, default));
 
         public Task<List<SandikMalzemeKullanimi>> SatirlarAsync() => SatirlarAsync(SandikId);

@@ -60,7 +60,7 @@ public sealed class SandikKaliteOnayHandlerTests
         var k = new Kurgu();
         Assert.Equal((404, "Sandık bulunamadı."), ((await k.Onayla(99)).StatusCode, (await k.Onayla(99)).Error!.Message));
         k.Sandik(1, "7", SandikDurum.Kapandi);
-        var oturumsuz = await new SandikKaliteOnaylaCommandHandler(k.Uow, new OrtakUser(UserId: null))
+        var oturumsuz = await new SandikKaliteOnaylaCommandHandler(k.Uow, new OrtakUser(UserId: null), new OrtakSaha())
             .Handle(new SandikKaliteOnaylaCommand { SandikId = 1 }, default);
         Assert.Equal(401, oturumsuz.StatusCode);
         Assert.Empty(k.Onaylar);
@@ -110,7 +110,7 @@ public sealed class SandikKaliteOnayHandlerTests
         k.Sandik(1, "7", SandikDurum.Kapandi);
         var uow = new KaydetmedeHata(k.Uow, Benzersizlik());
 
-        var sonuc = await new SandikKaliteOnaylaCommandHandler(uow, new OrtakUser())
+        var sonuc = await new SandikKaliteOnaylaCommandHandler(uow, new OrtakUser(), new OrtakSaha())
             .Handle(new SandikKaliteOnaylaCommand { SandikId = 1 }, default);
 
         // Kayıtların geri alınması veritabanı transaction'ının işidir; PostgreSQL testi hareket yazılmadığını sınar.
@@ -127,9 +127,9 @@ public sealed class SandikKaliteOnayHandlerTests
         var k2 = new Kurgu();
         k2.Sandik(1, "7", SandikDurum.Kapandi);
 
-        var tekil = await new SandikKaliteOnaylaCommandHandler(new KaydetmedeHata(k.Uow, cakisma), new OrtakUser())
+        var tekil = await new SandikKaliteOnaylaCommandHandler(new KaydetmedeHata(k.Uow, cakisma), new OrtakUser(), new OrtakSaha())
             .Handle(new SandikKaliteOnaylaCommand { SandikId = 1 }, default);
-        var toplu = await new TopluSandikKaliteOnaylaCommandHandler(new KaydetmedeHata(k2.Uow, cakisma), new OrtakUser())
+        var toplu = await new TopluSandikKaliteOnaylaCommandHandler(new KaydetmedeHata(k2.Uow, cakisma), new OrtakUser(), new OrtakSaha())
             .Handle(new TopluSandikKaliteOnaylaCommand { ProjeId = ProjeId, SandikIds = [1] }, default);
 
         // Serileştirme hatası eşzamanlı onaydan da malzeme değişikliğinden (C-19) de gelebilir: "başkası onayladı" denmez.
@@ -170,8 +170,12 @@ public sealed class SandikKaliteOnayHandlerTests
         Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
         Assert.Equal((2, 1), (sonuc.Value!.OnaylananSayisi, sonuc.Value.ZatenOnayliSayisi));
         Assert.Equal([1, 2, 3], k.Onaylar.Where(o => o.KaldirmaTarihi == null).Select(o => o.SandikId!.Value).Order());
-        Assert.Equal(["1", "3"], k.Hareketler.Select(h => h.ReferansId));
-        Assert.All(k.Hareketler, h => Assert.Equal("Toplu Sandık Kalite Onayı", h.Islem));
+        Assert.Equal(["1", "3"], k.Hareketler.Where(h => h.Islem == "Toplu Sandık Kalite Onayı").Select(h => h.ReferansId));
+        // Zaten onaylı sandığın eksik kontrol maddeleri (C-20) işlemi yapan adına yazılır; izi tek özet harekettir.
+        var ozet = Assert.Single(k.Hareketler, h => h.Islem == "Kalite Kontrol Maddeleri Tamamlandı");
+        Assert.Equal(("2", "Sandık 2: onaylı sandığın 5 kontrol maddesi işaretlendi (" +
+            string.Join("; ", KaliteMaddeTestDestegi.Tohum.Select(t => t.Baslik)) + ")."), (ozet.ReferansId, ozet.Aciklama));
+        Assert.Equal(3, k.Hareketler.Count);
         // Onaylar ve hareketler tek kaydetmede.
         Assert.Equal(1, k.Uow.SaveCount);
     }
@@ -319,16 +323,21 @@ public sealed class SandikKaliteOnayHandlerTests
     private sealed class Kurgu
     {
         public OrtakMemoryUow Uow { get; } = new();
+        /// <summary>Saha aktarım durumu (kalite kilidi); varsayılan kilitsiz.</summary>
+        public OrtakSaha Saha { get; } = new();
         public OrtakHareket Hareket { get; } = new();
         /// <summary>Hareket servisinden ve doğrudan depodan yazılan bütün hareket kayıtları.</summary>
         public List<HareketGecmisi> Hareketler => [.. Hareket.Rows, .. Uow.Repo<HareketGecmisi>().Rows];
         public List<SandikKaliteOnayi> Onaylar => Uow.Repo<SandikKaliteOnayi>().Rows;
 
-        public Kurgu(ProjeDurum projeDurumu = ProjeDurum.Hazirlaniyor) =>
+        public Kurgu(ProjeDurum projeDurumu = ProjeDurum.Hazirlaniyor)
+        {
             Uow.Repo<Proje>().Rows.Add(new Proje
             {
                 Id = ProjeId, ProjeNo = "PA-1", ProjeTipiId = (int)ProjeTipi.Yedek, DurumId = (int)projeDurumu
             });
+            KaliteMaddeTestDestegi.TanimlariEkle(Uow);
+        }
 
         public Sandik Sandik(int id, string no, SandikDurum durum)
         {
@@ -353,11 +362,11 @@ public sealed class SandikKaliteOnayHandlerTests
         }
 
         public Task<Result<_3K.Application.Features.SandikIslemleri.DTOs.SandikKaliteOnaySonucDto>> Onayla(int sandikId) =>
-            new SandikKaliteOnaylaCommandHandler(Uow, new OrtakUser())
+            new SandikKaliteOnaylaCommandHandler(Uow, new OrtakUser(), Saha)
                 .Handle(new SandikKaliteOnaylaCommand { SandikId = sandikId }, default);
 
         public Task<Result<_3K.Application.Features.SandikIslemleri.DTOs.SandikKaliteOnaySonucDto>> Toplu(params int[] idler) =>
-            new TopluSandikKaliteOnaylaCommandHandler(Uow, new OrtakUser())
+            new TopluSandikKaliteOnaylaCommandHandler(Uow, new OrtakUser(), Saha)
                 .Handle(new TopluSandikKaliteOnaylaCommand { ProjeId = ProjeId, SandikIds = idler.ToList() }, default);
 
         public Task<Result> Kaldir(int sandikId, string gerekce) =>

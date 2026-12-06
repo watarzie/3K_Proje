@@ -18,13 +18,20 @@ namespace _3K.Application.Features.SandikIslemleri.Services
     /// onayıyla çakışma en kötü 409'dur ve kullanıcı tekrar dener. Kayıt çağıranın kaydetmesinde yazılır.
     /// </para>
     /// <para>
-    /// Açık transaction varsa (sandık silme) onay komutlarıyla aynı sandık kilidi alınır. Kilit açma onay hattından
-    /// transaction'sız yürür; orada kilit alınmaz: sevkli sandık yeni onay alamaz, yarışacak bir onay komutu yoktur.
+    /// Açık transaction varsa (sandık silme, transaction'lı düzeltmeye açma) onay komutlarıyla aynı sandık kilidi alınır.
+    /// Kilit açma onay hattından transaction'sız da yürüyebilir; orada danışma kilidi işe yaramaz. Sevkli sandık yeni onay ve
+    /// yeni madde işareti alamaz; yarışabilecek tek komut onayı ya da madde işaretini kaldırmadır (sevkli sandıkta
+    /// çalışır). Kontrol maddelerinde iz ezilmez: kayıt <c>xmin</c> taşır, arada elle kaldırılmış maddeyi eski okumayla
+    /// kapatmak eşzamanlılık hatasıyla (409) reddedilir ve işlem geri alınır; kullanıcı tekrar dener, ikinci denemede kayıt
+    /// zaten kapalıdır ve okunmaz. Onay kaydında bu belirteç yoktur (C-17'den kalan sınır).
     /// </para>
     /// </summary>
     internal static class SandikKaliteOnayDusurucu
     {
-        /// <summary>Sandıkların geçerli onaylarını tek sorguyla bulup verilen türle kapatır (bayat açık kayıtlara dokunmaz).</summary>
+        /// <summary>
+        /// Sandıkların geçerli onaylarını ve geçerli kontrol maddelerini (C-20) sandık sayısından bağımsız sorgularla bulup
+        /// verilen türle kapatır (bayat açık kayıtlara dokunmaz).
+        /// </summary>
         public static async Task DusurAsync(
             IUnitOfWork unitOfWork, IReadOnlyCollection<Sandik> sandiklar, SandikKaliteOnayKaldirmaTuru tur, int? kullaniciId,
             ISandikKaliteOnayKilidi? kilit, CancellationToken cancellationToken)
@@ -45,11 +52,14 @@ namespace _3K.Application.Features.SandikIslemleri.Services
                 SandikKaliteOnayKurali.Kapat(onay, tur, kullaniciId, simdi);
                 repo.Update(onay);
             }
+            // Kontrol maddeleri (C-20) onayla aynı olayda düşer; geçerli olanlar aynı türle kapanır.
+            await new SandikKaliteMaddeIslemi(unitOfWork).GecerlileriKapatAsync(sandikMap.Values, tur, kullaniciId, simdi);
         }
 
         /// <summary>
         /// Silinen sandığın bütün açık onay kayıtlarını (geçerli ya da bayat) "içerik değişti" ile kapatır: sandık yok
-        /// olduğu için kayıt açık ve sandıksız kalmamalıdır; iz sandık numarası kopyasıyla kalır.
+        /// olduğu için kayıt açık ve sandıksız kalmamalıdır; iz sandık numarası kopyasıyla kalır. Kontrol maddeleri (C-20)
+        /// sandığın alt kayıtlarıdır ve sandıkla birlikte silinir (CASCADE).
         /// </summary>
         public static async Task SandikSilinirkenKapatAsync(
             IUnitOfWork unitOfWork, int sandikId, int? kullaniciId, ISandikKaliteOnayKilidi? kilit, CancellationToken cancellationToken)

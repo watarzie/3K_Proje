@@ -77,6 +77,31 @@ namespace _3K.Core.Models
         public static string? VerilebilirlikHatasi(int sandikDurumId) =>
             sandikDurumId == (int)SandikDurum.Kapandi ? null : YalnizKapaliMesaji;
 
+        public const string SahaUzerindenSevkKilitMesaji =
+            "Sandık saha projesi üzerinden sevk edildi; kalite onayı verilemez ve kontrol maddesi işaretlenemez.";
+        public const string SahayaAktarilmisKilitMesaji =
+            "Sandık sahaya aktarıldı; kalite onayı verilemez ve kontrol maddesi işaretlenemez. Önce saha aktarımını geri alın.";
+        public const string SevkEdilmisKilitMesaji =
+            "Sandık sevk edildi; kalite onayı verilemez ve kontrol maddesi işaretlenemez.";
+
+        /// <summary>
+        /// 3K sandık listesindeki sandık kilidi (ön yüz <c>isSandikKilitli</c> ile birebir): saha projesi üzerinden sevk
+        /// edilmiş ya da aktif sandık bazlı saha aktarımına bağlı (fiziksel olarak sevk edilmemiş) sandık ve düzeltmeye
+        /// açık olmayan sevkli sandık kilitlidir. Kilitli sandığa kalite onayı (tekil, toplu, beşinci madde) ve yeni kontrol
+        /// maddesi işareti verilmez; işaret ve onay kaldırma serbesttir. Saha durumu sunucuda okunur
+        /// (<c>ISahaTamamlamaService.GetKaynakSandikSahaAktarimDurumuAsync</c>), istemciden alınmaz.
+        /// </summary>
+        public static string? SahaKilidiHatasi(int sandikDurumId, bool sevkiyatDuzeltmeAcik, bool sahaUzerindenSevkEdildi,
+            bool aktifSahaAktarimiVar)
+        {
+            var fizikselSevkEdildi = sandikDurumId == (int)SandikDurum.Sevkedildi;
+            if (!fizikselSevkEdildi && sahaUzerindenSevkEdildi)
+                return SahaUzerindenSevkKilitMesaji;
+            if (!fizikselSevkEdildi && aktifSahaAktarimiVar)
+                return SahayaAktarilmisKilitMesaji;
+            return fizikselSevkEdildi && !sevkiyatDuzeltmeAcik ? SevkEdilmisKilitMesaji : null;
+        }
+
         /// <summary>Kullanıcının yazdığı gerekçe: boşluklar kırpılır, boşsa yoktur.</summary>
         public static string? GerekceNormalize(string? gerekce)
         {
