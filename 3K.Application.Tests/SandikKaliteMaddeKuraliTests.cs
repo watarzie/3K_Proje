@@ -129,7 +129,7 @@ public sealed class SandikKaliteMaddeKuraliTests
     [InlineData((int)SandikDurum.Hazirlaniyor, 0, 1, SandikKaliteMaddeKurali.SonMaddeKapaliDegilMesaji)]
     [InlineData((int)SandikDurum.Kapandi, 0, 1, null)]
     public void IsaretlemeHatasi_SevkliVeAcikSandiktaSonMadde(int durumId, int digerGecerliAktif, int aktif, string? beklenen) =>
-        Assert.Equal(beklenen, SandikKaliteMaddeKurali.IsaretlemeHatasi(durumId, digerGecerliAktif, aktif));
+        Assert.Equal(beklenen, SandikKaliteMaddeKurali.IsaretlemeHatasi(durumId, SandikKaliteMaddeSonucu.Uygun, digerGecerliAktif, aktif));
 
     [Fact]
     public void KaldirmaGerekcesi_OnayKalkacaksaZorunluDegilseIstegeBagli()
@@ -159,7 +159,7 @@ public sealed class SandikKaliteMaddeKuraliTests
     public void Dogrulayici_MaddeTanimIdVeGerekceUzunlugu()
     {
         var dogrulayici = new SandikKaliteMaddesiIsaretleCommandValidator();
-        Assert.True(dogrulayici.Validate(new SandikKaliteMaddesiIsaretleCommand { SandikId = 1, MaddeTanimId = 30, Isaretli = true }).IsValid);
+        Assert.True(dogrulayici.Validate(new SandikKaliteMaddesiIsaretleCommand { SandikId = 1, MaddeTanimId = 30, Sonuc = SandikKaliteMaddeSonucu.Uygun }).IsValid);
         Assert.Equal(SandikKaliteMaddeKurali.GecersizMaddeMesaji,
             Assert.Single(dogrulayici.Validate(new SandikKaliteMaddesiIsaretleCommand { SandikId = 1, MaddeTanimId = 0 }).Errors).ErrorMessage);
         Assert.False(dogrulayici.Validate(new SandikKaliteMaddesiIsaretleCommand { SandikId = 1, MaddeTanimId = -1 }).IsValid);
@@ -167,7 +167,7 @@ public sealed class SandikKaliteMaddeKuraliTests
         Assert.Equal(SandikKaliteOnayKurali.GerekceUzunMesaji, Assert.Single(dogrulayici.Validate(new SandikKaliteMaddesiIsaretleCommand
             { SandikId = 1, MaddeTanimId = 1, Gerekce = new string('a', SandikKaliteOnayKurali.GerekceEnFazlaUzunluk + 1) }).Errors).ErrorMessage);
         // Onaylı sandıkta gerekçe zorunluluğu sandığın durumuna bağlıdır; doğrulayıcı boş gerekçeyi reddetmez.
-        Assert.True(dogrulayici.Validate(new SandikKaliteMaddesiIsaretleCommand { SandikId = 1, MaddeTanimId = 1, Isaretli = false }).IsValid);
+        Assert.True(dogrulayici.Validate(new SandikKaliteMaddesiIsaretleCommand { SandikId = 1, MaddeTanimId = 1, Sonuc = null }).IsValid);
         Assert.False(new GetSandikKaliteKontrolQueryValidator().Validate(new GetSandikKaliteKontrolQuery { SandikId = 0 }).IsValid);
     }
 
@@ -212,6 +212,98 @@ public sealed class SandikKaliteMaddeKuraliTests
     public void SahaKilidiHatasi_OnYuzSandikKilidiyleAyni(SandikDurum durum, bool duzeltmeAcik, bool sahaUzerindenSevk,
         bool aktifAktarim, string? beklenen) =>
         Assert.Equal(beklenen, SandikKaliteOnayKurali.SahaKilidiHatasi((int)durum, duzeltmeAcik, sahaUzerindenSevk, aktifAktarim));
+
+    /// <summary>
+    /// Uygun değil hiçbir şeyi tamamlamaz (C-21): açık sandıkta son madde olarak da verilebilir; sevkli sandıkta yine
+    /// reddedilir.
+    /// </summary>
+    [Theory]
+    [InlineData((int)SandikDurum.Hazirlaniyor, 4, 5, null)]
+    [InlineData((int)SandikDurum.Bos, 0, 1, null)]
+    [InlineData((int)SandikDurum.Kapandi, 4, 5, null)]
+    [InlineData((int)SandikDurum.Sevkedildi, 0, 5, SandikKaliteMaddeKurali.SevkliSandikMesaji)]
+    public void IsaretlemeHatasi_UygunDegilTamamlamaz(int durumId, int digerUygun, int aktif, string? beklenen) =>
+        Assert.Equal(beklenen, SandikKaliteMaddeKurali.IsaretlemeHatasi(durumId, SandikKaliteMaddeSonucu.UygunDegil, digerUygun, aktif));
+
+    [Fact]
+    public void SonucGecerliMi_BosUygunUygunDegil()
+    {
+        Assert.True(SandikKaliteMaddeKurali.SonucGecerliMi(null));
+        Assert.True(SandikKaliteMaddeKurali.SonucGecerliMi(SandikKaliteMaddeSonucu.Uygun));
+        Assert.True(SandikKaliteMaddeKurali.SonucGecerliMi(SandikKaliteMaddeSonucu.UygunDegil));
+        Assert.False(SandikKaliteMaddeKurali.SonucGecerliMi((SandikKaliteMaddeSonucu)0));
+        Assert.False(SandikKaliteMaddeKurali.SonucGecerliMi((SandikKaliteMaddeSonucu)3));
+    }
+
+    /// <summary>Açıklama yalnız Uygun değilde saklanır ve zorunludur; kırpılır, 500 sınırı, satır sonu dışında kontrol karakteri yok.</summary>
+    [Fact]
+    public void UygunsuzlukAciklamasi_ZorunluKirpilirSinirVeKontrolKarakteri()
+    {
+        var uygunDegil = SandikKaliteMaddeSonucu.UygunDegil;
+        Assert.Equal("Mühür eksik", SandikKaliteMaddeKurali.AciklamaNormalize(uygunDegil, "  Mühür eksik "));
+        Assert.Null(SandikKaliteMaddeKurali.AciklamaNormalize(uygunDegil, "   "));
+        Assert.Null(SandikKaliteMaddeKurali.AciklamaNormalize(SandikKaliteMaddeSonucu.Uygun, "yok sayılır"));
+        Assert.Null(SandikKaliteMaddeKurali.AciklamaNormalize(null, "yok sayılır"));
+
+        Assert.Equal(SandikKaliteMaddeKurali.UygunsuzlukAciklamasiBosMesaji, SandikKaliteMaddeKurali.UygunsuzlukAciklamasiHatasi(uygunDegil, null));
+        Assert.Equal(SandikKaliteMaddeKurali.UygunsuzlukAciklamasiBosMesaji, SandikKaliteMaddeKurali.UygunsuzlukAciklamasiHatasi(uygunDegil, " \t "));
+        Assert.Null(SandikKaliteMaddeKurali.UygunsuzlukAciklamasiHatasi(uygunDegil, " " + new string('a', 500) + " "));
+        Assert.Equal(SandikKaliteMaddeKurali.UygunsuzlukAciklamasiUzunMesaji,
+            SandikKaliteMaddeKurali.UygunsuzlukAciklamasiHatasi(uygunDegil, new string('a', 501)));
+        Assert.Null(SandikKaliteMaddeKurali.UygunsuzlukAciklamasiHatasi(uygunDegil, "Kapak\r\nhasarlı\tsol"));
+        Assert.Equal(SandikKaliteMaddeKurali.UygunsuzlukAciklamasiKontrolKarakteriMesaji,
+            SandikKaliteMaddeKurali.UygunsuzlukAciklamasiHatasi(uygunDegil, "Kapak\u0000hasarlı"));
+        // Uygun ya da kaldırmada açıklama yok sayılır.
+        Assert.Null(SandikKaliteMaddeKurali.UygunsuzlukAciklamasiHatasi(SandikKaliteMaddeSonucu.Uygun, new string('a', 900)));
+        Assert.Null(SandikKaliteMaddeKurali.UygunsuzlukAciklamasiHatasi(null, "\u0000"));
+    }
+
+    [Fact]
+    public void UygunsuzlukGerekcesi_MaddeVeAciklama500eKirpilir()
+    {
+        Assert.Equal("Uygunsuzluk – Fotoğraf ve arşiv: Fotoğraf eksik",
+            SandikKaliteMaddeKurali.UygunsuzlukGerekcesi("Fotoğraf ve arşiv", "Fotoğraf eksik"));
+        var uzun = SandikKaliteMaddeKurali.UygunsuzlukGerekcesi(new string('b', 200), new string('a', 500));
+        Assert.Equal(SandikKaliteOnayKurali.GerekceEnFazlaUzunluk, uzun.Length);
+        Assert.StartsWith("Uygunsuzluk – bbb", uzun);
+    }
+
+    /// <summary>
+    /// Kırpma sınırı bir emojinin (vekil çift) ortasına düşerse yarım yüksek vekil kalmaz: emoji bütünüyle dışarıda kalır
+    /// ve metin 499 karakter olur. Sınırdan önce biten emoji korunur.
+    /// </summary>
+    [Fact]
+    public void UygunsuzlukGerekcesi_SinirdakiEmojiyiBolmez()
+    {
+        const string emoji = "\U0001F4E6";
+        // "Uygunsuzluk – T: " 17 karakter; 482 'a' ile emojinin yüksek vekili 500. konuma (dizin 499) düşer.
+        var bolunen = SandikKaliteMaddeKurali.UygunsuzlukGerekcesi("T", new string('a', 482) + emoji + "son");
+        Assert.Equal(SandikKaliteOnayKurali.GerekceEnFazlaUzunluk - 1, bolunen.Length);
+        Assert.False(char.IsHighSurrogate(bolunen[^1]));
+        Assert.EndsWith("a", bolunen);
+
+        // 481 'a' ile emoji 499-500. konumlarda tam sığar.
+        var sigan = SandikKaliteMaddeKurali.UygunsuzlukGerekcesi("T", new string('a', 481) + emoji + "son");
+        Assert.Equal(SandikKaliteOnayKurali.GerekceEnFazlaUzunluk, sigan.Length);
+        Assert.EndsWith(emoji, sigan);
+    }
+
+    [Fact]
+    public void Dogrulayici_SonucVeUygunsuzlukAciklamasi()
+    {
+        var dogrulayici = new SandikKaliteMaddesiIsaretleCommandValidator();
+        Assert.True(dogrulayici.Validate(new SandikKaliteMaddesiIsaretleCommand
+            { SandikId = 1, MaddeTanimId = 1, Sonuc = SandikKaliteMaddeSonucu.UygunDegil, UygunsuzlukAciklamasi = "Mühür eksik" }).IsValid);
+        Assert.Equal(SandikKaliteMaddeKurali.UygunsuzlukAciklamasiBosMesaji, Assert.Single(dogrulayici.Validate(new SandikKaliteMaddesiIsaretleCommand
+            { SandikId = 1, MaddeTanimId = 1, Sonuc = SandikKaliteMaddeSonucu.UygunDegil, UygunsuzlukAciklamasi = " " }).Errors).ErrorMessage);
+        Assert.Equal(SandikKaliteMaddeKurali.UygunsuzlukAciklamasiUzunMesaji, Assert.Single(dogrulayici.Validate(new SandikKaliteMaddesiIsaretleCommand
+            { SandikId = 1, MaddeTanimId = 1, Sonuc = SandikKaliteMaddeSonucu.UygunDegil, UygunsuzlukAciklamasi = new string('a', 501) }).Errors).ErrorMessage);
+        // Geçersiz sonuçta tek hata: açıklama kuralı ayrıca çalışmaz.
+        Assert.Equal(SandikKaliteMaddeKurali.GecersizSonucMesaji, Assert.Single(dogrulayici.Validate(new SandikKaliteMaddesiIsaretleCommand
+            { SandikId = 1, MaddeTanimId = 1, Sonuc = (SandikKaliteMaddeSonucu)7 }).Errors).ErrorMessage);
+        Assert.True(dogrulayici.Validate(new SandikKaliteMaddesiIsaretleCommand
+            { SandikId = 1, MaddeTanimId = 1, Sonuc = SandikKaliteMaddeSonucu.Uygun, UygunsuzlukAciklamasi = new string('a', 900) }).IsValid);
+    }
 
     private static SandikKaliteKontrolMaddesi Madde(DateTime? kapanma) =>
         new() { SandikId = 1, MaddeTanimId = 1, MaddeBasligi = "Madde", KapanmaTarihi = kapanma, IsaretleyenKullaniciId = 7, IsaretTarihi = Isaret };

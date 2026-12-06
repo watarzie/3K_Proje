@@ -11,6 +11,7 @@ using _3K.Application.Features.GridIslemleri.Queries;
 using _3K.Application.Features.GridSeferIslemleri.Queries;
 using _3K.Application.Features.PdfIslemleri.Queries;
 using _3K.Application.Features.ProjeIslemleri.Commands;
+using _3K.Application.Features.ProjeIslemleri.Queries;
 using _3K.Application.Features.ProjeMuduruIslemleri.Commands;
 using _3K.Application.Features.ProjeMuduruIslemleri.Queries;
 using _3K.Application.Features.RolIslemleri.Commands;
@@ -486,7 +487,7 @@ public class ServerAuthorizationRegressionTests
             await fixture.Run(new TopluSandikKaliteOnaylaCommand { ProjeId = 10, SandikIds = [40] }),
             await fixture.Run(new SandikKaliteOnayiKaldirCommand { SandikId = 40, Gerekce = "Kapak hasarlı" }),
             // Kontrol maddesi işaretleme (C-20) onay verir ya da kaldırır: aynı iki izin.
-            await fixture.Run(new SandikKaliteMaddesiIsaretleCommand { SandikId = 40, MaddeTanimId = 1, Isaretli = true })
+            await fixture.Run(new SandikKaliteMaddesiIsaretleCommand { SandikId = 40, MaddeTanimId = 1, Sonuc = SandikKaliteMaddeSonucu.Uygun })
         };
 
         Assert.All(sonuclar, s =>
@@ -537,6 +538,72 @@ public class ServerAuthorizationRegressionTests
         Assert.DoesNotContain(fixture.Roles.Calls, c => c.Menu == YetkiKodlari.Sandik.KaliteOnayi);
     }
 
+    /// <summary>
+    /// Günlük Sandık Takibi (C-22): özet, liste, rapor ve salt okunur kalite detayı yalnız gunluk-sandik-takibi R ister
+    /// (proje tipinden bağımsız; tipin 3K R'si ya da kalite onayı izni istenmez). Kalite onayı W ya da 3K W bu ekranı açmaz;
+    /// yeni izin de kalite penceresini (GET kalite-kontrol) ve madde işaretlemeyi açmaz.
+    /// </summary>
+    [Theory]
+    [InlineData(YetkiKodlari.Sandik.GunlukSandikTakibi, YetkiTipi.R, true)]
+    [InlineData(YetkiKodlari.Sandik.GunlukSandikTakibi, YetkiTipi.W, true)]
+    [InlineData(YetkiKodlari.Sandik.KaliteOnayi, YetkiTipi.W, false)]
+    [InlineData(YetkiKodlari.Sandik.UcKModulu, YetkiTipi.W, false)]
+    [InlineData(YetkiKodlari.Sandik.Yonetimi, YetkiTipi.W, false)]
+    public async Task GunlukSandikTakibi_YalnizKendiIzniyleAcilir(string menu, YetkiTipi seviye, bool izinli)
+    {
+        var fixture = new Fixture(menu, seviye);
+        fixture.Seed(ProjeTipi.Saha);
+
+        var sonuclar = new[]
+        {
+            await fixture.Run(new GunlukSandikTakibiOzetQuery()),
+            await fixture.Run(new GunlukSandikTakibiListeQuery { ProjeId = 10, Liste = GunlukSandikListesi.Bekleyen }),
+            await fixture.Run(new GunlukSandikTakibiRaporQuery { Format = "pdf" }),
+            await fixture.Run(new GetGunlukSandikKaliteDetayiQuery { SandikId = 40 })
+        };
+
+        Assert.All(sonuclar, s =>
+        {
+            if (izinli) Assert.True(s.IsSuccess, s.Error?.Message);
+            else Assert.Equal(403, s.StatusCode);
+        });
+        Assert.Equal(izinli ? 4 : 0, fixture.Executed);
+        Assert.All(fixture.Roles.Calls, c => Assert.Equal(YetkiKodlari.Sandik.GunlukSandikTakibi, c.Menu));
+    }
+
+    /// <summary>
+    /// Günlük Sandık Takibi'nin proje süzgeci ortak proje lookup'ını çağırır: ekran izni (R) lookup'ı açar; izinsiz kullanıcı
+    /// 403 alır. Lookup yalnız seçim için asgari proje bilgisi döner, operasyon izni vermez.
+    /// </summary>
+    [Theory]
+    [InlineData(YetkiKodlari.Sandik.GunlukSandikTakibi, YetkiTipi.R, true)]
+    [InlineData(YetkiKodlari.Sandik.KaliteOnayi, YetkiTipi.W, false)]
+    public async Task GunlukSandikTakibiIzni_ProjeLookupunuAcar(string menu, YetkiTipi seviye, bool izinli)
+    {
+        var fixture = new Fixture(menu, seviye);
+        fixture.Seed(ProjeTipi.Normal);
+
+        var sonuc = await fixture.Run(new ProjeDropdownQuery());
+
+        if (izinli) Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
+        else Assert.Equal(403, sonuc.StatusCode);
+        Assert.Equal(izinli ? 1 : 0, fixture.Executed);
+    }
+
+    [Fact]
+    public async Task GunlukSandikTakibiIzni_KalitePenceresiniVeIsaretlemeyiAcmaz()
+    {
+        var fixture = new Fixture(YetkiKodlari.Sandik.GunlukSandikTakibi, YetkiTipi.W);
+        fixture.Seed(ProjeTipi.Normal);
+
+        Assert.Equal(403, (await fixture.Run(new GetSandikKaliteKontrolQuery { SandikId = 40 })).StatusCode);
+        Assert.Equal(403, (await fixture.Run(new SandikKaliteMaddesiIsaretleCommand
+        {
+            SandikId = 40, MaddeTanimId = 1, Sonuc = SandikKaliteMaddeSonucu.UygunDegil, UygunsuzlukAciklamasi = "Mühür eksik"
+        })).StatusCode);
+        Assert.Equal(0, fixture.Executed);
+    }
+
     [Fact]
     public async Task SandikKaliteOnayGecmisi_OlmayanSandik403()
     {
@@ -546,7 +613,7 @@ public class ServerAuthorizationRegressionTests
         Assert.Equal(403, (await fixture.Run(new GetSandikKaliteOnayGecmisiQuery { SandikId = 999 })).StatusCode);
         Assert.Equal(403, (await fixture.Run(new GetSandikKaliteOnayGecmisiQuery { SandikId = 0 })).StatusCode);
         Assert.Equal(403, (await fixture.Run(new GetSandikKaliteKontrolQuery { SandikId = 999 })).StatusCode);
-        Assert.Equal(403, (await fixture.Run(new SandikKaliteMaddesiIsaretleCommand { SandikId = 999, MaddeTanimId = 1, Isaretli = true })).StatusCode);
+        Assert.Equal(403, (await fixture.Run(new SandikKaliteMaddesiIsaretleCommand { SandikId = 999, MaddeTanimId = 1, Sonuc = SandikKaliteMaddeSonucu.Uygun })).StatusCode);
         Assert.Equal(0, fixture.Executed);
     }
 

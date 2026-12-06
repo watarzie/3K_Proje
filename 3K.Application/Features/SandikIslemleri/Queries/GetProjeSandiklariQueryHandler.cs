@@ -97,7 +97,7 @@ namespace _3K.Application.Features.SandikIslemleri.Queries
                 : await _readQueries.ToListAsync(_readQueries.AsNoTracking(_unitOfWork.GetRepository<SandikKaliteKontrolMaddesi>().Queryable())
                     .Where(m => m.KaldirmaTarihi == null && sandikIdleri.Contains(m.SandikId)
                         && aktifMaddeTanimIdleri.Contains(m.MaddeTanimId))
-                    .Select(m => new KaliteMaddeSatiri(m.SandikId, m.KapanmaTarihi, m.IsaretTarihi,
+                    .Select(m => new KaliteMaddeSatiri(m.SandikId, m.Sonuc, m.KapanmaTarihi, m.IsaretTarihi,
                         acilmaOlaylari
                             .Where(o => o.SandikId == m.SandikId && o.Tur == SandikDurumOlayTuru.Acildi)
                             .Max(o => (DateTime?)o.Tarih))),
@@ -132,6 +132,12 @@ namespace _3K.Application.Features.SandikIslemleri.Queries
                     SandikKaliteOnayKurali.GecerliMi(kayitAcik: true, onay.KapanmaTarihi, s.DurumId, s.KapanmaTarihi)
                         ? onay
                         : null;
+                // Geçerli maddeler sonuca göre sayılır (C-21): "x/N" yalnız Uygun'u, kalite durumu Uygun değil'i kullanır.
+                var gecerliMaddeler = kaliteMaddeleriMap[s.Id]
+                    .Where(m => SandikKaliteMaddeKurali.GecerliMi(
+                        kayitAcik: true, m.KapanmaTarihi, m.IsaretTarihi, s.DurumId, s.KapanmaTarihi, m.SonAcilmaTarihi))
+                    .ToList();
+                var uygunsuzSayisi = gecerliMaddeler.Count(m => m.Sonuc == SandikKaliteMaddeSonucu.UygunDegil);
 
                 return new SandikDto
                 {
@@ -169,8 +175,9 @@ namespace _3K.Application.Features.SandikIslemleri.Queries
                     KaliteOnayliMi = kaliteOnayi != null,
                     KaliteOnayTarihi = kaliteOnayi?.OnayTarihi,
                     KaliteOnaylayanAdi = kaliteOnayi?.OnaylayanAdi,
-                    KaliteMaddeSayisi = kaliteMaddeleriMap[s.Id].Count(m => SandikKaliteMaddeKurali.GecerliMi(
-                        kayitAcik: true, m.KapanmaTarihi, m.IsaretTarihi, s.DurumId, s.KapanmaTarihi, m.SonAcilmaTarihi)),
+                    KaliteMaddeSayisi = gecerliMaddeler.Count(m => m.Sonuc == SandikKaliteMaddeSonucu.Uygun),
+                    KaliteUygunsuzSayisi = uygunsuzSayisi,
+                    KaliteDurumu = SandikKaliteDurumuKurali.Hesapla(s.DurumId, kaliteOnayi != null, uygunsuzSayisi),
                     KaliteMaddeToplam = aktifMaddeTanimIdleri.Count,
                     En = s.En,
                     Boy = s.Boy,
@@ -193,6 +200,7 @@ namespace _3K.Application.Features.SandikIslemleri.Queries
 
         private sealed record KaliteOnaySatiri(int SandikId, DateTime? KapanmaTarihi, DateTime OnayTarihi, string OnaylayanAdi);
 
-        private sealed record KaliteMaddeSatiri(int SandikId, DateTime? KapanmaTarihi, DateTime IsaretTarihi, DateTime? SonAcilmaTarihi);
+        private sealed record KaliteMaddeSatiri(int SandikId, SandikKaliteMaddeSonucu Sonuc, DateTime? KapanmaTarihi,
+            DateTime IsaretTarihi, DateTime? SonAcilmaTarihi);
     }
 }

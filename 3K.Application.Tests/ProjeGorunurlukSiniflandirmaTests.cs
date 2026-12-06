@@ -81,6 +81,8 @@ public sealed class ProjeGorunurlukSiniflandirmaTests
         typeof(SandikDurumIstatistigiQuery), typeof(SandikDurumIstatistigiExcelQuery), typeof(SandikDurumProjeleriQuery),
         typeof(SandikDurumMusterileriQuery), typeof(SandikDurumKisileriQuery), typeof(SandikDurumOlaylariQuery),
         typeof(GetDepoSandikPdfQuery),
+        // Günlük Sandık Takibi (C-22): sayaç, liste ve rapor sandığın projesiyle süzülür; seçili proje ayrıca kapıdadır.
+        typeof(GunlukSandikTakibiOzetQuery), typeof(GunlukSandikTakibiListeQuery), typeof(GunlukSandikTakibiRaporQuery),
         // Onay kuyruğu OnayBekleyenIslem.ProjeId ile süzülür; projesiz kayıt görünür kalır. Bildirimler süzülmez.
         typeof(GetBekleyenOnaylarQuery), typeof(GetBekleyenSayisiQuery)
     ];
@@ -110,7 +112,8 @@ public sealed class ProjeGorunurlukSiniflandirmaTests
     [
         typeof(GetGridIsListesiQuery), typeof(GetGridMalKabulGecmisiQuery), typeof(GetGridSahaUrunleriQuery),
         typeof(GetUcKIsListesiQuery), typeof(GetUcKKarsilamaGecmisiQuery), typeof(GetUcKSahaUrunleriQuery),
-        typeof(DashboardSahayaAktarilanSandiklarQuery)
+        typeof(DashboardSahayaAktarilanSandiklarQuery),
+        typeof(GunlukSandikTakibiOzetQuery), typeof(GunlukSandikTakibiListeQuery), typeof(GunlukSandikTakibiRaporQuery)
     ];
 
     /// <summary>Proje kaydına işaret etmeyen sözlük/kişi/araç alanları: kapıda eşlenmeleri gerekmez.</summary>
@@ -253,11 +256,12 @@ public sealed class ProjeGorunurlukSiniflandirmaTests
         // Sayılar değişirse sınıflandırma bilinçli güncellenir (Faz 6: 41 liste süzülen sınıfa taşındı; yeniden tasarım:
         // tanım listesi, ad düzenleme ve kullanıcı eşleme kalktı, atama adayları eklendi; irsaliye PDF'i kapsamla 404 verir;
         // G-116: Grid sandık görünümünün toplu kapanış uygunluğu ProjeId taşır, kapıdadır; C-20: kontrol maddesi işaretleme
-        // ve listesi SandikId taşır, kapıdadır; madde tanımı uçları ortak listedir, bağımsızdır).
+        // ve listesi SandikId taşır, kapıdadır; madde tanımı uçları ortak listedir, bağımsızdır; C-22: Günlük Sandık Takibi'nin
+        // üç isteği seçili proje kapılı listedir, salt okunur kalite detayı SandikId taşır, kapıdadır).
         var sayilar = KorumaliIstekler().GroupBy(Siniflandir).ToDictionary(g => g.Key, g => g.Count());
-        Assert.Equal(100, sayilar[Sinif.Kapi]);
+        Assert.Equal(101, sayilar[Sinif.Kapi]);
         Assert.Equal(4, sayilar[Sinif.DosyaKapisi]);
-        Assert.Equal(43, sayilar[Sinif.ListeSuzulen]);
+        Assert.Equal(46, sayilar[Sinif.ListeSuzulen]);
         Assert.Equal(16, sayilar[Sinif.Bagimsiz]);
         Assert.Equal(168, sayilar[Sinif.BagimsizModul]);
     }

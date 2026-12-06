@@ -23,7 +23,8 @@ namespace _3K.Application.Tests;
 /// 42 <c>bekleyen/20261128_01_Grid_Irsaliye.sql</c>, 43 <c>bekleyen/20261128_02_Sandik_Kalite_Onayi.sql</c>,
 /// 44 <c>bekleyen/20261203_01_Grid_Irsaliye_Sahadan.sql</c>, 45 <c>bekleyen/20261204_01_Grid_Sandik_Kapat_Yetkisi.sql</c>,
 /// 46 <c>bekleyen/20261204_02_Sandik_Malzeme_Kullanimi.sql</c>, 47 <c>bekleyen/20261204_03_UcK_Saha_Gorunumu_Yetkisi.sql</c>,
-/// 48 <c>bekleyen/20261205_01_Proje_Mudurleri.sql</c>, 49 <c>bekleyen/20261206_01_Sandik_Kalite_Kontrol_Maddeleri.sql</c>)
+/// 48 <c>bekleyen/20261205_01_Proje_Mudurleri.sql</c>, 49 <c>bekleyen/20261206_01_Sandik_Kalite_Kontrol_Maddeleri.sql</c>,
+/// 50 <c>bekleyen/20261206_02_Sandik_Kalite_Sonucu_Gunluk_Takip.sql</c>)
 /// önceki sürümün şemasında çalıştırılır. Sonuç şeması EF modeliyle
 /// aynıdır (kolon, kısıt, ON DELETE kuralı, indeks). Betiklerin tekrarı hiçbir şeyi değiştirmez: var olan taşıma izi ve
 /// verilmiş izinler korunur. Salt okunur durum sorgusu (<c>kontrol/Betik_Durumu.sql</c>) klasördeki her betiği listeler
@@ -80,7 +81,13 @@ public sealed class CanliyaAlimBetikleriTests
     /// </summary>
     private const string KaliteKontrolMaddeleriBetigi = "20261206_01_Sandik_Kalite_Kontrol_Maddeleri";
 
-    /// <summary>Canlıda çalıştırma sırası (scripts/database/README.md, sıra 22–29, 34, 30–33, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48 ve 49).</summary>
+    /// <summary>
+    /// 50: madde sonucu (SandikKaliteKontrolMaddeleri.Sonuc, UygunsuzlukAciklamasi, kaldırma türü 5), onay tarihi indeksi ve
+    /// Günlük Sandık Takibi izni (5280, Sandık Yönetimi altında, rotalı).
+    /// </summary>
+    private const string KaliteSonucuBetigi = "20261206_02_Sandik_Kalite_Sonucu_Gunluk_Takip";
+
+    /// <summary>Canlıda çalıştırma sırası (scripts/database/README.md, sıra 22–29, 34, 30–33, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49 ve 50).</summary>
     private static readonly string[] Betikler =
         [.. new[]
         {
@@ -94,14 +101,14 @@ public sealed class CanliyaAlimBetikleriTests
         $"bekleyen/{OzelIsAgirlikBetigi}.sql", $"bekleyen/{AracSoforBetigi}.sql", $"bekleyen/{GridSeferleriBetigi}.sql",
         $"bekleyen/{GridIrsaliyeBetigi}.sql", $"bekleyen/{SandikKaliteOnayiBetigi}.sql", $"bekleyen/{GridIrsaliyeSahadanBetigi}.sql",
         $"bekleyen/{GridSandikKapatBetigi}.sql", $"bekleyen/{SandikMalzemeBetigi}.sql", $"bekleyen/{UcKSahaBetigi}.sql",
-        $"bekleyen/{ProjeMudurleriBetigi}.sql", $"bekleyen/{KaliteKontrolMaddeleriBetigi}.sql"];
+        $"bekleyen/{ProjeMudurleriBetigi}.sql", $"bekleyen/{KaliteKontrolMaddeleriBetigi}.sql", $"bekleyen/{KaliteSonucuBetigi}.sql"];
 
     /// <summary>Kayıt bloğu taşıyan betikler, ad sırasıyla (kayıt tablosu da ada göre okunur).</summary>
     private static readonly string[] KayitYazanlar =
         [.. YuklemeBetikleri.Append(VeriOnarimBetigi).Append(VeriOnarimBetigi35).Append(VeriOnarimBetigi36).Append(AracAileleriBetigi)
             .Append(IcSandikTipiBetigi).Append(OzelIsAgirlikBetigi).Append(AracSoforBetigi).Append(GridSeferleriBetigi).Append(GridIrsaliyeBetigi).Append(SandikKaliteOnayiBetigi)
             .Append(GridIrsaliyeSahadanBetigi).Append(GridSandikKapatBetigi).Append(SandikMalzemeBetigi).Append(UcKSahaBetigi)
-            .Append(ProjeMudurleriBetigi).Append(KaliteKontrolMaddeleriBetigi)
+            .Append(ProjeMudurleriBetigi).Append(KaliteKontrolMaddeleriBetigi).Append(KaliteSonucuBetigi)
             .Order(StringComparer.Ordinal)];
 
     private static bool KayitYazar(string betik) => KayitYazanlar.Contains(betik);
@@ -242,7 +249,7 @@ public sealed class CanliyaAlimBetikleriTests
                 await CalistirAsync(db, betik);
 
             Assert.All(await BetikDurumuAsync(db), x => Assert.Equal("uygulanmış", x.Value));
-            // Betik kaydı: 30–49 kendi satırını yazar (kaynak "kayıt"); kayıt bloğundan önceki 22–29 izden tanınır.
+            // Betik kaydı: 30–50 kendi satırını yazar (kaynak "kayıt"); kayıt bloğundan önceki 22–29 izden tanınır.
             var kayitlar = await BetikKayitlariAsync(db);
             Assert.Equal(KayitYazanlar, kayitlar.Keys);
             Assert.All(await BetikKaynagiAsync(db), x => Assert.Equal(KayitYazar(x.Key) ? "kayıt" : "iz", x.Value));
@@ -261,7 +268,7 @@ public sealed class CanliyaAlimBetikleriTests
             // Rotasız izin düğümü: kenar menüde görünmez, ekran üst çubuktaki genel aramadan açılır.
             Assert.Equal((5260, (string?)null, "MENU.BARKOD_URUN_ARAMA", 5), (barkod.Id, barkod.Route, barkod.LabelKey, barkod.ParentId!.Value));
             // 27 numaralı betiğin düğümü (5261) barkod aramadan sonra eklenir.
-            Assert.True(barkod.Sira > (await db.MenuTanimlari.AsNoTracking().Where(m => m.ParentId == 5 && m.Id != 5260 && m.Id != 5261 && m.Id != 5262 && m.Id != 5276).MaxAsync(m => m.Sira)));
+            Assert.True(barkod.Sira > (await db.MenuTanimlari.AsNoTracking().Where(m => m.ParentId == 5 && m.Id != 5260 && m.Id != 5261 && m.Id != 5262 && m.Id != 5276 && m.Id != 5280).MaxAsync(m => m.Sira)));
             var barkodIzinleri = await IzinlerAsync(db, YetkiKodlari.Sandik.BarkodUrunArama);
             // Admin W; Sandık Yönetimi'ni gören roller R (tohumdaki rollerin sandik-yonetimi izni).
             Assert.Equal(await SandikYonetimiRolleriAsync(db), barkodIzinleri);
@@ -270,13 +277,13 @@ public sealed class CanliyaAlimBetikleriTests
             var istatistik = await db.MenuTanimlari.AsNoTracking().SingleAsync(m => m.Kod == YetkiKodlari.Sandik.SandikAcilisIstatistigi);
             // Rotasız izin düğümü: ekran Projeler ve 3K sandık listesinin "Diğer" menüsünden açılır.
             Assert.Equal((5261, (string?)null, "MENU.SANDIK_ACILIS_ISTATISTIGI", 5), (istatistik.Id, istatistik.Route, istatistik.LabelKey, istatistik.ParentId!.Value));
-            Assert.True(istatistik.Sira > (await db.MenuTanimlari.AsNoTracking().Where(m => m.ParentId == 5 && m.Id != 5261 && m.Id != 5262 && m.Id != 5276).MaxAsync(m => m.Sira)));
+            Assert.True(istatistik.Sira > (await db.MenuTanimlari.AsNoTracking().Where(m => m.ParentId == 5 && m.Id != 5261 && m.Id != 5262 && m.Id != 5276 && m.Id != 5280).MaxAsync(m => m.Sira)));
             var istatistikIzinleri = await IzinlerAsync(db, YetkiKodlari.Sandik.SandikAcilisIstatistigi);
             Assert.Equal(await SandikYonetimiRolleriAsync(db), istatistikIzinleri);
             var etiket = await db.MenuTanimlari.AsNoTracking().SingleAsync(m => m.Kod == YetkiKodlari.Sandik.BarkodEtiket);
-            // Rotasız izin düğümü: ekran Projeler ve 3K sandık listesinin "Diğer" menüsünden açılır; 47'den önceki son çocuk.
+            // Rotasız izin düğümü: ekran Projeler ve 3K sandık listesinin "Diğer" menüsünden açılır; 47 ve 50'den önceki son çocuk.
             Assert.Equal((5262, (string?)null, "MENU.BARKOD_ETIKET", 5), (etiket.Id, etiket.Route, etiket.LabelKey, etiket.ParentId!.Value));
-            Assert.True(etiket.Sira > (await db.MenuTanimlari.AsNoTracking().Where(m => m.ParentId == 5 && m.Id != 5262 && m.Id != 5276).MaxAsync(m => m.Sira)));
+            Assert.True(etiket.Sira > (await db.MenuTanimlari.AsNoTracking().Where(m => m.ParentId == 5 && m.Id != 5262 && m.Id != 5276 && m.Id != 5280).MaxAsync(m => m.Sira)));
             var etiketIzinleri = await IzinlerAsync(db, YetkiKodlari.Sandik.BarkodEtiket);
             Assert.Equal(await SandikYonetimiRolleriAsync(db), etiketIzinleri);
             Assert.Equal(["Trafo kurulum", "Tadilat"],
@@ -336,12 +343,12 @@ public sealed class CanliyaAlimBetikleriTests
                 .Where(m => m.ParentId == null && m.Id != 5275 && m.Id != 5277 && m.Id != 5278 && m.Id != 5279).MaxAsync(m => m.Sira)));
             var malzemeIzinleri = await IzinlerAsync(db, YetkiKodlari.Sandik.MalzemeKullanimi);
             Assert.Equal([(SistemRolleri.AdminId, (int)YetkiTipi.W)], malzemeIzinleri);
-            // 47: 3K Sahası izni Sandık Yönetimi'nin altında (Grid Sahası gibi), rotasız, kardeşlerinin sonunda; yalnız Admin W.
+            // 47: 3K Sahası izni Sandık Yönetimi'nin altında (Grid Sahası gibi), rotasız, 50'den önceki son çocuk; yalnız Admin W.
             var ucKSaha = await db.MenuTanimlari.AsNoTracking().SingleAsync(m => m.Kod == YetkiKodlari.Sandik.UcKSahaGorunumu);
             Assert.Equal((5276, (string?)null, (int?)5, "MENU.UCK_SAHA_GORUNUMU", "ri-archive-drawer-line"),
                 (ucKSaha.Id, ucKSaha.Route, ucKSaha.ParentId, ucKSaha.LabelKey, ucKSaha.Icon));
             Assert.True(ucKSaha.Sira > (await db.MenuTanimlari.AsNoTracking()
-                .Where(m => m.ParentId == 5 && m.Id != 5276).MaxAsync(m => m.Sira)));
+                .Where(m => m.ParentId == 5 && m.Id != 5276 && m.Id != 5280).MaxAsync(m => m.Sira)));
             var ucKSahaIzinleri = await IzinlerAsync(db, YetkiKodlari.Sandik.UcKSahaGorunumu);
             Assert.Equal([(SistemRolleri.AdminId, (int)YetkiTipi.W)], ucKSahaIzinleri);
             // 48: bütün projeleri görme izni kök düzeyin sonunda, rotasız; her rol R. Müdür tanımları ekranı kullanicilar'ın
@@ -374,6 +381,15 @@ public sealed class CanliyaAlimBetikleriTests
             Assert.Equal(KaliteMaddeTestDestegi.Tohum.Select(t => (t.Id, t.Baslik, t.Id, true)),
                 (await db.KaliteKontrolMaddeTanimlari.AsNoTracking().OrderBy(t => t.Id).ToListAsync())
                     .Select(t => (t.Id, t.Baslik, t.Sira, t.AktifMi)));
+            // 50: Günlük Sandık Takibi Sandık Yönetimi'nin altında, rotalı, kardeşlerinin sonunda. Admin W; kalite onayı izni
+            // (43) yalnız Admin'de olduğu için başka rol almaz (rollere R verilmesi ayrı testte).
+            var gunluk = await db.MenuTanimlari.AsNoTracking().SingleAsync(m => m.Kod == YetkiKodlari.Sandik.GunlukSandikTakibi);
+            Assert.Equal((5280, (string?)"/gunluk-sandik-takibi", (int?)5, "MENU.GUNLUK_SANDIK_TAKIBI", "ri-calendar-check-line"),
+                (gunluk.Id, gunluk.Route, gunluk.ParentId, gunluk.LabelKey, gunluk.Icon));
+            Assert.True(gunluk.Sira > (await db.MenuTanimlari.AsNoTracking()
+                .Where(m => m.ParentId == 5 && m.Id != 5280).MaxAsync(m => m.Sira)));
+            var gunlukIzinleri = await IzinlerAsync(db, YetkiKodlari.Sandik.GunlukSandikTakibi);
+            Assert.Equal([(SistemRolleri.AdminId, (int)YetkiTipi.W)], gunlukIzinleri);
             // Var olan projeler müdürsüz kalır; betik yazılış üretmez.
             Assert.All(await db.Projeler.AsNoTracking().Select(p => p.ProjeMuduruKullaniciId).ToListAsync(), Assert.Null);
             Assert.Equal(0, await db.ProjeMuduruYazilislari.CountAsync());
@@ -385,10 +401,10 @@ public sealed class CanliyaAlimBetikleriTests
             var izId = await TasimaIziYazAsync(db);
             // 48: rol yönetiminden Admin'in iki izni (5277 R, 5278 W) kaldırılır; tekrar çalıştırma geri vermez.
             await db.Database.ExecuteSqlRawAsync("""DELETE FROM "RolYetkileri" WHERE "RolId" = 1 AND "MenuTanimiId" IN (5277, 5278)""");
-            // 49: rol yönetiminden Admin'in madde yönetimi izni kaldırılır ve madde listesi düzenlenir; tekrar çalıştırma
-            // izni geri vermez, tohumu yeniden yazmaz.
+            // 49 ve 50: rol yönetiminden Admin'in madde yönetimi ve Günlük Sandık Takibi izinleri kaldırılır, madde listesi
+            // düzenlenir; tekrar çalıştırma izinleri geri vermez, tohumu yeniden yazmaz.
             await db.Database.ExecuteSqlRawAsync("""
-                DELETE FROM "RolYetkileri" WHERE "RolId" = 1 AND "MenuTanimiId" = 5279;
+                DELETE FROM "RolYetkileri" WHERE "RolId" = 1 AND "MenuTanimiId" IN (5279, 5280);
                 UPDATE "KaliteKontrolMaddeTanimlari" SET "AktifMi" = FALSE WHERE "Id" = 2;
                 UPDATE "KaliteKontrolMaddeTanimlari" SET "Baslik" = 'Fotoğraf', "Sira" = 2 WHERE "Id" = 3;
                 """);
@@ -498,6 +514,10 @@ public sealed class CanliyaAlimBetikleriTests
             Assert.Equal([(1, true, 1), (2, false, 2), (3, true, 2), (4, true, 4), (5, true, 5)],
                 (await db.KaliteKontrolMaddeTanimlari.AsNoTracking().OrderBy(t => t.Id).ToListAsync()).Select(t => (t.Id, t.AktifMi, t.Sira)));
             Assert.Equal("Fotoğraf", (await db.KaliteKontrolMaddeTanimlari.AsNoTracking().SingleAsync(t => t.Id == 3)).Baslik);
+            // 50: düğüm çoğalmaz, sırası değişmez; kaldırılan izin geri gelmez.
+            Assert.Equal(1, await db.MenuTanimlari.CountAsync(m => m.Kod == YetkiKodlari.Sandik.GunlukSandikTakibi));
+            Assert.Equal(gunluk.Sira, (await db.MenuTanimlari.AsNoTracking().SingleAsync(m => m.Id == 5280)).Sira);
+            Assert.Empty(await IzinlerAsync(db, YetkiKodlari.Sandik.GunlukSandikTakibi));
             var arac = await db.Araclar.AsNoTracking().SingleAsync();
             Assert.Equal(("34ABC123", AracTipi.Cekici, true), (arac.Plaka, arac.AracTipi, arac.Aktif));
             var sofor = await db.Soforler.AsNoTracking().SingleAsync();
@@ -531,6 +551,139 @@ public sealed class CanliyaAlimBetikleriTests
             Assert.Equal((izId, "PA-SAHA-A", "PA-SAHA-B", 3m), (iz.Id, iz.KaynakSahaProjeNo, iz.HedefSahaProjeNo, iz.Miktar));
             Assert.NotNull((await db.SahaAktarimlari.AsNoTracking().SingleAsync(a => a.Id == iz.SahaAktarimId)).IslemAnahtari);
         });
+    }
+
+    /// <summary>
+    /// 50 tek başına (49 uygulanmış veritabanı): 49'suz veritabanında anlaşılır hatayla durur ve hiçbir şey değiştirmez;
+    /// eski madde kaydı Uygun olur (açıklama boş); şema EF modeline gelir; kalite onayı izninde R ya da W'si olan roller
+    /// Günlük Sandık Takibi R'si alır (N'li rol almaz), Admin W; sandik-yonetimi izni N ya da hiç olmayan rol için "üst
+    /// düğüm izni yok, etkisiz" uyarısı yazılır. Uygun değil sonucu açıklamasız yazılamaz, kaldırma türü 5 yalnız madde
+    /// kaydına yazılır; tekrar çalıştırma hiçbir şeyi değiştirmez (kaldırma türü kısıtı yeniden kurulmaz: aynı nesne kalır).
+    /// </summary>
+    [PostgresRaporFact, Trait("Category", "Postgres")]
+    public async Task Postgres_Betik50_EskiMaddeUygunKaliteOnayiRolleriROkur49suzDurur()
+    {
+        await FinansPostgresTests.InDatabase(async options =>
+        {
+            await using var db = new AppDbContext(options);
+            await db.Database.OpenConnectionAsync();
+            var modelSemasi = await SemaAsync(db);
+
+            // 49 sonrası, 50 öncesi veri: işaretli madde (tik modeli) ve kalite onayı izinleri (rol 4 R, 5 W, 6 N).
+            var kullanici = new Kullanici { AdSoyad = "Kalite Sorumlusu", BasHarf = "KS", Email = "ks@ornek.invalid", RolId = 1 };
+            var proje = new Proje { ProjeNo = "PA-50", Musteri = "M", ProjeTipiId = (int)ProjeTipi.Normal };
+            db.AddRange(kullanici, proje);
+            await db.SaveChangesAsync();
+            await KaliteMaddeTestDestegi.TanimlariEkleAsync(db);
+            var sandik = new Sandik { ProjeId = proje.Id, SandikNo = "1", DurumId = (int)SandikDurum.Kapandi, KapanmaTarihi = new DateTime(2026, 12, 5, 9, 0, 0) };
+            db.Sandiklar.Add(sandik);
+            db.MenuTanimlari.Add(new MenuTanimi
+            {
+                Id = 5273, Kod = YetkiKodlari.Sandik.KaliteOnayi, LabelKey = "MENU.SANDIK_KALITE_ONAYI", Icon = "ri-shield-check-line", Sira = 90
+            });
+            db.RolYetkileri.AddRange(
+                new RolYetki { RolId = SistemRolleri.AdminId, MenuTanimiId = 5273, YetkiTipiId = (int)YetkiTipi.W },
+                new RolYetki { RolId = 4, MenuTanimiId = 5273, YetkiTipiId = (int)YetkiTipi.R },
+                new RolYetki { RolId = 5, MenuTanimiId = 5273, YetkiTipiId = (int)YetkiTipi.W },
+                new RolYetki { RolId = 6, MenuTanimiId = 5273, YetkiTipiId = (int)YetkiTipi.N },
+                // Üst düğüm (sandik-yonetimi, 5): rol 4 N (yeni izni etkisiz), rol 5 R; Admin tohumda W.
+                new RolYetki { RolId = 4, MenuTanimiId = 5, YetkiTipiId = (int)YetkiTipi.N },
+                new RolYetki { RolId = 5, MenuTanimiId = 5, YetkiTipiId = (int)YetkiTipi.R });
+            await db.SaveChangesAsync();
+            db.SandikKaliteKontrolMaddeleri.Add(new SandikKaliteKontrolMaddesi
+            {
+                SandikId = sandik.Id, MaddeTanimId = 1, MaddeBasligi = KaliteMaddeTestDestegi.Baslik(1), KapanmaTarihi = sandik.KapanmaTarihi,
+                IsaretleyenKullaniciId = kullanici.Id, IsaretTarihi = new DateTime(2026, 12, 5, 9, 30, 0)
+            });
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+            await db.Database.ExecuteSqlRawAsync("""
+                ALTER TABLE "SandikKaliteKontrolMaddeleri" DROP CONSTRAINT "CK_SandikKaliteKontrolMaddeleri_Uygunsuzluk_Aciklama",
+                    DROP CONSTRAINT "CK_SandikKaliteKontrolMaddeleri_Sonuc", DROP CONSTRAINT "CK_SandikKaliteKontrolMaddeleri_KaldirmaTuruId";
+                ALTER TABLE "SandikKaliteKontrolMaddeleri" DROP COLUMN "Sonuc", DROP COLUMN "UygunsuzlukAciklamasi";
+                ALTER TABLE "SandikKaliteKontrolMaddeleri"
+                    ADD CONSTRAINT "CK_SandikKaliteKontrolMaddeleri_KaldirmaTuruId" CHECK ("KaldirmaTuruId" IN (1, 2, 3, 4));
+                DROP INDEX "IX_SandikKaliteOnaylari_OnayTarihi";
+                """);
+            var oncekiSema = await SemaAsync(db);
+
+            // 49 uygulanmamış (madde tablosu yok): betik durur, hiçbir şey değişmez.
+            await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "SandikKaliteKontrolMaddeleri" RENAME TO "GeciciMaddeler" """);
+            var hata = await Assert.ThrowsAsync<Xunit.Sdk.XunitException>(() => CalistirAsync(db, $"bekleyen/{KaliteSonucuBetigi}.sql"));
+            Assert.Contains("49 numaralı betik", hata.Message);
+            // psql'deki gibi: hata, betiğin açtığı transaction'ı geri alır (açık kalmışsa kapatılır; yoksa ROLLBACK yalnız uyarır).
+            await db.Database.ExecuteSqlRawAsync("ROLLBACK");
+            await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "GeciciMaddeler" RENAME TO "SandikKaliteKontrolMaddeleri" """);
+            Assert.Equal(oncekiSema, await SemaAsync(db));
+            Assert.False(await db.MenuTanimlari.AnyAsync(m => m.Id == 5280));
+            Assert.Equal("UYGULANMAMIŞ", (await BetikDurumuAsync(db))[KaliteSonucuBetigi]);
+
+            var bildirimler = new List<string>();
+            ((NpgsqlConnection)db.Database.GetDbConnection()).Notice += (_, e) => bildirimler.Add(e.Notice.MessageText);
+            await CalistirAsync(db, $"bekleyen/{KaliteSonucuBetigi}.sql");
+
+            // Rol × seviye listesi; üst düğüm izni N olan rol 4 (Yonetici) ayrıca uyarılır, rol 5 ve Admin uyarılmaz.
+            Assert.Contains("Rol \"Kalite\": gunluk-sandik-takibi = R", bildirimler);
+            var uyari = Assert.Single(bildirimler, b => b.StartsWith("UYARI:", StringComparison.Ordinal));
+            Assert.Equal("UYARI: Rol \"Yonetici\": sandik-yonetimi izni N olduğu için gunluk-sandik-takibi R etkisiz (üst düğüm izni yok); rol yönetiminden sandik-yonetimi R verin.",
+                uyari);
+
+            var sema = await SemaAsync(db);
+            var fark = modelSemasi.Except(sema).Select(x => "eksik: " + x).Concat(sema.Except(modelSemasi).Select(x => "fazla: " + x)).ToList();
+            Assert.True(fark.Count == 0, string.Join(Environment.NewLine, fark));
+            Assert.Equal("uygulanmış", (await BetikDurumuAsync(db))[KaliteSonucuBetigi]);
+            var eski = await db.SandikKaliteKontrolMaddeleri.AsNoTracking().SingleAsync();
+            Assert.Equal((SandikKaliteMaddeSonucu.Uygun, (string?)null), (eski.Sonuc, eski.UygunsuzlukAciklamasi));
+            var izinler = await IzinlerAsync(db, YetkiKodlari.Sandik.GunlukSandikTakibi);
+            Assert.Equal([(SistemRolleri.AdminId, (int)YetkiTipi.W), (4, (int)YetkiTipi.R), (5, (int)YetkiTipi.R)], izinler);
+            var dugum = await db.MenuTanimlari.AsNoTracking().SingleAsync(m => m.Id == 5280);
+            Assert.True(dugum.Sira > (await db.MenuTanimlari.AsNoTracking().Where(m => m.ParentId == 5 && m.Id != 5280).MaxAsync(m => m.Sira)));
+
+            // Uygun değil açıklamasız, Uygun açıklamalı ve tanımsız sonuç yazılamaz; kaldırma türü 5 madde kaydına yazılır,
+            // onay kaydına yazılamaz.
+            foreach (var sql in new[]
+                     {
+                         """UPDATE "SandikKaliteKontrolMaddeleri" SET "Sonuc" = 2""",
+                         """UPDATE "SandikKaliteKontrolMaddeleri" SET "UygunsuzlukAciklamasi" = 'x'""",
+                         """UPDATE "SandikKaliteKontrolMaddeleri" SET "Sonuc" = 3, "UygunsuzlukAciklamasi" = 'x'"""
+                     })
+                Assert.Equal(PostgresErrorCodes.CheckViolation,
+                    (await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlRawAsync(sql))).SqlState);
+            await db.Database.ExecuteSqlRawAsync("""UPDATE "SandikKaliteKontrolMaddeleri" SET "Sonuc" = 2, "UygunsuzlukAciklamasi" = 'Fotoğraf eksik'""");
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE "SandikKaliteKontrolMaddeleri" SET "KaldirmaTuruId" = 5, "KaldirmaTarihi" = now(), "KaldiranKullaniciId" = {kullanici.Id}
+                """);
+
+            // Tekrar: rol 4'ün izni rol yönetiminden kaldırılır, geri gelmez; şema, veri ve kayıt değişmez.
+            await db.Database.ExecuteSqlRawAsync("""DELETE FROM "RolYetkileri" WHERE "RolId" = 4 AND "MenuTanimiId" = 5280""");
+            var kayitlar = await BetikKayitlariAsync(db);
+            var kisitOnce = await KaldirmaTuruKisitiAsync(db);
+            await CalistirAsync(db, $"bekleyen/{KaliteSonucuBetigi}.sql");
+            Assert.Equal(sema, await SemaAsync(db));
+            // Kısıt tanımında 5 olduğu için düşürülüp yeniden kurulmaz: aynı nesne (oid) ve tanım kalır.
+            Assert.Equal(kisitOnce, await KaldirmaTuruKisitiAsync(db));
+            Assert.Contains("5", kisitOnce.Tanim);
+            Assert.Equal(kayitlar, await BetikKayitlariAsync(db));
+            Assert.Equal([(SistemRolleri.AdminId, (int)YetkiTipi.W), (5, (int)YetkiTipi.R)], await IzinlerAsync(db, YetkiKodlari.Sandik.GunlukSandikTakibi));
+            Assert.Equal(dugum.Sira, (await db.MenuTanimlari.AsNoTracking().SingleAsync(m => m.Id == 5280)).Sira);
+            var sonra = await db.SandikKaliteKontrolMaddeleri.AsNoTracking().SingleAsync();
+            Assert.Equal((SandikKaliteMaddeSonucu.UygunDegil, (string?)"Fotoğraf eksik", (int?)5),
+                (sonra.Sonuc, sonra.UygunsuzlukAciklamasi, sonra.KaldirmaTuruId));
+        });
+    }
+
+    /// <summary>Madde tablosunun kaldırma türü kısıtının nesne kimliği ve tanımı (yeniden kurulduysa oid değişir).</summary>
+    private static async Task<(uint Oid, string Tanim)> KaldirmaTuruKisitiAsync(AppDbContext db)
+    {
+        await db.Database.OpenConnectionAsync();
+        await using var komut = db.Database.GetDbConnection().CreateCommand();
+        komut.CommandText = """
+            SELECT oid, pg_get_constraintdef(oid) FROM pg_constraint
+            WHERE conrelid = '"SandikKaliteKontrolMaddeleri"'::regclass AND conname = 'CK_SandikKaliteKontrolMaddeleri_KaldirmaTuruId'
+            """;
+        await using var okuyucu = await komut.ExecuteReaderAsync();
+        Assert.True(await okuyucu.ReadAsync());
+        return (okuyucu.GetFieldValue<uint>(0), okuyucu.GetString(1));
     }
 
     /// <summary>

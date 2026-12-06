@@ -4,14 +4,15 @@ using _3K.Core.Enums;
 namespace _3K.Core.Models
 {
     /// <summary>
-    /// Sandık kalite kontrol maddeleri kuralı (C-20). İşaretin geçerliliği, tamamlanma, işaretleme ve kaldırma retleri
-    /// yalnız buradadır; işaretleme komutu, kalite onayı komutları, sandık listesi, düzeltmeye açma ve commit sonrası içerik
+    /// Sandık kalite kontrol maddeleri kuralı (C-20, C-21). İşaretin geçerliliği, tamamlanma, sonuç verme ve kaldırma
+    /// retleri, uygunsuzluk açıklaması yalnız buradadır; işaretleme komutu, kalite onayı komutları, sandık listesi, düzeltmeye açma ve commit sonrası içerik
     /// düşürmesi aynı fonksiyonları kullanır. Madde listesi parametriktir (<see cref="KaliteKontrolMaddeTanimi"/>; tanım
     /// kuralları <see cref="KaliteMaddeTanimKurali"/>).
     /// <para>
-    /// Bütün AKTİF maddeler geçerli işaretliyken sandık Kapandı ise kalite onayı (C-17) yazılır; pasif tanımın işareti
+    /// Bütün AKTİF maddeler geçerli Uygun iken sandık Kapandı ise kalite onayı (C-17) yazılır; pasif tanımın kaydı
     /// sayılmaz. Onay yalnız Kapandı sandığa verildiği için maddeler açık sandıkta da işaretlenebilir ama son eksik aktif
-    /// maddeyi tamamlayacak işaret ancak sandık Kapandı iken konur. Tanım eklemek ya da pasifleştirmek hiçbir sandığı
+    /// maddeyi tamamlayacak Uygun sonucu ancak sandık Kapandı iken verilir; Uygun değil sonucu açık sandıkta da verilir ve
+    /// sandığın kalite durumunu (<see cref="SandikKaliteDurumuKurali"/>) Düzeltme Bekliyor yapar. Tanım eklemek ya da pasifleştirmek hiçbir sandığı
     /// değiştirmez: geçerli onay onaylı kalır, yeni madde yalnız onaysız sandıkta tamamlanmayı bekletir.
     /// </para>
     /// <para>
@@ -69,27 +70,91 @@ namespace _3K.Core.Models
             GecerliMi(madde, sandik.DurumId, sandik.KapanmaTarihi, sandikSonAcilmaTarihi);
 
         /// <summary>
-        /// Kontrol tamam mı: en az bir aktif madde var ve hepsi geçerli işaretli. Onay yazımı ve "x/N" sayacı aynı kuralı
-        /// kullanır.
+        /// Kontrol tamam mı: en az bir aktif madde var ve hepsi geçerli Uygun. Onay yazımı ve "x/N" sayacı aynı kuralı
+        /// kullanır; Uygun değil sonucu tamamlamaz (C-21).
         /// </summary>
-        /// <param name="gecerliAktifSayisi">Geçerli işaretli AKTİF madde sayısı (pasif tanımın işareti sayılmaz).</param>
+        /// <param name="gecerliUygunAktifSayisi">Geçerli Uygun AKTİF madde sayısı (pasif tanımın kaydı sayılmaz).</param>
         /// <param name="aktifMaddeSayisi">Aktif madde tanımı sayısı.</param>
-        public static bool TamamlandiMi(int gecerliAktifSayisi, int aktifMaddeSayisi) =>
-            aktifMaddeSayisi > 0 && gecerliAktifSayisi >= aktifMaddeSayisi;
+        public static bool TamamlandiMi(int gecerliUygunAktifSayisi, int aktifMaddeSayisi) =>
+            aktifMaddeSayisi > 0 && gecerliUygunAktifSayisi >= aktifMaddeSayisi;
 
         /// <summary>
-        /// Geçerli işareti olmayan aktif maddeyi işaretlemenin reddi: sevk edilmiş sandığa yeni işaret konmaz; işaret bütün
-        /// aktif maddeleri tamamlayacaksa sandık Kapandı olmalıdır (onay yalnız Kapandı sandığa verilir).
+        /// Maddeye yeni sonuç vermenin reddi: sevk edilmiş sandığa yeni sonuç konmaz; Uygun sonucu bütün aktif maddeleri
+        /// tamamlayacaksa sandık Kapandı olmalıdır (onay yalnız Kapandı sandığa verilir). Uygun değil hiçbir şeyi tamamlamadığı
+        /// için açık sandıkta da verilebilir (S-5).
         /// </summary>
-        /// <param name="digerGecerliAktifSayisi">Bu madde dışındaki geçerli işaretli aktif madde sayısı.</param>
+        /// <param name="digerGecerliUygunAktifSayisi">Bu madde dışındaki geçerli Uygun aktif madde sayısı.</param>
         /// <param name="aktifMaddeSayisi">Aktif madde tanımı sayısı.</param>
-        public static string? IsaretlemeHatasi(int sandikDurumId, int digerGecerliAktifSayisi, int aktifMaddeSayisi)
+        public static string? IsaretlemeHatasi(int sandikDurumId, SandikKaliteMaddeSonucu sonuc, int digerGecerliUygunAktifSayisi,
+            int aktifMaddeSayisi)
         {
             if (sandikDurumId == (int)SandikDurum.Sevkedildi)
                 return SevkliSandikMesaji;
-            return TamamlandiMi(digerGecerliAktifSayisi + 1, aktifMaddeSayisi) && sandikDurumId != (int)SandikDurum.Kapandi
+            return sonuc == SandikKaliteMaddeSonucu.Uygun &&
+                   TamamlandiMi(digerGecerliUygunAktifSayisi + 1, aktifMaddeSayisi) &&
+                   sandikDurumId != (int)SandikDurum.Kapandi
                 ? SonMaddeKapaliDegilMesaji
                 : null;
+        }
+
+        /// <summary>Uygunsuzluk açıklamasının en fazla uzunluğu (kırpıldıktan sonra).</summary>
+        public const int UygunsuzlukAciklamasiEnFazla = 500;
+
+        public const string GecersizSonucMesaji = "Geçerli bir kontrol sonucu seçin.";
+        public const string UygunsuzlukAciklamasiBosMesaji = "Uygun değil seçilen madde için uygunsuzluk açıklaması yazın.";
+        public const string UygunsuzlukAciklamasiUzunMesaji = "Uygunsuzluk açıklaması en fazla 500 karakter olabilir.";
+        public const string UygunsuzlukAciklamasiKontrolKarakteriMesaji =
+            "Uygunsuzluk açıklaması satır sonu ve sekme dışında kontrol karakteri içeremez.";
+
+        /// <summary>İstekteki sonuç geçerli mi: boş (sonucu kaldır), Uygun ya da Uygun değil.</summary>
+        public static bool SonucGecerliMi(SandikKaliteMaddeSonucu? sonuc) =>
+            sonuc is null || Enum.IsDefined(sonuc.Value);
+
+        /// <summary>
+        /// Saklanacak uygunsuzluk açıklaması: yalnız Uygun değil sonucunda, kırpılmış; boşsa yoktur. Uygun sonucunda istekteki
+        /// açıklama yok sayılır.
+        /// </summary>
+        public static string? AciklamaNormalize(SandikKaliteMaddeSonucu? sonuc, string? aciklama)
+        {
+            if (sonuc != SandikKaliteMaddeSonucu.UygunDegil)
+                return null;
+            var temiz = aciklama?.Trim();
+            return string.IsNullOrEmpty(temiz) ? null : temiz;
+        }
+
+        /// <summary>
+        /// Uygun değil sonucunda açıklama zorunludur, kırpıldıktan sonra en fazla 500 karakterdir ve satır sonu/sekme dışında
+        /// kontrol karakteri (NUL gibi; PostgreSQL'de 400 yerine 500 üretir) içermez. Diğer sonuçlarda açıklama yok sayılır.
+        /// Doğrulayıcı ve işaretleme komutu aynı fonksiyonu kullanır.
+        /// </summary>
+        public static string? UygunsuzlukAciklamasiHatasi(SandikKaliteMaddeSonucu? sonuc, string? aciklama)
+        {
+            if (sonuc != SandikKaliteMaddeSonucu.UygunDegil)
+                return null;
+            var temiz = AciklamaNormalize(sonuc, aciklama);
+            if (temiz is null)
+                return UygunsuzlukAciklamasiBosMesaji;
+            if (temiz.Length > UygunsuzlukAciklamasiEnFazla)
+                return UygunsuzlukAciklamasiUzunMesaji;
+            return temiz.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t'))
+                ? UygunsuzlukAciklamasiKontrolKarakteriMesaji
+                : null;
+        }
+
+        /// <summary>
+        /// Onaylı sandıkta bir madde Uygun değil yapılınca onay "elle kaldırıldı" türüyle kapanır; ayrı gerekçe sorulmaz,
+        /// gerekçe uygunsuzluk açıklamasından üretilir (S-6). Onay gerekçesinin sınırına (500) kırpılır; sınır bir vekil
+        /// çiftini (emoji gibi) bölüyorsa çift bütünüyle dışarıda kalır.
+        /// </summary>
+        public static string UygunsuzlukGerekcesi(string maddeBasligi, string aciklama)
+        {
+            var metin = $"Uygunsuzluk – {maddeBasligi}: {aciklama}";
+            var sinir = SandikKaliteOnayKurali.GerekceEnFazlaUzunluk;
+            if (metin.Length <= sinir)
+                return metin;
+            // Yarım kalan yüksek vekil geçersiz UTF-16 üretir; PostgreSQL'e UTF-8 yazılırken hata verir ya da bozuk karakter olur.
+            var uzunluk = char.IsHighSurrogate(metin[sinir - 1]) ? sinir - 1 : sinir;
+            return metin[..uzunluk];
         }
 
         /// <summary>

@@ -46,7 +46,9 @@
 -- 47 numaralı betik menü düğümünü (uck-saha-gorunumu) arar (şema değişikliği yoktur).
 -- 48 numaralı betik ProjeMuduruYazilislari.AdAnahtari ve Projeler.ProjeMuduruKullaniciId kolonlarını ve iki menü düğümünü
 -- (proje-tum-projeler, proje-mudurleri) birlikte arar.
--- 49 numaralı betik SandikKaliteKontrolMaddeleri.MaddeNo kolonunu arar (izin eklemez; geri doldurma aynı transaction'da).
+-- 49 numaralı betik SandikKaliteKontrolMaddeleri.MaddeTanimId ve KaliteKontrolMaddeTanimlari.AktifMi kolonlarını ve
+-- sandik-kalite-maddeleri düğümünü arar (geri doldurma aynı transaction'da).
+-- 50 numaralı betik SandikKaliteKontrolMaddeleri.Sonuc kolonunu ve gunluk-sandik-takibi düğümünü arar.
 -- Yeni betik eklenince buraya satır eklenir (CanliyaAlimBetikleriTests dosya listesiyle karşılaştırır); betiğin sonunda
 -- README'deki "Betik kaydı" bloğu bulunur. İz satırı yine yazılır: kayıt bloğundan önce elle uygulanmış veritabanı için.
 -- =====================================================================================
@@ -196,7 +198,9 @@ FROM (VALUES
                                                     AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'proje-mudurleri')),
     (49, '20261206_01_Sandik_Kalite_Kontrol_Maddeleri', EXISTS (SELECT 1 FROM kolon WHERE tablo = 'SandikKaliteKontrolMaddeleri' AND ad = 'MaddeTanimId')
                                                     AND EXISTS (SELECT 1 FROM kolon WHERE tablo = 'KaliteKontrolMaddeTanimlari' AND ad = 'AktifMi')
-                                                    AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'sandik-kalite-maddeleri'))
+                                                    AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'sandik-kalite-maddeleri')),
+    (50, '20261206_02_Sandik_Kalite_Sonucu_Gunluk_Takip', EXISTS (SELECT 1 FROM kolon WHERE tablo = 'SandikKaliteKontrolMaddeleri' AND ad = 'Sonuc')
+                                                    AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'gunluk-sandik-takibi'))
 ) AS t(sira, betik, uygulandi)
 LEFT JOIN kayit k ON k.ad = t.betik
 ORDER BY t.sira;

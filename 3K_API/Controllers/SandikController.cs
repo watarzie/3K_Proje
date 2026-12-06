@@ -220,8 +220,9 @@ namespace _3K_API.Controllers
         }
 
         /// <summary>
-        /// Kalite kontrol maddesini işaretler ya da işaretini kaldırır; son eksik aktif madde Kapandı sandıkta onay verir,
-        /// onaylı sandıkta işaret kaldırmak onayı gerekçeyle kaldırır. Yanıt güncel kontrol listesidir.
+        /// Kalite kontrol maddesine sonuç verir (<c>sonuc</c> 1 Uygun / 2 Uygun değil + uygunsuzluk açıklaması) ya da sonucu
+        /// kaldırır (<c>sonuc</c> boş); son eksik aktif madde Uygun olunca Kapandı sandıkta onay verilir, onaylı sandıkta
+        /// Uygun değil ya da sonucu kaldırmak onayı kaldırır. Yanıt güncel kontrol listesidir.
         /// </summary>
         [HttpPost("kalite-maddesi")]
         public async Task<ActionResult> KaliteMaddesiIsaretle([FromBody] SandikKaliteMaddesiIsaretleCommand command,

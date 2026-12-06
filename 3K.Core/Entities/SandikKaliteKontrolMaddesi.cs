@@ -1,11 +1,12 @@
+using _3K.Core.Enums;
 using _3K.Core.Helpers;
 
 namespace _3K.Core.Entities
 {
     /// <summary>
     /// Kalite kontrol personelinin sandıkta işaretlediği kontrol maddesi (C-20; maddeler <see cref="KaliteKontrolMaddeTanimi"/>
-    /// tablosundadır). Bütün aktif maddeler geçerli işaretliyken sandık Kapandı ise kalite onayı (<see cref="SandikKaliteOnayi"/>)
-    /// yazılır; pasif tanımın işareti sayılmaz ama kayıt kalır.
+    /// tablosundadır) ve sonucu (Uygun / Uygun değil, C-21). Bütün aktif maddeler geçerli Uygun iken sandık Kapandı ise kalite
+    /// onayı (<see cref="SandikKaliteOnayi"/>) yazılır; pasif tanımın işareti sayılmaz ama kayıt kalır.
     /// Geçerlilik kayıttan değil <c>SandikKaliteMaddeKurali.GecerliMi</c>'den okunur: sandık geri açılınca ya da içeriği
     /// değişince madde düşer. Kayıt silinmez; kaldırma, içerik değişmesi veya düzeltmeye açma kaydı kaldıran, tarih ve tür
     /// ile kapatır. Bir sandıkta her maddenin aynı anda tek açık kaydı olur. Sandık silinirse kayıtları da silinir.
@@ -17,6 +18,13 @@ namespace _3K.Core.Entities
         public int MaddeTanimId { get; set; }
         /// <summary>İşaret anındaki madde başlığının kopyası: tanım sonradan değişse de neyin işaretlendiği izde kalır.</summary>
         public string MaddeBasligi { get; set; } = string.Empty;
+        /// <summary>
+        /// Maddenin sonucu (C-21). Sonuç ya da açıklama değişince kayıt yerinde güncellenmez: "sonuç değişti" ile kapanır,
+        /// yeni kayıt açılır. 50 numaralı betikten önceki kayıtlar Uygun sayılır (kolon varsayılanı).
+        /// </summary>
+        public SandikKaliteMaddeSonucu Sonuc { get; set; } = SandikKaliteMaddeSonucu.Uygun;
+        /// <summary>Yalnız Uygun değil sonucunda dolu ve zorunlu (kırpılmış, en fazla 500 karakter).</summary>
+        public string? UygunsuzlukAciklamasi { get; set; }
         /// <summary>
         /// İşaret anındaki <see cref="Sandik.KapanmaTarihi"/> kopyası. Boşsa madde sandık açıkken (ya da kapanma tarihi
         /// bilinmeyen eski kapanışta) işaretlenmiştir; geçerliliği işaretten sonraki "Açıldı" olayına bakar.

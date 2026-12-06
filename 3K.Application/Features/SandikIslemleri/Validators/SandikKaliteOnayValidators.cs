@@ -50,8 +50,10 @@ namespace _3K.Application.Features.SandikIslemleri.Validators
     }
 
     /// <summary>
-    /// Kontrol maddesi işaretleme (C-20): madde tanımı kimliği pozitif (varlığı ve aktifliği handler'da); gerekçe isteğe bağlı ama kırpıldıktan sonra en fazla 500 karakter. Onaylı
-    /// sandıkta gerekçenin zorunluluğu sandığın durumuna bağlı olduğu için handler'da denetlenir.
+    /// Kontrol maddesi sonucu (C-20, C-21): madde tanımı kimliği pozitif (varlığı ve aktifliği handler'da); sonuç boş (kaldır),
+    /// Uygun ya da Uygun değil; Uygun değilde uygunsuzluk açıklaması zorunlu (kırpılmış, en fazla 500, kontrol karakteri yok).
+    /// Gerekçe isteğe bağlı ama kırpıldıktan sonra en fazla 500 karakter; onaylı sandıkta zorunluluğu sandığın durumuna bağlı
+    /// olduğu için handler'da denetlenir.
     /// </summary>
     public class SandikKaliteMaddesiIsaretleCommandValidator : AbstractValidator<SandikKaliteMaddesiIsaretleCommand>
     {
@@ -59,6 +61,13 @@ namespace _3K.Application.Features.SandikIslemleri.Validators
         {
             RuleFor(x => x.SandikId).GreaterThan(0).WithMessage("Geçerli bir sandık seçin.");
             RuleFor(x => x.MaddeTanimId).GreaterThan(0).WithMessage(SandikKaliteMaddeKurali.GecersizMaddeMesaji);
+            RuleFor(x => x.Sonuc)
+                .Must(SandikKaliteMaddeKurali.SonucGecerliMi)
+                .WithMessage(SandikKaliteMaddeKurali.GecersizSonucMesaji);
+            RuleFor(x => x.UygunsuzlukAciklamasi)
+                .Must((x, a) => !SandikKaliteMaddeKurali.SonucGecerliMi(x.Sonuc)
+                                || SandikKaliteMaddeKurali.UygunsuzlukAciklamasiHatasi(x.Sonuc, a) == null)
+                .WithMessage(x => SandikKaliteMaddeKurali.UygunsuzlukAciklamasiHatasi(x.Sonuc, x.UygunsuzlukAciklamasi)!);
             RuleFor(x => x.Gerekce)
                 .Must(g => SandikKaliteMaddeKurali.GerekceUzunlukHatasi(g) == null)
                 .WithMessage(SandikKaliteOnayKurali.GerekceUzunMesaji);

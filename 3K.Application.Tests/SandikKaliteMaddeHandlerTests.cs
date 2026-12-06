@@ -39,19 +39,19 @@ public sealed class SandikKaliteMaddeHandlerTests
         Assert.Equal((1, 2, (DateTime?)null, KullaniciId, (DateTime?)null),
             (madde.SandikId, madde.MaddeTanimId, madde.KapanmaTarihi, madde.IsaretleyenKullaniciId, madde.KaldirmaTarihi));
         var hareket = Assert.Single(k.Hareketler);
-        Assert.Equal(("Sandik", "1", "Kalite Kontrol Maddesi İşaretlendi", "Sandık 7: Malzeme, ambalajlama ve sabitleme"),
+        Assert.Equal(("Sandik", "1", "Kalite Kontrol Maddesi İşaretlendi", "Sandık 7: Malzeme, ambalajlama ve sabitleme — Uygun"),
             (hareket.ReferansTipi, hareket.ReferansId, hareket.Islem, hareket.Aciklama));
         Assert.Empty(k.Onaylar);
 
         var liste = sonuc.Value!;
-        Assert.Equal((1, "7", false, 1, 5), (liste.SandikId, liste.SandikNo, liste.GecerliOnayVar, liste.IsaretliSayisi, liste.ToplamMadde));
+        Assert.Equal((1, "7", false, 1, 5), (liste.SandikId, liste.SandikNo, liste.GecerliOnayVar, liste.UygunSayisi, liste.ToplamMadde));
         Assert.Equal([1, 2, 3, 4, 5], liste.Maddeler.Select(m => m.TanimId));
         Assert.Equal([1, 2, 3, 4, 5], liste.Maddeler.Select(m => m.Sira));
         Assert.Equal(KaliteMaddeTestDestegi.Tohum.Select(m => (m.Baslik, (string?)m.Aciklama)), liste.Maddeler.Select(m => (m.Baslik, m.Aciklama)));
         Assert.Equal("Malzeme, ambalajlama ve sabitleme", madde.MaddeBasligi);
-        Assert.Equal([false, true, false, false, false], liste.Maddeler.Select(m => m.Isaretli));
+        Assert.Equal([false, true, false, false, false], liste.Maddeler.Select(m => m.Sonuc == SandikKaliteMaddeSonucu.Uygun));
         Assert.Equal(("Kalite Sorumlusu", (DateTime?)madde.IsaretTarihi), (liste.Maddeler[1].IsaretleyenAdi, liste.Maddeler[1].IsaretTarihi));
-        Assert.All(liste.Maddeler.Where(m => !m.Isaretli), m => Assert.True(m.IsaretleyenAdi is null && m.IsaretTarihi is null));
+        Assert.All(liste.Maddeler.Where(m => m.Sonuc == null), m => Assert.True(m.IsaretleyenAdi is null && m.IsaretTarihi is null));
     }
 
     [Theory]
@@ -69,7 +69,7 @@ public sealed class SandikKaliteMaddeHandlerTests
         Assert.Same(mevcut, Assert.Single(k.Maddeler));
         Assert.Empty(k.Hareketler);
         Assert.Equal(0, k.Uow.SaveCount);
-        Assert.Equal(1, sonuc.Value!.IsaretliSayisi);
+        Assert.Equal(1, sonuc.Value!.UygunSayisi);
     }
 
     [Fact]
@@ -129,7 +129,7 @@ public sealed class SandikKaliteMaddeHandlerTests
         Assert.Equal(((int?)1, (DateTime?)Kapanis, KullaniciId, (DateTime?)null),
             (onay.SandikId, onay.KapanmaTarihi, onay.OnaylayanKullaniciId, onay.KaldirmaTarihi));
         Assert.Equal(["Kalite Kontrol Maddesi İşaretlendi", "Sandık Kalite Onayı"], k.Hareketler.Select(h => h.Islem));
-        Assert.Equal((true, 5), (sonuc.Value!.GecerliOnayVar, sonuc.Value.IsaretliSayisi));
+        Assert.Equal((true, 5), (sonuc.Value!.GecerliOnayVar, sonuc.Value.UygunSayisi));
     }
 
     [Fact]
@@ -143,7 +143,7 @@ public sealed class SandikKaliteMaddeHandlerTests
 
         Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
         Assert.Empty(k.Onaylar);
-        Assert.Equal((false, 2), (sonuc.Value!.GecerliOnayVar, sonuc.Value.IsaretliSayisi));
+        Assert.Equal((false, 2), (sonuc.Value!.GecerliOnayVar, sonuc.Value.UygunSayisi));
     }
 
     /// <summary>
@@ -166,7 +166,7 @@ public sealed class SandikKaliteMaddeHandlerTests
         Assert.Null(korunan.KaldirmaTarihi);
         Assert.Single(k.Maddeler, m => m.MaddeTanimId == 1 && m.KaldirmaTarihi == null);
         Assert.Equal(2, k.Uow.SaveCount);
-        Assert.Equal(2, sonuc.Value!.IsaretliSayisi);
+        Assert.Equal(2, sonuc.Value!.UygunSayisi);
     }
 
     [Fact]
@@ -176,7 +176,7 @@ public sealed class SandikKaliteMaddeHandlerTests
         Assert.Equal(404, (await k.Isaretle(99, 1)).StatusCode);
         k.Sandik(1, "7", SandikDurum.Hazirlaniyor);
         var oturumsuz = await new SandikKaliteMaddesiIsaretleCommandHandler(k.Uow, new OrtakUser(UserId: null), new Okuma(), new OrtakSaha())
-            .Handle(new SandikKaliteMaddesiIsaretleCommand { SandikId = 1, MaddeTanimId = 1, Isaretli = true }, default);
+            .Handle(new SandikKaliteMaddesiIsaretleCommand { SandikId = 1, MaddeTanimId = 1, Sonuc = SandikKaliteMaddeSonucu.Uygun }, default);
         Assert.Equal(401, oturumsuz.StatusCode);
         Assert.Empty(k.Maddeler);
     }
@@ -190,7 +190,7 @@ public sealed class SandikKaliteMaddeHandlerTests
             "IX_SandikKaliteKontrolMaddeleri_SandikId_MaddeTanimId_Aktif", "Benzersizlik kuralı ihlal edildi.", new InvalidOperationException()));
 
         var sonuc = await new SandikKaliteMaddesiIsaretleCommandHandler(uow, new OrtakUser(), new Okuma(), new OrtakSaha())
-            .Handle(new SandikKaliteMaddesiIsaretleCommand { SandikId = 1, MaddeTanimId = 1, Isaretli = true }, default);
+            .Handle(new SandikKaliteMaddesiIsaretleCommand { SandikId = 1, MaddeTanimId = 1, Sonuc = SandikKaliteMaddeSonucu.Uygun }, default);
 
         Assert.Equal((409, SandikKaliteMaddeKurali.EszamanliDegisiklikMesaji), (sonuc.StatusCode, sonuc.Error!.Message));
     }
@@ -225,7 +225,7 @@ public sealed class SandikKaliteMaddeHandlerTests
             (madde.KaldirmaTuruId, madde.KaldiranKullaniciId, madde.KaldirmaGerekcesi));
         var hareket = Assert.Single(k.Hareketler);
         Assert.Equal(("Kalite Kontrol Maddesi Kaldırıldı", "Sandık 7: Fotoğraf ve arşiv"), (hareket.Islem, hareket.Aciklama));
-        Assert.Equal(0, sonuc.Value!.IsaretliSayisi);
+        Assert.Equal(0, sonuc.Value!.UygunSayisi);
     }
 
     [Fact]
@@ -267,7 +267,7 @@ public sealed class SandikKaliteMaddeHandlerTests
         Assert.Equal("Sandık Kalite Onayı Kaldırıldı", hareket.Islem);
         Assert.Contains("(Sandık kapatma ve dış kontrol işareti kaldırıldı)", hareket.Aciklama);
         Assert.Contains("Gerekçe: Çivi çıkıntısı", hareket.Aciklama);
-        Assert.Equal((false, 4), (sonuc.Value!.GecerliOnayVar, sonuc.Value.IsaretliSayisi));
+        Assert.Equal((false, 4), (sonuc.Value!.GecerliOnayVar, sonuc.Value.UygunSayisi));
     }
 
     /// <summary>Tekil onay (kalite-onayla) beş maddeyi sandığın kapanışıyla işaretler; onay ve maddeler tek kaydetmede.</summary>
@@ -389,9 +389,9 @@ public sealed class SandikKaliteMaddeHandlerTests
         var sonuc = await k.Oku(1);
         var ikinci = await k.Oku(2);
 
-        Assert.Equal((true, 5), (sonuc.Value!.GecerliOnayVar, sonuc.Value.IsaretliSayisi));
-        Assert.All(sonuc.Value.Maddeler, m => Assert.Equal((true, "Kalite Sorumlusu"), (m.Isaretli, m.IsaretleyenAdi)));
-        Assert.Equal((false, 0), (ikinci.Value!.GecerliOnayVar, ikinci.Value.IsaretliSayisi));
+        Assert.Equal((true, 5), (sonuc.Value!.GecerliOnayVar, sonuc.Value.UygunSayisi));
+        Assert.All(sonuc.Value.Maddeler, m => Assert.Equal((true, "Kalite Sorumlusu"), (m.Sonuc == SandikKaliteMaddeSonucu.Uygun, m.IsaretleyenAdi)));
+        Assert.Equal((false, 0), (ikinci.Value!.GecerliOnayVar, ikinci.Value.UygunSayisi));
         Assert.Null(bayat.KaldirmaTarihi);
         Assert.Equal(0, k.Uow.SaveCount);
         Assert.Equal(404, (await k.Oku(99)).StatusCode);
@@ -522,7 +522,7 @@ public sealed class SandikKaliteMaddeHandlerTests
         Assert.Equal(onay, Assert.Single(k.Onaylar));
         Assert.Null(onay.KaldirmaTarihi);
         Assert.Equal("Kalite Kontrol Maddesi İşaretlendi", Assert.Single(k.Hareketler).Islem);
-        Assert.Equal((true, 5), (sonuc.Value!.GecerliOnayVar, sonuc.Value.IsaretliSayisi));
+        Assert.Equal((true, 5), (sonuc.Value!.GecerliOnayVar, sonuc.Value.UygunSayisi));
     }
 
     [Fact]
@@ -534,7 +534,7 @@ public sealed class SandikKaliteMaddeHandlerTests
             "Kayıtlar eşzamanlı başka bir işlem tarafından değiştirildi.", new InvalidOperationException()));
 
         var sonuc = await new SandikKaliteMaddesiIsaretleCommandHandler(uow, new OrtakUser(), new Okuma(), new OrtakSaha())
-            .Handle(new SandikKaliteMaddesiIsaretleCommand { SandikId = 1, MaddeTanimId = 1, Isaretli = true }, default);
+            .Handle(new SandikKaliteMaddesiIsaretleCommand { SandikId = 1, MaddeTanimId = 1, Sonuc = SandikKaliteMaddeSonucu.Uygun }, default);
 
         Assert.Equal((409, SandikKaliteMaddeKurali.EszamanliDegisiklikMesaji), (sonuc.StatusCode, sonuc.Error!.Message));
     }
@@ -576,13 +576,13 @@ public sealed class SandikKaliteMaddeHandlerTests
         var besinci = await k.Isaretle(1, 5);
         Assert.True(besinci.IsSuccess, besinci.Error?.Message);
         Assert.Empty(k.Onaylar);
-        Assert.Equal((5, 6, false), (besinci.Value!.IsaretliSayisi, besinci.Value.ToplamMadde, besinci.Value.GecerliOnayVar));
+        Assert.Equal((5, 6, false), (besinci.Value!.UygunSayisi, besinci.Value.ToplamMadde, besinci.Value.GecerliOnayVar));
 
         var altinci = await k.Isaretle(1, 6);
         Assert.True(altinci.IsSuccess, altinci.Error?.Message);
         Assert.Single(k.Onaylar);
         Assert.Equal("Nem kontrolü", k.Maddeler.Single(m => m.MaddeTanimId == 6).MaddeBasligi);
-        Assert.Equal((6, 6, true), (altinci.Value!.IsaretliSayisi, altinci.Value.ToplamMadde, altinci.Value.GecerliOnayVar));
+        Assert.Equal((6, 6, true), (altinci.Value!.UygunSayisi, altinci.Value.ToplamMadde, altinci.Value.GecerliOnayVar));
     }
 
     /// <summary>Açık sandıkta son eksik aktif maddeyi (N = 6) tamamlayan işaret 400; beşinci işaret serbest.</summary>
@@ -616,12 +616,12 @@ public sealed class SandikKaliteMaddeHandlerTests
         var dorduncu = await k.Isaretle(1, 4);
         Assert.True(dorduncu.IsSuccess, dorduncu.Error?.Message);
         Assert.Empty(k.Onaylar);
-        Assert.Equal((4, 5), (dorduncu.Value!.IsaretliSayisi, dorduncu.Value.ToplamMadde));
+        Assert.Equal((4, 5), (dorduncu.Value!.UygunSayisi, dorduncu.Value.ToplamMadde));
         Assert.Equal([1, 2, 3, 4, 5], dorduncu.Value.Maddeler.Select(m => m.TanimId));
 
         var besinci = await k.Isaretle(1, 5);
         Assert.Single(k.Onaylar);
-        Assert.Equal((5, 5, true), (besinci.Value!.IsaretliSayisi, besinci.Value.ToplamMadde, besinci.Value.GecerliOnayVar));
+        Assert.Equal((5, 5, true), (besinci.Value!.UygunSayisi, besinci.Value.ToplamMadde, besinci.Value.GecerliOnayVar));
         // Pasif tanımın işaret kaydı silinmez, kapanmaz.
         Assert.Null(k.Maddeler.Single(m => m.MaddeTanimId == 6).KaldirmaTarihi);
     }
@@ -643,7 +643,7 @@ public sealed class SandikKaliteMaddeHandlerTests
         Assert.Empty(k.Onaylar);
         Assert.Equal(4, k.Maddeler.Count);
         var okuma = (await k.Oku(1)).Value!;
-        Assert.Equal((4, 4, false), (okuma.IsaretliSayisi, okuma.ToplamMadde, okuma.GecerliOnayVar));
+        Assert.Equal((4, 4, false), (okuma.UygunSayisi, okuma.ToplamMadde, okuma.GecerliOnayVar));
 
         var onay = await new SandikKaliteOnaylaCommandHandler(k.Uow, new OrtakUser(), k.Saha)
             .Handle(new SandikKaliteOnaylaCommand { SandikId = 1 }, default);
@@ -668,12 +668,12 @@ public sealed class SandikKaliteMaddeHandlerTests
         Assert.Null(onay.KaldirmaTarihi);
         Assert.All(maddeler, m => Assert.Null(m.KaldirmaTarihi));
         var okuma = (await k.Oku(1)).Value!;
-        Assert.Equal((true, 5, 6), (okuma.GecerliOnayVar, okuma.IsaretliSayisi, okuma.ToplamMadde));
+        Assert.Equal((true, 5, 6), (okuma.GecerliOnayVar, okuma.UygunSayisi, okuma.ToplamMadde));
 
         var isaret = await k.Isaretle(1, yeniId);
         Assert.True(isaret.IsSuccess, isaret.Error?.Message);
         Assert.Same(onay, Assert.Single(k.Onaylar));
-        Assert.Equal((true, 6, 6), (isaret.Value!.GecerliOnayVar, isaret.Value.IsaretliSayisi, isaret.Value.ToplamMadde));
+        Assert.Equal((true, 6, 6), (isaret.Value!.GecerliOnayVar, isaret.Value.UygunSayisi, isaret.Value.ToplamMadde));
     }
 
     [Fact]
@@ -795,7 +795,7 @@ public sealed class SandikKaliteMaddeHandlerTests
         Assert.All(maddeler, m => Assert.Null(m.KaldirmaTarihi));
         Assert.Empty(k.Hareketler);
         var okuma = (await k.Oku(1)).Value!;
-        Assert.Equal((true, 4, 4), (okuma.GecerliOnayVar, okuma.IsaretliSayisi, okuma.ToplamMadde));
+        Assert.Equal((true, 4, 4), (okuma.GecerliOnayVar, okuma.UygunSayisi, okuma.ToplamMadde));
         Assert.Equal(404, (await k.TanimKaldir(2)).StatusCode);
     }
 
@@ -868,6 +868,180 @@ public sealed class SandikKaliteMaddeHandlerTests
         Assert.Equal(0, k.Uow.SaveCount);
     }
 
+    // ── C-21: madde sonucu (Uygun / Uygun değil) ─────────────────────────────────────────────────────────────────────
+
+    /// <summary>Kapandı ve onaysız sandıkta Uygun değil: kayıt açıklamayla (kırpılmış) yazılır, durum Düzeltme Bekliyor.</summary>
+    [Fact]
+    public async Task UygunDegil_KapaliOnaysizSandik_DuzeltmeBekliyorVeHareket()
+    {
+        var k = new Kurgu();
+        k.Sandik(1, "7", SandikDurum.Kapandi);
+        for (var no = 1; no <= 4; no++)
+            k.Madde(1, no, Kapanis);
+
+        var sonuc = await k.SonucVer(1, 5, SandikKaliteMaddeSonucu.UygunDegil, "  Mühür eksik  ");
+
+        Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
+        var madde = Assert.Single(k.Maddeler, m => m.MaddeTanimId == 5);
+        Assert.Equal((SandikKaliteMaddeSonucu.UygunDegil, "Mühür eksik", (DateTime?)Kapanis, (DateTime?)null),
+            (madde.Sonuc, madde.UygunsuzlukAciklamasi, madde.KapanmaTarihi, madde.KaldirmaTarihi));
+        Assert.Empty(k.Onaylar);
+        var hareket = Assert.Single(k.Hareketler);
+        Assert.Equal(("Kalite Kontrol Maddesi İşaretlendi", "Sandık 7: Mühür ve ISPM 15 kontrolü — Uygun değil: Mühür eksik"),
+            (hareket.Islem, hareket.Aciklama));
+        var dto = sonuc.Value!;
+        Assert.Equal((false, (SandikKaliteDurumu?)SandikKaliteDurumu.DuzeltmeBekliyor, 4, 1, 5),
+            (dto.GecerliOnayVar, dto.KaliteDurumu, dto.UygunSayisi, dto.UygunsuzSayisi, dto.ToplamMadde));
+        Assert.Equal((SandikKaliteMaddeSonucu.UygunDegil, "Mühür eksik"), (dto.Maddeler[4].Sonuc, dto.Maddeler[4].UygunsuzlukAciklamasi));
+        Assert.All(dto.Maddeler.Take(4), m => Assert.Null(m.UygunsuzlukAciklamasi));
+    }
+
+    /// <summary>Açıklamasız, uzun ya da kontrol karakterli açıklama ve geçersiz sonuç 400: hiçbir şey yazılmaz.</summary>
+    [Theory]
+    [InlineData(2, null, SandikKaliteMaddeKurali.UygunsuzlukAciklamasiBosMesaji)]
+    [InlineData(2, "   ", SandikKaliteMaddeKurali.UygunsuzlukAciklamasiBosMesaji)]
+    [InlineData(2, "a\u0000b", SandikKaliteMaddeKurali.UygunsuzlukAciklamasiKontrolKarakteriMesaji)]
+    [InlineData(3, null, SandikKaliteMaddeKurali.GecersizSonucMesaji)]
+    [InlineData(0, null, SandikKaliteMaddeKurali.GecersizSonucMesaji)]
+    public async Task UygunDegil_GecersizIstek_400VeVeriDegismez(int sonucDegeri, string? aciklama, string beklenen)
+    {
+        var k = new Kurgu();
+        k.Sandik(1, "7", SandikDurum.Kapandi);
+        var mevcut = k.Madde(1, 1, Kapanis);
+
+        var sonuc = await k.SonucVer(1, 1, (SandikKaliteMaddeSonucu)sonucDegeri, aciklama);
+
+        Assert.Equal((false, 400, beklenen), (sonuc.IsSuccess, sonuc.StatusCode, sonuc.Error!.Message));
+        Assert.Same(mevcut, Assert.Single(k.Maddeler));
+        Assert.Null(mevcut.KaldirmaTarihi);
+        Assert.Empty(k.Hareketler);
+        Assert.Equal(0, k.Uow.SaveCount);
+    }
+
+    [Fact]
+    public async Task UygunDegil_501KarakterAciklama_400()
+    {
+        var k = new Kurgu();
+        k.Sandik(1, "7", SandikDurum.Kapandi);
+
+        var sonuc = await k.SonucVer(1, 1, SandikKaliteMaddeSonucu.UygunDegil, new string('a', 501));
+
+        Assert.Equal((400, SandikKaliteMaddeKurali.UygunsuzlukAciklamasiUzunMesaji), (sonuc.StatusCode, sonuc.Error!.Message));
+        Assert.Empty(k.Maddeler);
+        Assert.Equal(0, k.Uow.SaveCount);
+    }
+
+    /// <summary>
+    /// Onaylı sandıkta Uygun değil (S-6): onay "elle kaldırıldı" türüyle, açıklamadan üretilen gerekçeyle kapanır; eski Uygun
+    /// kayıt "sonuç değişti" (5) ile kapanır, yeni Uygun değil kaydı açılır; iki hareket yazılır.
+    /// </summary>
+    [Fact]
+    public async Task UygunDegil_OnayliSandik_OnayKalkarEskiKayitSonucDegistiIleKapanir()
+    {
+        var k = new Kurgu();
+        k.Sandik(1, "7", SandikDurum.Kapandi);
+        var maddeler = k.BesMadde(1);
+        var onay = k.Onay(1, Kapanis);
+
+        var sonuc = await k.SonucVer(1, 2, SandikKaliteMaddeSonucu.UygunDegil, "Kapak hasarlı");
+
+        Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
+        var gerekce = "Uygunsuzluk – Malzeme, ambalajlama ve sabitleme: Kapak hasarlı";
+        Assert.Equal(((int?)(int)SandikKaliteOnayKaldirmaTuru.ElleKaldirildi, (int?)KullaniciId, gerekce),
+            (onay.KaldirmaTuruId, onay.KaldiranKullaniciId, onay.KaldirmaGerekcesi));
+        Assert.Equal((int?)(int)SandikKaliteOnayKaldirmaTuru.SonucDegisti, maddeler[1].KaldirmaTuruId);
+        Assert.Null(maddeler[1].KaldirmaGerekcesi);
+        Assert.All(maddeler.Where((_, i) => i != 1), m => Assert.Null(m.KaldirmaTarihi));
+        var yeni = Assert.Single(k.Maddeler, m => m.MaddeTanimId == 2 && m.KaldirmaTarihi == null);
+        Assert.Equal((SandikKaliteMaddeSonucu.UygunDegil, "Kapak hasarlı"), (yeni.Sonuc, yeni.UygunsuzlukAciklamasi));
+        Assert.Equal(["Kalite Kontrol Maddesi İşaretlendi", "Sandık Kalite Onayı Kaldırıldı"], k.Hareketler.Select(h => h.Islem));
+        Assert.Equal($"Sandık 7 kalite onayı kaldırıldı (Malzeme, ambalajlama ve sabitleme uygun değil). Gerekçe: {gerekce}",
+            k.Hareketler[1].Aciklama);
+        // Eski kaydın kapanışı yeni kayıttan önce kaydedilir (kısmi benzersiz indeks).
+        Assert.Equal(2, k.Uow.SaveCount);
+        Assert.Equal((false, (SandikKaliteDurumu?)SandikKaliteDurumu.DuzeltmeBekliyor, 4, 1),
+            (sonuc.Value!.GecerliOnayVar, sonuc.Value.KaliteDurumu, sonuc.Value.UygunSayisi, sonuc.Value.UygunsuzSayisi));
+    }
+
+    /// <summary>Uygun değil → Uygun (KK-05): eski kayıt silinmez, "sonuç değişti" ile kapanır; liste tamamlanınca onay yazılır.</summary>
+    [Fact]
+    public async Task UygunDegildenUygun_EskiKayitKapanirOnayYazilir()
+    {
+        var k = new Kurgu();
+        k.Sandik(1, "7", SandikDurum.Kapandi);
+        for (var no = 1; no <= 4; no++)
+            k.Madde(1, no, Kapanis);
+        var uygunsuz = k.Madde(1, 5, Kapanis, sonuc: SandikKaliteMaddeSonucu.UygunDegil, uygunsuzlukAciklamasi: "Mühür eksik");
+
+        var sonuc = await k.SonucVer(1, 5, SandikKaliteMaddeSonucu.Uygun, "yok sayılır");
+
+        Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
+        Assert.Equal(((int?)(int)SandikKaliteOnayKaldirmaTuru.SonucDegisti, "Mühür eksik"), (uygunsuz.KaldirmaTuruId, uygunsuz.UygunsuzlukAciklamasi));
+        var yeni = Assert.Single(k.Maddeler, m => m.MaddeTanimId == 5 && m.KaldirmaTarihi == null);
+        Assert.Equal((SandikKaliteMaddeSonucu.Uygun, (string?)null), (yeni.Sonuc, yeni.UygunsuzlukAciklamasi));
+        Assert.Equal(6, k.Maddeler.Count);
+        Assert.Null(Assert.Single(k.Onaylar).KaldirmaTarihi);
+        Assert.Equal(["Kalite Kontrol Maddesi İşaretlendi", "Sandık Kalite Onayı"], k.Hareketler.Select(h => h.Islem));
+        Assert.Equal((true, (SandikKaliteDurumu?)SandikKaliteDurumu.Onaylandi, 5, 0),
+            (sonuc.Value!.GecerliOnayVar, sonuc.Value.KaliteDurumu, sonuc.Value.UygunSayisi, sonuc.Value.UygunsuzSayisi));
+    }
+
+    /// <summary>Aynı sonuç ve aynı (kırpılmış) açıklama: yazım yok. Yalnız açıklama değişirse eski kayıt kapanır, yenisi açılır.</summary>
+    [Fact]
+    public async Task UygunDegil_AyniAciklamaYazmazFarkliAciklamaYeniKayitAcar()
+    {
+        var k = new Kurgu();
+        k.Sandik(1, "7", SandikDurum.Kapandi);
+        var mevcut = k.Madde(1, 3, Kapanis, sonuc: SandikKaliteMaddeSonucu.UygunDegil, uygunsuzlukAciklamasi: "Fotoğraf eksik");
+
+        var ayni = await k.SonucVer(1, 3, SandikKaliteMaddeSonucu.UygunDegil, " Fotoğraf eksik ");
+        Assert.True(ayni.IsSuccess, ayni.Error?.Message);
+        Assert.Same(mevcut, Assert.Single(k.Maddeler));
+        Assert.Equal((0, 0), (k.Hareketler.Count, k.Uow.SaveCount));
+
+        var farkli = await k.SonucVer(1, 3, SandikKaliteMaddeSonucu.UygunDegil, "Fotoğraf bulanık");
+        Assert.True(farkli.IsSuccess, farkli.Error?.Message);
+        Assert.Equal((int?)(int)SandikKaliteOnayKaldirmaTuru.SonucDegisti, mevcut.KaldirmaTuruId);
+        Assert.Equal("Fotoğraf bulanık", Assert.Single(k.Maddeler, m => m.KaldirmaTarihi == null).UygunsuzlukAciklamasi);
+    }
+
+    /// <summary>
+    /// Uygun değil hiçbir şeyi tamamlamaz: açık sandıkta son madde olarak da verilebilir (S-5), kalite durumu yoktur; sevkli
+    /// sandıkta yeni sonuç verilmez (KK-07).
+    /// </summary>
+    [Fact]
+    public async Task UygunDegil_AcikSandiktaSerbestSevkliSandiktaReddedilir()
+    {
+        var k = new Kurgu();
+        k.Sandik(1, "7", SandikDurum.Hazirlaniyor);
+        for (var no = 1; no <= 4; no++)
+            k.Madde(1, no, kapanma: null);
+        k.Sandik(2, "8", SandikDurum.Sevkedildi);
+
+        var acik = await k.SonucVer(1, 5, SandikKaliteMaddeSonucu.UygunDegil, "Çivi çıkıntılı");
+        var sevkli = await k.SonucVer(2, 5, SandikKaliteMaddeSonucu.UygunDegil, "Çivi çıkıntılı");
+
+        Assert.True(acik.IsSuccess, acik.Error?.Message);
+        Assert.Equal(((SandikKaliteDurumu?)null, 1), (acik.Value!.KaliteDurumu, acik.Value.UygunsuzSayisi));
+        Assert.Equal((400, SandikKaliteMaddeKurali.SevkliSandikMesaji), (sevkli.StatusCode, sevkli.Error!.Message));
+        Assert.DoesNotContain(k.Maddeler, m => m.SandikId == 2);
+    }
+
+    /// <summary>Sonucu kaldırmak (sonuç boş) Uygun değil kaydını da elle kaldırır; durum yeniden Onay Bekliyor.</summary>
+    [Fact]
+    public async Task SonucKaldir_UygunDegilKaydiKapanir()
+    {
+        var k = new Kurgu();
+        k.Sandik(1, "7", SandikDurum.Kapandi);
+        var uygunsuz = k.Madde(1, 1, Kapanis, sonuc: SandikKaliteMaddeSonucu.UygunDegil, uygunsuzlukAciklamasi: "Etiket yok");
+
+        var sonuc = await k.Kaldir(1, 1, gerekce: null);
+
+        Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
+        Assert.Equal((int?)(int)SandikKaliteOnayKaldirmaTuru.ElleKaldirildi, uygunsuz.KaldirmaTuruId);
+        Assert.Equal(((SandikKaliteDurumu?)SandikKaliteDurumu.OnayBekliyor, 0), (sonuc.Value!.KaliteDurumu, sonuc.Value.UygunsuzSayisi));
+    }
+
     private sealed class Kurgu
     {
         public OrtakMemoryUow Uow { get; } = new();
@@ -915,13 +1089,15 @@ public sealed class SandikKaliteMaddeHandlerTests
             return sandik;
         }
 
-        public SandikKaliteKontrolMaddesi Madde(int sandikId, int no, DateTime? kapanma, DateTime? isaret = null)
+        public SandikKaliteKontrolMaddesi Madde(int sandikId, int no, DateTime? kapanma, DateTime? isaret = null,
+            SandikKaliteMaddeSonucu sonuc = SandikKaliteMaddeSonucu.Uygun, string? uygunsuzlukAciklamasi = null)
         {
             var madde = new SandikKaliteKontrolMaddesi
             {
                 Id = Maddeler.Count + 100, SandikId = sandikId, MaddeTanimId = no,
                 MaddeBasligi = Tanimlar.Single(t => t.Id == no).Baslik, KapanmaTarihi = kapanma,
-                IsaretleyenKullaniciId = KullaniciId, IsaretTarihi = isaret ?? Kapanis.AddMinutes(no)
+                IsaretleyenKullaniciId = KullaniciId, IsaretTarihi = isaret ?? Kapanis.AddMinutes(no),
+                Sonuc = sonuc, UygunsuzlukAciklamasi = uygunsuzlukAciklamasi
             };
             Maddeler.Add(madde);
             return madde;
@@ -959,13 +1135,21 @@ public sealed class SandikKaliteMaddeHandlerTests
 
         public Task<Result<SandikKaliteKontrolDto>> Isaretle(int sandikId, int tanimId) =>
             new SandikKaliteMaddesiIsaretleCommandHandler(Uow, new OrtakUser(), new Okuma(), Saha)
-                .Handle(new SandikKaliteMaddesiIsaretleCommand { SandikId = sandikId, MaddeTanimId = tanimId, Isaretli = true }, default);
+                .Handle(new SandikKaliteMaddesiIsaretleCommand { SandikId = sandikId, MaddeTanimId = tanimId, Sonuc = SandikKaliteMaddeSonucu.Uygun }, default);
+
+        public Task<Result<SandikKaliteKontrolDto>> SonucVer(int sandikId, int tanimId, SandikKaliteMaddeSonucu? sonuc,
+            string? uygunsuzlukAciklamasi) =>
+            new SandikKaliteMaddesiIsaretleCommandHandler(Uow, new OrtakUser(), new Okuma(), Saha)
+                .Handle(new SandikKaliteMaddesiIsaretleCommand
+                {
+                    SandikId = sandikId, MaddeTanimId = tanimId, Sonuc = sonuc, UygunsuzlukAciklamasi = uygunsuzlukAciklamasi
+                }, default);
 
         public Task<Result<SandikKaliteKontrolDto>> Kaldir(int sandikId, int tanimId, string? gerekce) =>
             new SandikKaliteMaddesiIsaretleCommandHandler(Uow, new OrtakUser(), new Okuma(), Saha)
                 .Handle(new SandikKaliteMaddesiIsaretleCommand
                 {
-                    SandikId = sandikId, MaddeTanimId = tanimId, Isaretli = false, Gerekce = gerekce
+                    SandikId = sandikId, MaddeTanimId = tanimId, Sonuc = null, Gerekce = gerekce
                 }, default);
 
         public Task<Result<List<KaliteMaddeTanimiDto>>> TanimEkle(string baslik, string? aciklama) =>

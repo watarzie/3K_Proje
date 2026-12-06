@@ -103,6 +103,12 @@ public static class YetkiKodlari
         /// </summary>
         public const string KaliteMaddeleri = "sandik-kalite-maddeleri";
         /// <summary>
+        /// Günlük Sandık Takibi ekranı (salt görüntüleme, R; C-22): seçilen günün kapanan ve kalite onayı alan sandıkları,
+        /// şu an onay bekleyen sandıklar, sandığın madde sonuçları penceresi ve PDF/Excel raporu. Proje tipinden bağımsız
+        /// tek izin; pencere tipin 3K/sandık iznini istemez. Kenar menüde Sandık Yönetimi altındaki ekran düğümü.
+        /// </summary>
+        public const string GunlukSandikTakibi = "gunluk-sandik-takibi";
+        /// <summary>
         /// Grid'den sandık kapatma (W): içindeki bütün ürünler Grid Kapandı olan sandığı Grid personeli Grid modülünden
         /// 3K'nın normal Kapandı durumuna alır (C-18). Proje tipinden bağımsız tek izin; sandığın gerçek proje tipinin Grid
         /// okuma izniyle birlikte istenir (kenar menüde görünmeyen kök düğüm).

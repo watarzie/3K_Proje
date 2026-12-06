@@ -238,6 +238,32 @@ public sealed class ProjeGorunurlukBehaviorTests
         Assert.Equal(1, f.Executed);
     }
 
+    /// <summary>
+    /// Günlük Sandık Takibi (C-22): müdür kapsamlı kullanıcı başka projenin (ya da müdürsüz projenin, olmayan sandığın)
+    /// kalite detayını isteyince aynı 403'ü alır ve handler çalışmaz; özet, liste ve rapor seçili proje kapısından geçer.
+    /// </summary>
+    [Fact]
+    public async Task GunlukSandikTakibi_KaliteDetayiVeSeciliProjeKapidan()
+    {
+        var f = new Fixture();
+        foreach (var sandikId in new[] { 41, 42, 999 })
+            Assert.Equal((403, ProjeGorunurlukKurali.RetMesaji),
+                await f.RunDurum(new GetGunlukSandikKaliteDetayiQuery { SandikId = sandikId }));
+        object[] SeciliProje(int? projeId) =>
+        [
+            new GunlukSandikTakibiOzetQuery { ProjeId = projeId }, new GunlukSandikTakibiListeQuery { ProjeId = projeId },
+            new GunlukSandikTakibiRaporQuery { ProjeId = projeId }
+        ];
+        foreach (var istek in SeciliProje(11).Concat(SeciliProje(12)))
+            Assert.Equal((403, ProjeGorunurlukKurali.RetMesaji), await f.RunDurum(istek));
+        Assert.Equal(0, f.Executed);
+
+        Assert.Equal((200, (string?)null), await f.RunDurum(new GetGunlukSandikKaliteDetayiQuery { SandikId = 40 }));
+        foreach (var istek in SeciliProje(10).Concat(SeciliProje(null)))
+            Assert.Equal((200, (string?)null), await f.RunDurum(istek));
+        Assert.Equal(7, f.Executed);
+    }
+
     [Fact]
     public async Task SeciliProjeliListeler_ProjeIdDoluysaKapidan_BossaSuzgectenGecer()
     {

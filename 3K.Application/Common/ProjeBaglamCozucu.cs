@@ -110,6 +110,7 @@ public sealed class ProjeBaglamCozucu(IUnitOfWork unitOfWork, IReadQueryExecutor
         BarkodEtiketUrunleriQuery x => new(x.ProjeId, SandikIdleri: Optional(x.SandikId)),
         SandikEtiketiOlusturQuery x => new(x.ProjeId),
         UrunEtiketiOlusturQuery x => new(x.ProjeId),
+        GetGunlukSandikKaliteDetayiQuery x => new(SandikIdleri: [x.SandikId]),
 
         // Saha aktarımı ve geri alma: aktarımın kaynak ve hedef projeleri birlikte kapsamda olmalıdır.
         // Geri alma kök kaynak satırı (başka projede) geri yazar; kök projesi de kapsamda olmalıdır.
@@ -144,6 +145,9 @@ public sealed class ProjeBaglamCozucu(IUnitOfWork unitOfWork, IReadQueryExecutor
         GetUcKKarsilamaGecmisiQuery x => SeciliProje(x.ProjeId),
         GetUcKSahaUrunleriQuery x => SeciliProje(x.ProjeId),
         DashboardSahayaAktarilanSandiklarQuery x => SeciliProje(x.ProjeId),
+        GunlukSandikTakibiOzetQuery x => SeciliProje(x.ProjeId),
+        GunlukSandikTakibiListeQuery x => SeciliProje(x.ProjeId),
+        GunlukSandikTakibiRaporQuery x => SeciliProje(x.ProjeId),
 
         _ => RequestMenuPermissionResolver.ProjeKimlikleriniAl(request)
     };

@@ -47,7 +47,7 @@ public sealed class SandikKaliteMaddePostgresTests
             SandikKaliteKontrolDto? son = null;
             for (var no = 1; no <= 4; no++)
                 son = await k.MaddeAsync(k.SandikId, no, isaretli: true);
-            Assert.Equal((4, false), (son!.IsaretliSayisi, son.GecerliOnayVar));
+            Assert.Equal((4, false), (son!.UygunSayisi, son.GecerliOnayVar));
             var acikta = await k.MaddeSonucAsync(k.SandikId, 5, isaretli: true);
             Assert.Equal((400, SandikKaliteMaddeKurali.SonMaddeKapaliDegilMesaji), (acikta.StatusCode, acikta.Error!.Message));
 
@@ -57,8 +57,8 @@ public sealed class SandikKaliteMaddePostgresTests
             Assert.Equal((4, false), (kapali.KaliteMaddeSayisi, kapali.KaliteOnayliMi));
 
             var besinci = await k.MaddeAsync(k.SandikId, 5, isaretli: true);
-            Assert.Equal((5, true), (besinci.IsaretliSayisi, besinci.GecerliOnayVar));
-            Assert.All(besinci.Maddeler, m => Assert.Equal((true, "Kalite Sorumlusu"), (m.Isaretli, m.IsaretleyenAdi)));
+            Assert.Equal((5, true), (besinci.UygunSayisi, besinci.GecerliOnayVar));
+            Assert.All(besinci.Maddeler, m => Assert.Equal((true, "Kalite Sorumlusu"), (m.Sonuc == SandikKaliteMaddeSonucu.Uygun, m.IsaretleyenAdi)));
             var kapanma = (await k.SandikAsync(k.SandikId)).KapanmaTarihi;
             Assert.Equal(new DateTime?[] { null, null, null, null, kapanma }, (await k.MaddelerAsync()).Select(m => m.KapanmaTarihi));
             var onay = Assert.Single(await k.OnaylarAsync());
@@ -73,13 +73,13 @@ public sealed class SandikKaliteMaddePostgresTests
             Assert.Equal((0, false), ((await k.ListeAsync(k.SandikId)).KaliteMaddeSayisi, (await k.ListeAsync(k.SandikId)).KaliteOnayliMi));
             await k.SandikGuncelleAsync(k.SandikId, s => s.DurumId = (int)SandikDurum.Kapandi);
             var kontrol = await k.KontrolAsync(k.SandikId);
-            Assert.Equal((0, false), (kontrol.IsaretliSayisi, kontrol.GecerliOnayVar));
-            Assert.All(kontrol.Maddeler, m => Assert.True(!m.Isaretli && m.IsaretleyenAdi is null && m.IsaretTarihi is null));
+            Assert.Equal((0, false), (kontrol.UygunSayisi, kontrol.GecerliOnayVar));
+            Assert.All(kontrol.Maddeler, m => Assert.True(m.Sonuc == null && m.IsaretleyenAdi is null && m.IsaretTarihi is null));
             Assert.Equal(0, (await k.ListeAsync(k.SandikId)).KaliteMaddeSayisi);
             Assert.All(await k.MaddelerAsync(), m => Assert.Null(m.KaldirmaTarihi));
 
             // Yeniden işaretleme: aynı numaranın bayat kaydı "geçersizleşti" ile kapanır, yeni kayıt açılır.
-            Assert.Equal(1, (await k.MaddeAsync(k.SandikId, 1, isaretli: true)).IsaretliSayisi);
+            Assert.Equal(1, (await k.MaddeAsync(k.SandikId, 1, isaretli: true)).UygunSayisi);
             var maddeler = await k.MaddelerAsync();
             Assert.Equal(6, maddeler.Count);
             Assert.Equal(((int?)(int)SandikKaliteOnayKaldirmaTuru.Gecersizlesti, 1), (maddeler[0].KaldirmaTuruId, maddeler[0].MaddeTanimId));
@@ -152,7 +152,7 @@ public sealed class SandikKaliteMaddePostgresTests
             Assert.Null(Assert.Single(await k.OnaylarAsync()).KaldirmaTarihi);
 
             var kaldir = await k.MaddeAsync(k.SandikId, 3, isaretli: false, gerekce: " Kapak hasarlı ");
-            Assert.Equal((4, false), (kaldir.IsaretliSayisi, kaldir.GecerliOnayVar));
+            Assert.Equal((4, false), (kaldir.UygunSayisi, kaldir.GecerliOnayVar));
             var ucuncu = (await k.MaddelerAsync()).Single(m => m.MaddeTanimId == 3);
             Assert.Equal(((int?)(int)SandikKaliteOnayKaldirmaTuru.ElleKaldirildi, "Kapak hasarlı"), (ucuncu.KaldirmaTuruId, ucuncu.KaldirmaGerekcesi));
             var onay = Assert.Single(await k.OnaylarAsync());
@@ -163,8 +163,99 @@ public sealed class SandikKaliteMaddePostgresTests
             await k.SandikGuncelleAsync(k.SandikId, s => s.DurumId = (int)SandikDurum.Sevkedildi);
             var sevkli = await k.MaddeSonucAsync(k.SandikId, 3, isaretli: true);
             Assert.Equal((400, SandikKaliteMaddeKurali.SevkliSandikMesaji), (sevkli.StatusCode, sevkli.Error!.Message));
-            Assert.Equal(3, (await k.MaddeAsync(k.SandikId, 2, isaretli: false)).IsaretliSayisi);
+            Assert.Equal(3, (await k.MaddeAsync(k.SandikId, 2, isaretli: false)).UygunSayisi);
             Assert.Equal(1, await k.HareketSayisiAsync("Kalite Kontrol Maddesi Kaldırıldı"));
+        });
+    }
+
+    /// <summary>
+    /// C-21 yazma yolu handler üzerinden gerçek PostgreSQL'de, onaylı Kapandı sandıkta:
+    /// <list type="bullet">
+    /// <item>Uygun madde Uygun değil (açıklamalı) yapılır: eski kayıt "sonuç değişti" (5) ile kapanır, yeni açık kayıt
+    /// açıklamayı taşır; onay "elle kaldırıldı" ve uygunsuzluk gerekçesiyle kapanır, "onay kaldırıldı" hareketi yazılır; sonuç
+    /// ve açıklama CHECK'leri ile kaldırma türü CHECK'i (1–5) geçer.</item>
+    /// <item>Aynı maddede yalnız açıklama değişir: yine "sonuç değişti" ile kapanış ve yeni kayıt (kapanmış onay yeniden
+    /// kapanmaz).</item>
+    /// <item>Uygun değil → Uygun: bütün maddeler Uygun olduğu için yeni onay yazılır.</item>
+    /// <item>Açıklamasız Uygun değil 400 alır ve hiçbir kayıt, onay ya da hareket değişmez.</item>
+    /// <item>Sevk edilmiş sandıkta yalnız açıklamayı düzenleme (aynı sonuç, yeni açıklama) de yeni sonuçtur: 400.</item>
+    /// </list>
+    /// </summary>
+    [PostgresRaporFact, Trait("Category", "Postgres")]
+    public async Task Postgres_SonucDegisikligi_OnayiDusurur_AciklamaDuzenlemesiTur5_UygunaDonusOnaylar_AciklamasizRet()
+    {
+        await FinansPostgresTests.InDatabase(async temel =>
+        {
+            var k = await Kurgu.KurAsync(temel);
+            for (var no = 1; no <= 5; no++)
+                await k.MaddeAsync(k.SandikId, no, isaretli: true);
+            Assert.True((await k.ListeAsync(k.SandikId)).KaliteOnayliMi);
+            var sonucDegisti = (int?)(int)SandikKaliteOnayKaldirmaTuru.SonucDegisti;
+
+            // 1) Uygun → Uygun değil: onay düşer, gerekçe açıklamadan üretilir.
+            var uygunsuz = await k.SonucAsync(k.SandikId, 3, SandikKaliteMaddeSonucu.UygunDegil, "  Kapak hasarlı ");
+            Assert.True(uygunsuz.IsSuccess, uygunsuz.Error?.Message);
+            Assert.Equal((false, (SandikKaliteDurumu?)SandikKaliteDurumu.DuzeltmeBekliyor, 4, 1),
+                (uygunsuz.Value!.GecerliOnayVar, uygunsuz.Value.KaliteDurumu, uygunsuz.Value.UygunSayisi, uygunsuz.Value.UygunsuzSayisi));
+            var ucuncu = (await k.MaddelerAsync()).Where(m => m.MaddeTanimId == 3).ToList();
+            Assert.Equal(2, ucuncu.Count);
+            Assert.Equal((sonucDegisti, SandikKaliteMaddeSonucu.Uygun, (string?)null, (string?)null),
+                (ucuncu[0].KaldirmaTuruId, ucuncu[0].Sonuc, ucuncu[0].UygunsuzlukAciklamasi, ucuncu[0].KaldirmaGerekcesi));
+            Assert.Equal(((DateTime?)null, SandikKaliteMaddeSonucu.UygunDegil, "Kapak hasarlı"),
+                (ucuncu[1].KaldirmaTarihi, ucuncu[1].Sonuc, ucuncu[1].UygunsuzlukAciklamasi));
+            var dusen = Assert.Single(await k.OnaylarAsync());
+            var tanim3 = (await k.TanimlarAsync()).Single(t => t.Id == 3);
+            Assert.Equal(((int?)(int)SandikKaliteOnayKaldirmaTuru.ElleKaldirildi,
+                    SandikKaliteMaddeKurali.UygunsuzlukGerekcesi(tanim3.Baslik, "Kapak hasarlı"), (int?)k.KullaniciId),
+                (dusen.KaldirmaTuruId, dusen.KaldirmaGerekcesi, dusen.KaldiranKullaniciId));
+            Assert.Equal(1, await k.HareketSayisiAsync("Sandık Kalite Onayı Kaldırıldı"));
+            var liste = await k.ListeAsync(k.SandikId);
+            Assert.Equal((false, 4, 1, (SandikKaliteDurumu?)SandikKaliteDurumu.DuzeltmeBekliyor),
+                (liste.KaliteOnayliMi, liste.KaliteMaddeSayisi, liste.KaliteUygunsuzSayisi, liste.KaliteDurumu));
+
+            // 2) Yalnız açıklama değişir: yine tür 5 ile kapanış ve yeni kayıt; onay zaten kapalı, ikinci hareket yok.
+            var duzenle = await k.SonucAsync(k.SandikId, 3, SandikKaliteMaddeSonucu.UygunDegil, "Kapak ve köşe hasarlı");
+            Assert.True(duzenle.IsSuccess, duzenle.Error?.Message);
+            ucuncu = (await k.MaddelerAsync()).Where(m => m.MaddeTanimId == 3).ToList();
+            Assert.Equal(3, ucuncu.Count);
+            Assert.Equal((sonucDegisti, "Kapak hasarlı"), (ucuncu[1].KaldirmaTuruId, ucuncu[1].UygunsuzlukAciklamasi));
+            Assert.Equal(((DateTime?)null, SandikKaliteMaddeSonucu.UygunDegil, "Kapak ve köşe hasarlı"),
+                (ucuncu[2].KaldirmaTarihi, ucuncu[2].Sonuc, ucuncu[2].UygunsuzlukAciklamasi));
+            Assert.Equal(1, await k.HareketSayisiAsync("Sandık Kalite Onayı Kaldırıldı"));
+            Assert.Single(await k.OnaylarAsync());
+
+            // 3) Açıklamasız Uygun değil: 400, hiçbir kayıt ya da hareket değişmez.
+            var maddelerOnce = await k.MaddelerAsync();
+            var hareketOnce = await k.HareketSayisiAsync("Kalite Kontrol Maddesi İşaretlendi");
+            var aciklamasiz = await k.SonucAsync(k.SandikId, 4, SandikKaliteMaddeSonucu.UygunDegil, "   ");
+            Assert.Equal((400, SandikKaliteMaddeKurali.UygunsuzlukAciklamasiBosMesaji), (aciklamasiz.StatusCode, aciklamasiz.Error!.Message));
+            Assert.Equal(maddelerOnce.Select(m => (m.Id, m.KaldirmaTarihi, m.Sonuc)), (await k.MaddelerAsync()).Select(m => (m.Id, m.KaldirmaTarihi, m.Sonuc)));
+            Assert.Equal(hareketOnce, await k.HareketSayisiAsync("Kalite Kontrol Maddesi İşaretlendi"));
+            Assert.Single(await k.OnaylarAsync());
+
+            // 4) Uygun değil → Uygun: bütün aktif maddeler Uygun ve sandık Kapandı → yeni onay.
+            var uygun = await k.SonucAsync(k.SandikId, 3, SandikKaliteMaddeSonucu.Uygun, "yok sayılır");
+            Assert.True(uygun.IsSuccess, uygun.Error?.Message);
+            Assert.Equal((true, (SandikKaliteDurumu?)SandikKaliteDurumu.Onaylandi, 5, 0),
+                (uygun.Value!.GecerliOnayVar, uygun.Value.KaliteDurumu, uygun.Value.UygunSayisi, uygun.Value.UygunsuzSayisi));
+            ucuncu = (await k.MaddelerAsync()).Where(m => m.MaddeTanimId == 3).ToList();
+            Assert.Equal((4, sonucDegisti), (ucuncu.Count, ucuncu[2].KaldirmaTuruId));
+            Assert.Equal((SandikKaliteMaddeSonucu.Uygun, (string?)null), (ucuncu[3].Sonuc, ucuncu[3].UygunsuzlukAciklamasi));
+            var onaylar = await k.OnaylarAsync();
+            Assert.Equal(2, onaylar.Count);
+            Assert.Null(onaylar[1].KaldirmaTarihi);
+            Assert.Equal(2, await k.HareketSayisiAsync("Sandık Kalite Onayı"));
+
+            // 5) Sevk edilmiş sandıkta yalnız açıklama düzenlemesi (aynı sonuç, yeni açıklama) de yeni sonuçtur: 400, veri
+            // değişmez. Aynı sonuç ve açıklama ise değişiklik değildir.
+            Assert.True((await k.SonucAsync(k.SandikId, 2, SandikKaliteMaddeSonucu.UygunDegil, "Etiket eksik")).IsSuccess);
+            await k.SandikGuncelleAsync(k.SandikId, s => s.DurumId = (int)SandikDurum.Sevkedildi);
+            var sevkOnce = await k.MaddelerAsync();
+            var sevkliDuzenleme = await k.SonucAsync(k.SandikId, 2, SandikKaliteMaddeSonucu.UygunDegil, "Etiket ve barkod eksik");
+            Assert.Equal((400, SandikKaliteMaddeKurali.SevkliSandikMesaji), (sevkliDuzenleme.StatusCode, sevkliDuzenleme.Error!.Message));
+            Assert.True((await k.SonucAsync(k.SandikId, 2, SandikKaliteMaddeSonucu.UygunDegil, "Etiket eksik")).IsSuccess);
+            Assert.Equal(sevkOnce.Select(m => (m.Id, m.KaldirmaTarihi, m.UygunsuzlukAciklamasi)),
+                (await k.MaddelerAsync()).Select(m => (m.Id, m.KaldirmaTarihi, m.UygunsuzlukAciklamasi)));
         });
     }
 
@@ -232,7 +323,7 @@ public sealed class SandikKaliteMaddePostgresTests
 
             const string betik = "bekleyen/20261206_01_Sandik_Kalite_Kontrol_Maddeleri.sql";
             await using (var db = new AppDbContext(temel))
-                await CanliyaAlimBetikleriTests.CalistirAsync(db, betik);
+                await BetikVeSonucBetigiAsync(db, betik);
 
             var tanimlar = await k.TanimlarAsync();
             Assert.Equal(KaliteMaddeTestDestegi.Tohum.Select(t => (t.Id, t.Baslik, (string?)t.Aciklama, t.Id, true)),
@@ -254,7 +345,7 @@ public sealed class SandikKaliteMaddePostgresTests
             await k.TanimKomutuAsync(new KaliteMaddeTanimiKaldirCommand { Id = 4 });
             var degisenListe = await k.TanimlarAsync();
             await using (var db = new AppDbContext(temel))
-                await CanliyaAlimBetikleriTests.CalistirAsync(db, betik);
+                await BetikVeSonucBetigiAsync(db, betik);
             maddeler = await k.MaddelerAsync();
             Assert.Equal(5, maddeler.Count);
             Assert.Equal((int?)(int)SandikKaliteOnayKaldirmaTuru.ElleKaldirildi, maddeler.Single(m => m.MaddeTanimId == 2).KaldirmaTuruId);
@@ -450,7 +541,7 @@ public sealed class SandikKaliteMaddePostgresTests
             var onceki = await k.TanimlarAsync();
 
             await using (var db = new AppDbContext(temel))
-                await CanliyaAlimBetikleriTests.CalistirAsync(db, "bekleyen/20261206_01_Sandik_Kalite_Kontrol_Maddeleri.sql");
+                await BetikVeSonucBetigiAsync(db, "bekleyen/20261206_01_Sandik_Kalite_Kontrol_Maddeleri.sql");
 
             Assert.Equal(onceki.Select(t => (t.Id, t.Baslik, t.Sira, t.AktifMi)),
                 (await k.TanimlarAsync()).Select(t => (t.Id, t.Baslik, t.Sira, t.AktifMi)));
@@ -507,6 +598,16 @@ public sealed class SandikKaliteMaddePostgresTests
             Assert.False(await kontrol.Database.SqlQueryRaw<bool>(
                 """SELECT to_regclass('"SandikKaliteKontrolMaddeleri"') IS NOT NULL AS "Value" """).SingleAsync());
         });
+    }
+
+    /// <summary>
+    /// 49 ve ardından 50 (aynı dağıtımda, 43 → 49 → 50): 49'un kurduğu madde tablosunda sonuç kolonları yoktur; uygulama
+    /// modeli onları okuduğu için doğrulama 50'den sonra yapılır.
+    /// </summary>
+    private static async Task BetikVeSonucBetigiAsync(AppDbContext db, string betik)
+    {
+        await CanliyaAlimBetikleriTests.CalistirAsync(db, betik);
+        await CanliyaAlimBetikleriTests.CalistirAsync(db, "bekleyen/20261206_02_Sandik_Kalite_Sonucu_Gunluk_Takip.sql");
     }
 
     private sealed class Kurgu
@@ -583,9 +684,17 @@ public sealed class SandikKaliteMaddePostgresTests
 
         public Task<Result<SandikKaliteKontrolDto>> MaddeSonucAsync(int sandikId, int maddeNo, bool isaretli, string? gerekce = null,
             params IInterceptor[] ek) =>
+            SonucAsync(sandikId, maddeNo, isaretli ? SandikKaliteMaddeSonucu.Uygun : null, aciklama: null, gerekce, ek);
+
+        /// <summary>İşaretleme komutu üretim handler'ıyla, istenen sonuç ve uygunsuzluk açıklamasıyla (C-21).</summary>
+        public Task<Result<SandikKaliteKontrolDto>> SonucAsync(int sandikId, int maddeNo, SandikKaliteMaddeSonucu? sonuc,
+            string? aciklama, string? gerekce = null, params IInterceptor[] ek) =>
             CalistirAsync((uow, db) => new SandikKaliteMaddesiIsaretleCommandHandler(uow, Kullanici, new EntityFrameworkReadQueryExecutor(),
                     new SahaTamamlamaService(db), new SandikKaliteOnayKilidi(db))
-                .Handle(new SandikKaliteMaddesiIsaretleCommand { SandikId = sandikId, MaddeTanimId = maddeNo, Isaretli = isaretli, Gerekce = gerekce }, default),
+                .Handle(new SandikKaliteMaddesiIsaretleCommand
+                {
+                    SandikId = sandikId, MaddeTanimId = maddeNo, Sonuc = sonuc, UygunsuzlukAciklamasi = aciklama, Gerekce = gerekce
+                }, default),
                 ek);
 
         public async Task<SandikKaliteKontrolDto> MaddeAsync(int sandikId, int maddeNo, bool isaretli, string? gerekce = null)

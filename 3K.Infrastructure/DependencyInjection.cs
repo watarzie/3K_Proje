@@ -159,6 +159,7 @@ public static class DependencyInjection
         services.AddScoped<IBarkodUrunAramaService, BarkodUrunAramaService>();
         services.AddScoped<IBarkodEtiketService, BarkodEtiketService>();
         services.AddScoped<ISandikDurumIstatistikService, SandikDurumIstatistikService>();
+        services.AddScoped<IGunlukSandikTakibiService, GunlukSandikTakibiService>();
         services.AddScoped<IDepoSandikRaporService, DepoSandikRaporService>();
         services.AddScoped<IEksikUrunlerRaporService, EksikUrunlerRaporService>();
         services.AddScoped<IGerceklesenCekiListesiRaporService, GerceklesenCekiListesiRaporService>();

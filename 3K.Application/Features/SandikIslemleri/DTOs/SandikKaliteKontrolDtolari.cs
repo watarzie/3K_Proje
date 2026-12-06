@@ -1,23 +1,29 @@
+using _3K.Core.Enums;
+
 namespace _3K.Application.Features.SandikIslemleri.DTOs
 {
     /// <summary>
-    /// Sandığın kalite kontrol maddeleri (C-20): aktif madde tanımları sıra sırasıyla, her birinin geçerli işareti ve sandığın
-    /// geçerli kalite onayı (C-17). <see cref="IsaretliSayisi"/> geçerli işaretli aktif madde sayısı, <see cref="ToplamMadde"/>
-    /// aktif madde sayısıdır ("x/N"). Onaylı sandık, sonradan eklenen madde işaretsiz olsa da onaylı kalır.
+    /// Sandığın kalite kontrol maddeleri (C-20, C-21): aktif madde tanımları sıra sırasıyla, her birinin geçerli sonucu ve
+    /// sandığın geçerli kalite onayı (C-17) ile kalite durumu. <see cref="UygunSayisi"/> geçerli Uygun aktif madde sayısı,
+    /// <see cref="ToplamMadde"/> aktif madde sayısıdır ("x/N"). Onaylı sandık, sonradan eklenen madde kontrol edilmemiş olsa
+    /// da onaylı kalır. <see cref="KaliteDurumu"/> açık sandıkta boştur.
     /// </summary>
     public sealed class SandikKaliteKontrolDto
     {
         public int SandikId { get; init; }
         public string SandikNo { get; init; } = string.Empty;
         public bool GecerliOnayVar { get; init; }
-        public int IsaretliSayisi { get; init; }
+        public SandikKaliteDurumu? KaliteDurumu { get; init; }
+        public int UygunSayisi { get; init; }
+        public int UygunsuzSayisi { get; init; }
         public int ToplamMadde { get; init; }
         public List<SandikKaliteMaddesiDto> Maddeler { get; init; } = [];
     }
 
     /// <summary>
-    /// Tek kontrol maddesi (aktif tanım). İşaretli değilse (ya da işaret sandık açılınca veya içeriği değişince düştüyse)
-    /// işaretleyen ve tarih boştur. Ad, sandık listesindeki onaylayan adıyla aynı kaynaktandır (<c>Kullanicilar.AdSoyad</c>).
+    /// Tek kontrol maddesi (aktif tanım). Sonucu yoksa (kontrol edilmedi ya da sonuç sandık açılınca veya içeriği değişince
+    /// düştüyse) sonuç, açıklama, işaretleyen ve tarih boştur. Ad, sandık listesindeki onaylayan adıyla aynı kaynaktandır
+    /// (<c>Kullanicilar.AdSoyad</c>).
     /// </summary>
     public sealed class SandikKaliteMaddesiDto
     {
@@ -27,7 +33,9 @@ namespace _3K.Application.Features.SandikIslemleri.DTOs
         public int Sira { get; init; }
         public string Baslik { get; init; } = string.Empty;
         public string? Aciklama { get; init; }
-        public bool Isaretli { get; init; }
+        public SandikKaliteMaddeSonucu? Sonuc { get; init; }
+        /// <summary>Yalnız Uygun değil sonucunda dolu.</summary>
+        public string? UygunsuzlukAciklamasi { get; init; }
         public string? IsaretleyenAdi { get; init; }
         public DateTime? IsaretTarihi { get; init; }
     }

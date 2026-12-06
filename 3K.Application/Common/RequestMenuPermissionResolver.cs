@@ -127,11 +127,13 @@ public sealed class RequestMenuPermissionResolver(IUnitOfWork unitOfWork, IReadQ
             ProjeListeleQuery x => ProjectListPolicy(x.ProjeTipiId, x.IsSevkEdilen),
             // Proje listesinin müdür süzgeci (Madde 2): süzgecin bulunduğu listenin izniyle aynı politika.
             ProjeMuduruSecenekleriQuery x => ProjectListPolicy(x.ProjeTipiId, x.IsSevkEdilen),
-            // Sadece seçim için asgari proje bilgisi dönen ortak lookup; operasyon izni vermez.
+            // Sadece seçim için asgari proje bilgisi dönen ortak lookup; operasyon izni vermez. Günlük Sandık Takibi'nin
+            // proje süzgeci bu listeyi kullanır; üst düğüm izni tavan olsa da ekran izni burada açıkça yazılır.
             ProjeDropdownQuery => Any(YetkiTipi.R, K.Proje.AktifProjeler, K.Proje.SevkEdilen, K.Sandik.Yonetimi,
                 K.Saha.Yonetimi, K.Yedek.Yonetimi, K.Sandik.GridModulu, K.Sandik.UcKModulu, K.Saha.GridModulu,
                 K.Saha.UcKModulu, K.Yedek.GridModulu, K.Yedek.UcKModulu, K.Saha.SahayaAktar,
-                K.DepoDurumu, K.Stok.Kok, K.HareketGecmisi, K.Sandik.GridIsListesi, K.Sandik.UcKIsListesi),
+                K.DepoDurumu, K.Stok.Kok, K.HareketGecmisi, K.Sandik.GridIsListesi, K.Sandik.UcKIsListesi,
+                K.Sandik.GunlukSandikTakibi),
             _ => null
         };
 

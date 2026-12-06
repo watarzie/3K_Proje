@@ -13,8 +13,8 @@ using _3K.Core.Models;
 namespace _3K.Application.Features.SandikIslemleri.Commands
 {
     /// <summary>
-    /// Tekil kalite onayı: yalnız Kapandı ve kilitsiz (sahaya aktarılmamış, saha üzerinden sevk edilmemiş;
-    /// <see cref="SandikKaliteOnayKurali.SahaKilidiHatasi"/>) sandık; geçerli onay varsa yeni kayıt yazılmaz. Transaction'da önce sandık kilidi
+    /// Tekil kalite onayı ve "Onayı tamamla": yalnız Kapandı, kilitsiz (sahaya aktarılmamış, saha üzerinden sevk edilmemiş;
+    /// <see cref="SandikKaliteOnayKurali.SahaKilidiHatasi"/>) ve geçerli Uygun değil maddesi olmayan sandık (C-21); geçerli onay varsa yeni kayıt yazılmaz. Transaction'da önce sandık kilidi
     /// (<see cref="ISandikKaliteOnayKilidi"/>) alınır, onay anı kilitten sonra alınır: içerik değişikliğinin commit sonrası
     /// uzlaştırması bu onayı ya bekleyip görür ya da onay onun kesiminden sonraya düşer.
     /// </summary>
@@ -43,6 +43,9 @@ namespace _3K.Application.Features.SandikIslemleri.Commands
                         return Result<SandikKaliteOnaySonucDto>.Failure(hata);
                     if ((await SandikKaliteSahaKilidi.HatalarAsync(sahaTamamlama, [sandik], ct)).TryGetValue(sandik.Id, out var kilitHatasi))
                         return Result<SandikKaliteOnaySonucDto>.Failure(kilitHatasi);
+                    // Uygun değil madde onayla Uygun'a çevrilmez (C-21): önce madde düzeltilir.
+                    if ((await new SandikKaliteMaddeIslemi(unitOfWork).UygunsuzSandikIdleriAsync([sandik])).Count > 0)
+                        return Result<SandikKaliteOnaySonucDto>.Failure(SandikKaliteDurumuKurali.OnayEngeliMesaji);
 
                     var sonuc = await new SandikKaliteOnayIslemi(unitOfWork)
                         .OnaylaAsync([sandik], kullaniciId, toplu: false, ct);
@@ -68,8 +71,8 @@ namespace _3K.Application.Features.SandikIslemleri.Commands
     }
 
     /// <summary>
-    /// Toplu kalite onayı: bütün sandıklar projede olmalı, Kapandı ve kilitsiz olmalı; biri değilse hiçbiri onaylanmaz (400,
-    /// issues = kapalı olmayan ya da kilitli sandık numaraları, doğal sırayla). Onaylama ve hareket kaydı tek transaction'dadır. Sandık kilitleri
+    /// Toplu kalite onayı: bütün sandıklar projede olmalı, Kapandı, kilitsiz ve Uygun değil maddesiz olmalı; biri değilse hiçbiri onaylanmaz (400,
+    /// issues = kapalı olmayan, kilitli ya da uygunsuz maddeli sandık numaraları, doğal sırayla). Onaylama ve hareket kaydı tek transaction'dadır. Sandık kilitleri
     /// kimlik sırasıyla, onay anından önce alınır (tekil onayla aynı gerekçe).
     /// </summary>
     public sealed class TopluSandikKaliteOnaylaCommandHandler(
@@ -117,6 +120,16 @@ namespace _3K.Application.Features.SandikIslemleri.Commands
                             $"Seçimdeki {kilitHatalari.Count} sandık sahaya aktarılmış ya da saha üzerinden sevk edilmiş; hiçbir sandık onaylanmadı.",
                             400,
                             sandiklar.Where(s => kilitHatalari.ContainsKey(s.Id)).Select(s => s.SandikNo).ToList());
+                    }
+
+                    // Uygun değil maddesi olan sandık varsa hiçbiri onaylanmaz (C-21); numaralar doğal sırayla.
+                    var uygunsuzlar = await new SandikKaliteMaddeIslemi(unitOfWork).UygunsuzSandikIdleriAsync(sandiklar);
+                    if (uygunsuzlar.Count > 0)
+                    {
+                        return Result<SandikKaliteOnaySonucDto>.Failure(
+                            SandikKaliteDurumuKurali.TopluOnayEngeliMesaji(uygunsuzlar.Count),
+                            400,
+                            sandiklar.Where(s => uygunsuzlar.Contains(s.Id)).Select(s => s.SandikNo).ToList());
                     }
 
                     var sonuc = await new SandikKaliteOnayIslemi(unitOfWork)

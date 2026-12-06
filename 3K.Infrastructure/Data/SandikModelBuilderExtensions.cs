@@ -303,6 +303,8 @@ internal static class SandikModelBuilderExtensions
                 .HasFilter("\"KaldirmaTarihi\" IS NULL");
             // Filtresiz: sandık silinince SET NULL bütün (kapalı dahil) kayıtları bu indeksle bulur.
             e.HasIndex(p => p.SandikId, "IX_SandikKaliteOnaylari_SandikId");
+            // Günlük Sandık Takibi (C-22) "onay alan" listesi ve sayacı onay tarihine göre gün aralığında arar.
+            e.HasIndex(p => p.OnayTarihi, "IX_SandikKaliteOnaylari_OnayTarihi");
 
             e.HasOne(p => p.Proje)
                 .WithMany()
@@ -337,12 +339,20 @@ internal static class SandikModelBuilderExtensions
         {
             e.ToTable("SandikKaliteKontrolMaddeleri", table =>
             {
-                table.HasCheckConstraint("CK_SandikKaliteKontrolMaddeleri_KaldirmaTuruId", "\"KaldirmaTuruId\" IN (1, 2, 3, 4)");
+                // 5 = sonuç değişti (C-21): yalnız madde kayıtlarında; onay kaydı 1–4 kalır.
+                table.HasCheckConstraint("CK_SandikKaliteKontrolMaddeleri_KaldirmaTuruId", "\"KaldirmaTuruId\" IN (1, 2, 3, 4, 5)");
+                table.HasCheckConstraint("CK_SandikKaliteKontrolMaddeleri_Sonuc", "\"Sonuc\" IN (1, 2)");
+                // Uygunsuzluk açıklaması yalnız ve her zaman Uygun değil (2) sonucunda vardır.
+                table.HasCheckConstraint("CK_SandikKaliteKontrolMaddeleri_Uygunsuzluk_Aciklama",
+                    "(\"Sonuc\" = 2) = (\"UygunsuzlukAciklamasi\" IS NOT NULL)");
                 // Kapalı kayıt türünü, açık kayıt hiçbir kaldırma bilgisini taşımaz (kalite onayıyla aynı).
                 table.HasCheckConstraint("CK_SandikKaliteKontrolMaddeleri_Kaldirma_Birlikte",
                     "(\"KaldirmaTarihi\" IS NULL) = (\"KaldirmaTuruId\" IS NULL)");
             });
             e.Property(p => p.MaddeBasligi).IsRequired().HasMaxLength(KaliteMaddeTanimKurali.BaslikEnFazlaUzunluk);
+            // Betik 50 kolonu "DEFAULT 1" ile ekler; eski kayıtlar (yalnız işaret vardı) Uygun sayılır.
+            e.Property(p => p.Sonuc).HasConversion<short>().HasDefaultValue(SandikKaliteMaddeSonucu.Uygun);
+            e.Property(p => p.UygunsuzlukAciklamasi).HasMaxLength(SandikKaliteMaddeKurali.UygunsuzlukAciklamasiEnFazla);
             e.Property(p => p.KaldirmaGerekcesi).HasMaxLength(SandikKaliteOnayKurali.GerekceEnFazlaUzunluk);
             // Bir sandıkta her maddenin aynı anda tek açık kaydı olur; eşzamanlı ikinci işaret benzersiz indekse takılır.
             // Aynı kolonlarda filtresiz indeks de olduğu için ikisi de adla tanımlanır.

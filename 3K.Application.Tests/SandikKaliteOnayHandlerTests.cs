@@ -320,6 +320,68 @@ public sealed class SandikKaliteOnayHandlerTests
         Assert.True(SandikKaliteOnayKurali.GecerliMi(onay, sandik));
     }
 
+    /// <summary>
+    /// Uygun değil maddesi olan sandık onaylanamaz (C-21, KK-06): madde Uygun'a çevrilmez, eksik madde yazılmaz, onay ve
+    /// hareket yok.
+    /// </summary>
+    [Fact]
+    public async Task Onayla_UygunsuzMaddeliSandik_400VeVeriDegismez()
+    {
+        var k = new Kurgu();
+        k.Sandik(1, "7", SandikDurum.Kapandi);
+        var uygunsuz = k.UygunsuzMadde(1, 3);
+
+        var sonuc = await k.Onayla(1);
+
+        Assert.Equal((400, SandikKaliteDurumuKurali.OnayEngeliMesaji), (sonuc.StatusCode, sonuc.Error!.Message));
+        Assert.Same(uygunsuz, Assert.Single(k.Maddeler));
+        Assert.Equal((SandikKaliteMaddeSonucu.UygunDegil, (DateTime?)null), (uygunsuz.Sonuc, uygunsuz.KaldirmaTarihi));
+        Assert.Empty(k.Onaylar);
+        Assert.Empty(k.Hareketler);
+        Assert.Equal(0, k.Uow.SaveCount);
+    }
+
+    /// <summary>Toplu onay hep ya hiç: seçimde uygunsuz maddeli sandık varsa hiçbiri onaylanmaz, issues doğal sıralı numaralar.</summary>
+    [Fact]
+    public async Task Toplu_UygunsuzMaddeliVarsa_HicbiriOnaylanmazNumaralarDogalSirayla()
+    {
+        var k = new Kurgu();
+        k.Sandik(1, "10", SandikDurum.Kapandi);
+        k.Sandik(2, "2", SandikDurum.Kapandi);
+        k.Sandik(3, "3", SandikDurum.Kapandi);
+        k.UygunsuzMadde(1, 1);
+        k.UygunsuzMadde(2, 4);
+
+        var sonuc = await k.Toplu(1, 2, 3);
+
+        Assert.Equal((400, SandikKaliteDurumuKurali.TopluOnayEngeliMesaji(2)), (sonuc.StatusCode, sonuc.Error!.Message));
+        Assert.Equal(["2", "10"], Assert.IsAssignableFrom<IEnumerable<string>>(sonuc.Error.Issues));
+        Assert.Empty(k.Onaylar);
+        Assert.Empty(k.Hareketler);
+        Assert.Equal(2, k.Maddeler.Count);
+        Assert.All(k.Maddeler, m => Assert.Equal((SandikKaliteMaddeSonucu.UygunDegil, (DateTime?)null), (m.Sonuc, m.KaldirmaTarihi)));
+        Assert.Equal(0, k.Uow.SaveCount);
+    }
+
+    /// <summary>Bayat (önceki kapanışa ait) Uygun değil kaydı engel değildir: onay verilir, eksik maddeler Uygun yazılır.</summary>
+    [Fact]
+    public async Task Onayla_BayatUygunsuzKayitEngelDegil_EksiklerUygunYazilir()
+    {
+        var k = new Kurgu();
+        k.Sandik(1, "7", SandikDurum.Kapandi);
+        var bayat = k.UygunsuzMadde(1, 2);
+        bayat.KapanmaTarihi = Kapanis.AddDays(-1);
+
+        var sonuc = await k.Onayla(1);
+
+        Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
+        Assert.Single(k.Onaylar);
+        Assert.Equal((int?)(int)SandikKaliteOnayKaldirmaTuru.Gecersizlesti, bayat.KaldirmaTuruId);
+        var aciklar = k.Maddeler.Where(m => m.KaldirmaTarihi == null).ToList();
+        Assert.Equal(5, aciklar.Count);
+        Assert.All(aciklar, m => Assert.Equal((SandikKaliteMaddeSonucu.Uygun, (string?)null), (m.Sonuc, m.UygunsuzlukAciklamasi)));
+    }
+
     private sealed class Kurgu
     {
         public OrtakMemoryUow Uow { get; } = new();
@@ -359,6 +421,21 @@ public sealed class SandikKaliteOnayHandlerTests
             };
             Onaylar.Add(onay);
             return onay;
+        }
+
+        public List<SandikKaliteKontrolMaddesi> Maddeler => Uow.Repo<SandikKaliteKontrolMaddesi>().Rows;
+
+        /// <summary>Sandığın kapanışına ait geçerli Uygun değil madde kaydı (C-21).</summary>
+        public SandikKaliteKontrolMaddesi UygunsuzMadde(int sandikId, int tanimId)
+        {
+            var madde = new SandikKaliteKontrolMaddesi
+            {
+                Id = Maddeler.Count + 100, SandikId = sandikId, MaddeTanimId = tanimId, MaddeBasligi = "?", KapanmaTarihi = Kapanis,
+                IsaretleyenKullaniciId = 5, IsaretTarihi = Kapanis.AddMinutes(1), Sonuc = SandikKaliteMaddeSonucu.UygunDegil,
+                UygunsuzlukAciklamasi = "Mühür eksik"
+            };
+            Maddeler.Add(madde);
+            return madde;
         }
 
         public Task<Result<_3K.Application.Features.SandikIslemleri.DTOs.SandikKaliteOnaySonucDto>> Onayla(int sandikId) =>
