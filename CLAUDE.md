@@ -32,8 +32,8 @@ Kullanıcıyla Türkçe konuşulur. Kod içindeki Türkçe alan adları (`Proje`
 
 - Bağımlılık yönü içe doğrudur: API → Application/Infrastructure → Core. `3K.YuklemeMotoru`'nu yalnız Infrastructure ve testler kullanır; motora EF/HTTP/Core bağımlılığı eklenmez. Core'a EF/HTTP eklenmez; Application `AppDbContext`'e veya Infrastructure'a referans vermez.
 - DI kayıtları: `3K.Application/DependencyInjection.cs` (`AddApplication`), `3K.Infrastructure/DependencyInjection.cs` (`AddInfrastructure`, finans için `AddFinansServices`), `3K_API/Extensions/ApiServiceCollectionExtensions.cs` (`AddApi`).
-- Özellik akışı: **Controller → Command/Query → (Authorization → Validation → Approval) → Handler → Servis/Repository → Core modeli/kuralı** (ayrıntı `.claude/rules/ozellik-yazimi.md`).
-- MediatR pipeline sırası (dıştan içe): `IsHatasiLoglamaBehavior` → `UnhandledExceptionBehavior` → `AuthorizationBehavior` → `ValidationBehavior` → `DisaAktarimHizSiniriBehavior` → `ApprovalBehavior` → handler.
+- Özellik akışı: **Controller → Command/Query → (Authorization → Proje görünürlüğü → Validation → Approval) → Handler → Servis/Repository → Core modeli/kuralı** (ayrıntı `.claude/rules/ozellik-yazimi.md`).
+- MediatR pipeline sırası (dıştan içe): `IsHatasiLoglamaBehavior` → `UnhandledExceptionBehavior` → `AuthorizationBehavior` → `ProjeGorunurlukBehavior` → `ValidationBehavior` → `DisaAktarimHizSiniriBehavior` → `ApprovalBehavior` → handler.
 - **202 = onay kuyruğuna alındı, uygulanmadı.** Hata gövdesi her yerde `{ message, issues? }`; tek takip kodu yanıtın `X-Correlation-ID` başlığıdır.
 - Yerel API: `http://localhost:50447` (`3K_API/Properties/launchSettings.json`); ön yüz bu adrese bağlanır.
 
