@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using _3K.Application.Common;
 using _3K.Application.Features.GridIslemleri.Commands;
+using _3K.Application.Features.GridIslemleri.Queries;
 using _3K.Core.Entities;
 using _3K.Core.Enums;
 using _3K.Core.Exceptions;
@@ -25,6 +26,7 @@ namespace _3K.Application.Tests;
 /// sonra satırı Grid İptal'e çeken yazar commit edilirse kapatma 409 ile geri alınır (sonra yeniden denenince reddedilir);
 /// kapatma satır kilidini aldıktan sonra gelen yazar kapatma commit edilene kadar bekler. İkinci sıra "önce kapatma, sonra
 /// İptal"e eşdeğerdir; Grid durum güncellemesi kapalı sandığı yeniden açmadığı için bu, sırayla da ulaşılabilen bir sonuçtur.
+/// Sandık görünümünün toplu uygunluk sorgusu (G-116) sandık sayısından bağımsız komut sayısıyla tekil kararı verir.
 /// </summary>
 public sealed class GridSandikKapatmaPostgresTests
 {
@@ -143,6 +145,92 @@ public sealed class GridSandikKapatmaPostgresTests
         });
     }
 
+    /// <summary>
+    /// Sandık görünümünün toplu uygunluk sorgusu (G-116) gerçek PostgreSQL'de: veritabanı komut sayısı sandık sayısıyla
+    /// büyümez (N+1 yok) ve her sandığın kararı tekil uygunluk sorgusuyla aynıdır. Sorgu veri değiştirmez.
+    /// </summary>
+    [SandikPostgresFact]
+    [Trait("Category", "Postgres")]
+    public async Task TopluSorgu_KomutSayisiSandikSayisiylaBuyumez_KararTekilleAyni()
+    {
+        await FinansPostgresTests.InDatabase(async temel =>
+        {
+            var k = await Kurgu.KurAsync(temel);
+            var tekSandikta = await k.TopluDurumlarAsync();
+            Assert.Equal([(k.SandikId, true, (string?)null)], tekSandikta.Durumlar.Select(d => (d.SandikId, d.Kapatilabilir, d.Neden)));
+
+            // Üç sandık daha: biri Grid İptal satırlı, biri boş, biri ilk sandığın satırının bölünmüş payını taşır.
+            await using (var db = k.Db())
+            {
+                var ilkSatir = await db.CekiSatirlari.SingleAsync(s => s.Id == k.IlkSatirId);
+                var ceki = await db.Cekiler.SingleAsync(c => c.Id == ilkSatir.CekiId);
+                var iptalli = new Sandik { ProjeId = k.ProjeId, SandikNo = "13", DurumId = (int)SandikDurum.Hazirlaniyor };
+                db.SandikIcerikleri.Add(new SandikIcerik
+                {
+                    Sandik = iptalli,
+                    CekiSatiri = new CekiSatiri
+                    {
+                        Ceki = ceki, SiraNo = 3, BarkodNo = "G-3", Aciklama = "Ürün", IstenenAdet = 1, GridDurumuId = Iptal
+                    },
+                    TahsisMiktari = 1
+                });
+                db.Sandiklar.Add(new Sandik { ProjeId = k.ProjeId, SandikNo = "14", DurumId = (int)SandikDurum.Bos });
+                db.SandikIcerikleri.Add(new SandikIcerik
+                {
+                    Sandik = new Sandik { ProjeId = k.ProjeId, SandikNo = "15", DurumId = (int)SandikDurum.Hazirlaniyor },
+                    CekiSatiriId = k.IlkSatirId,
+                    TahsisMiktari = 1
+                });
+                await db.SaveChangesAsync();
+            }
+            var once = await k.AnlikDurumAsync();
+
+            var dortSandikta = await k.TopluDurumlarAsync();
+
+            Assert.Equal(tekSandikta.KomutSayisi, dortSandikta.KomutSayisi);
+            // Ekleme sırası kimlik sırasını garanti etmez; karar sandık numarasıyla eşlenir, liste kimlik sırasındadır.
+            Assert.Equal(dortSandikta.Durumlar.Select(d => d.SandikId).Order(), dortSandikta.Durumlar.Select(d => d.SandikId));
+            Assert.Equal(
+                [("12", true, (string?)null),
+                    ("13", false, "Sandıktaki bütün ürünler Grid Kapandı olmalıdır; 1 ürün Grid Kapandı değil."),
+                    ("14", false, GridSandikKapanisKurali.BosSandikMesaji), ("15", true, null)],
+                dortSandikta.Durumlar.OrderBy(d => d.SandikNo).Select(d => (d.SandikNo, d.Kapatilabilir, d.Neden)));
+            foreach (var durum in dortSandikta.Durumlar)
+            {
+                var tekil = await k.TekilDurumAsync(durum.SandikId);
+                Assert.Equal((tekil.Kapatilabilir, tekil.Neden, tekil.DurumId), (durum.Kapatilabilir, durum.Neden, durum.DurumId));
+            }
+            Assert.Equal(once, await k.AnlikDurumAsync());
+        });
+    }
+
+    /// <summary>Bağlamın çalıştırdığı veritabanı komutlarını sayar.</summary>
+    private sealed class KomutSayaci : DbCommandInterceptor
+    {
+        public int Sayi { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Sayi++;
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<object> result, CancellationToken cancellationToken = default)
+        {
+            Sayi++;
+            return base.ScalarExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            Sayi++;
+            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
     private sealed record AnlikDurum(int SandikDurumId, DateTime? KapanmaTarihi, uint SandikVersion, int OlaySayisi,
         int HareketSayisi, int IlkSatirGridDurumu, int IkinciSatirGridDurumu);
 
@@ -212,6 +300,28 @@ public sealed class GridSandikKapatmaPostgresTests
             return await new GridSandikKapatCommandHandler(uow, Kullanici, new HareketService(uow, db), new SahaTamamlamaService(db),
                     new GridSandikKapanisKilidi(db))
                 .Handle(new GridSandikKapatCommand { ProjeId = ProjeId, SandikId = SandikId }, default);
+        }
+
+        /// <summary>Projenin toplu kapanış uygunluğu ve bu sorgunun çalıştırdığı veritabanı komutu sayısı.</summary>
+        public async Task<(List<Features.GridIslemleri.DTOs.GridSandikKapanisDurumuDto> Durumlar, int KomutSayisi)> TopluDurumlarAsync()
+        {
+            var sayac = new KomutSayaci();
+            await using var db = Db(sayac);
+            using var uow = new UnitOfWork(db, NullLogger<UnitOfWork>.Instance);
+            var sonuc = await new GetGridSandikKapanisDurumlariQueryHandler(uow, new SahaTamamlamaService(db))
+                .Handle(new GetGridSandikKapanisDurumlariQuery { ProjeId = ProjeId }, default);
+            Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
+            return (sonuc.Value!, sayac.Sayi);
+        }
+
+        public async Task<Features.GridIslemleri.DTOs.GridSandikKapanisDurumuDto> TekilDurumAsync(int sandikId)
+        {
+            await using var db = Db();
+            using var uow = new UnitOfWork(db, NullLogger<UnitOfWork>.Instance);
+            var sonuc = await new GetGridSandikKapanisDurumuQueryHandler(uow, new SahaTamamlamaService(db))
+                .Handle(new GetGridSandikKapanisDurumuQuery { ProjeId = ProjeId, SandikId = sandikId }, default);
+            Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
+            return sonuc.Value!;
         }
 
         /// <summary>Ayrı bağlantıda, kendi kısa transaction'ında (READ COMMITTED) ikinci satırı Grid İptal yapar.</summary>

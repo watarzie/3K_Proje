@@ -11,7 +11,8 @@ namespace _3K.Application.Tests;
 
 /// <summary>
 /// Grid'den sandık kapatma (C-18): saf içerik kuralı (<see cref="GridSandikKapanisKurali"/>), doğrulayıcılar, komut
-/// handler'ı (bellek içi UoW; ret durumunda sandık, olay ve hareket değişmez) ve uygunluk sorgusu. Yetki matrisi
+/// handler'ı (bellek içi UoW; ret durumunda sandık, olay ve hareket değişmez), tekil uygunluk sorgusu ve sandık görünümünün
+/// toplu uygunluk sorgusu (G-116; tekil kararla birebir aynı). Yetki matrisi
 /// <see cref="ServerAuthorizationRegressionTests"/>'te, kapanma tarihinin kaydetme anında yazılması
 /// <see cref="SandikAcilisKapanisPostgresTests"/>'teki ortak interceptor yolunda, gerçek PostgreSQL'de kapanış, ret ve
 /// eşzamanlılık <see cref="GridSandikKapatmaPostgresTests"/>'tedir.
@@ -72,6 +73,10 @@ public sealed class GridSandikKapatmaTests
         var sorgu = new GetGridSandikKapanisDurumuQueryValidator();
         Assert.True(sorgu.Validate(new GetGridSandikKapanisDurumuQuery { ProjeId = 1, SandikId = 2 }).IsValid);
         Assert.False(sorgu.Validate(new GetGridSandikKapanisDurumuQuery { ProjeId = 1, SandikId = -1 }).IsValid);
+        var toplu = new GetGridSandikKapanisDurumlariQueryValidator();
+        Assert.True(toplu.Validate(new GetGridSandikKapanisDurumlariQuery { ProjeId = 1 }).IsValid);
+        Assert.Equal("Geçerli bir proje ID belirtilmeli.",
+            Assert.Single(toplu.Validate(new GetGridSandikKapanisDurumlariQuery { ProjeId = 0 }).Errors).ErrorMessage);
     }
 
     [Fact]
@@ -227,6 +232,157 @@ public sealed class GridSandikKapatmaTests
         Assert.Equal(0, k.Uow.SaveCount);
     }
 
+    /// <summary>
+    /// Sandık görünümünün toplu uygunluk sorgusu (G-116): her sandık için tekil sorguyla aynı karar ve neden; engel sırası
+    /// C-01 → C-02 → içerik kuralı. Bölünmüş satırın her sandıktaki payı kendi içeriğiyle değerlendirilir. Okumalar sandık
+    /// sayısıyla çoğalmaz; başka projenin sandığı dönmez; veri değişmez.
+    /// </summary>
+    [Fact]
+    public async Task TopluSorgu_HerSandikIcinTekilSorguylaAyniKarariDonerVeriDegistirmez()
+    {
+        var k = new Kurgu();
+        var uygun = k.Sandik(1, "S-1", SandikDurum.Hazirlaniyor);
+        k.Icerik(uygun, k.Satir(10, GridDurum.GridKapandi));
+        k.Sandik(2, "S-2", SandikDurum.Bos);
+        var elle = k.Sandik(3, "S-3", SandikDurum.Hazirlaniyor);
+        k.Icerik(elle, k.Satir(11, GridDurum.GridKapandi));
+        k.Uow.Repo<SandikIcerik>().Rows.Add(new SandikIcerik { Id = 99, SandikId = elle.Id, Isim = "Elle", Miktar = 1m });
+        var gelmedi = k.Sandik(4, "S-4", SandikDurum.Hazirlaniyor);
+        k.Icerik(gelmedi, k.Satir(12, GridDurum.GridKapandi));
+        k.Icerik(gelmedi, k.Satir(13, GridDurum.TamGeldi));
+        var iptal = k.Sandik(5, "S-5", SandikDurum.Hazirlaniyor);
+        k.Icerik(iptal, k.Satir(14, GridDurum.Iptal));
+        var kapali = k.Sandik(6, "S-6", SandikDurum.Kapandi);
+        k.Icerik(kapali, k.Satir(15, GridDurum.GridKapandi));
+        var sevkli = k.Sandik(7, "S-7", SandikDurum.Sevkedildi);
+        k.Icerik(sevkli, k.Satir(16, GridDurum.GridKapandi));
+        var sahada = k.Sandik(8, "S-8", SandikDurum.Hazirlaniyor);
+        k.Icerik(sahada, k.Satir(17, GridDurum.GridKapandi));
+        // Sahaya aktarılmış satır Grid İptal de olsa C-02 içerik kuralından önce gelir.
+        k.Icerik(sahada, k.Satir(18, GridDurum.Iptal));
+        k.Saha.AktifKaynaklar.Add(17);
+        // Satır 19 iki sandığa bölünmüş ve Grid Kapandı; sandık 10'da ayrıca Grid İptal satır var. Satır 20'nin çekideki fiili
+        // sandık numarası S-9'u gösterse de karar yalnız içerik kayıtlarından çıkar.
+        var bolunmusBir = k.Sandik(9, "S-9", SandikDurum.Hazirlaniyor);
+        var bolunmusIki = k.Sandik(10, "S-10", SandikDurum.Hazirlaniyor);
+        var bolunmus = k.Satir(19, GridDurum.GridKapandi);
+        k.Icerik(bolunmusBir, bolunmus);
+        k.Icerik(bolunmusIki, bolunmus);
+        var ikinciIptal = k.Satir(20, GridDurum.Iptal);
+        ikinciIptal.FiiliSandikNo = "S-9";
+        k.Icerik(bolunmusIki, ikinciIptal);
+        var baskaProje = k.Sandik(11, "S-11", SandikDurum.Hazirlaniyor, projeId: ProjeId + 1);
+        k.Icerik(baskaProje, k.Satir(21, GridDurum.GridKapandi));
+
+        var sonuc = await k.Durumlar();
+
+        Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
+        // Okumalar sandık sayısıyla çoğalmaz: sandık, içerik, satır ve sahaya aktarım birer kez.
+        Assert.Equal((1, 1, 1, 1), (k.Uow.Repo<Sandik>().FindCount, k.Uow.Repo<SandikIcerik>().FindCount,
+            k.Uow.Repo<CekiSatiri>().FindCount, k.Saha.AktifTamamlamaMapCagrisi));
+        var toplu = sonuc.Value!;
+        Assert.Equal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], toplu.Select(d => d.SandikId));
+        var gridKapanmamis = "Sandıktaki bütün ürünler Grid Kapandı olmalıdır; 1 ürün Grid Kapandı değil.";
+        Assert.Equal(
+            new (int, bool, string?)[]
+            {
+                (1, true, null),
+                (2, false, GridSandikKapanisKurali.BosSandikMesaji),
+                (3, false, GridSandikKapanisKurali.BagsizIcerikMesaji),
+                (4, false, gridKapanmamis),
+                (5, false, gridKapanmamis),
+                (6, false, SandikKapatmaIslemi.ZatenKapaliMesaji),
+                (7, false, SandikSevkKilidiHelper.SandikKilitliMesaji),
+                (8, false, SandikKapatmaIslemi.SahayaAktarilmisMesaji),
+                (9, true, null),
+                (10, false, gridKapanmamis)
+            },
+            toplu.Select(d => (d.SandikId, d.Kapatilabilir, d.Neden)));
+
+        // Tek karar fonksiyonu: her sandığın toplu sonucu tekil sorgunun sonucuyla birebir aynıdır.
+        foreach (var durum in toplu)
+        {
+            var tekil = (await k.Durum(durum.SandikId)).Value!;
+            Assert.Equal((tekil.SandikId, tekil.SandikNo, tekil.DurumId, tekil.Kapatilabilir, tekil.Neden),
+                (durum.SandikId, durum.SandikNo, durum.DurumId, durum.Kapatilabilir, durum.Neden));
+        }
+
+        Assert.Equal((int)SandikDurum.Hazirlaniyor, uygun.DurumId);
+        Assert.Empty(k.Olaylar);
+        Assert.Empty(k.Hareket.Rows);
+        Assert.Empty(k.Kilit.Kilitlenenler);
+        Assert.Equal(0, k.Uow.SaveCount);
+        Assert.Equal(0, k.Uow.Repo<Sandik>().UpdateCount);
+    }
+
+    [Fact]
+    public async Task TopluSorgu_SandigiOlmayanProjeBosListeDonerVeIcerikOkumaz()
+    {
+        var k = new Kurgu();
+        var sandik = k.Sandik(1, "S-1", SandikDurum.Hazirlaniyor);
+        k.Icerik(sandik, k.Satir(10, GridDurum.GridKapandi));
+
+        var sonuc = await k.Durumlar(ProjeId + 1);
+
+        Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
+        Assert.Empty(sonuc.Value!);
+        Assert.Equal((0, 0, 0), (k.Uow.Repo<SandikIcerik>().FindCount, k.Uow.Repo<CekiSatiri>().FindCount,
+            k.Saha.AktifTamamlamaMapCagrisi));
+    }
+
+    /// <summary>
+    /// Tahsissiz (fallback) satır: hiç <see cref="SandikIcerik"/> kaydı olmayan çeki satırı, fiili ya da çekide geçen sandık
+    /// numarası var olan bir sandıkla eşleşince Grid listesinde (ve sandık görünümü kartında) o sandıkta görünür
+    /// (<see cref="GridUrunListesiOkuyucu"/> fallback yolu), ama kapanış kararına girmez: karar yalnız sandık kimliğine bağlı
+    /// içerik kayıtlarından çıkar. Grid İptal ya da Grid Kapandı olmayan fallback satır toplu ve tekil uygunluğu bozmaz ve
+    /// komut sandığı kapatır; fallback satırlara dokunulmaz.
+    /// </summary>
+    [Fact]
+    public async Task FallbackSatir_ListedeSandiktaGorunurAmaKapanisKararinaGirmez()
+    {
+        var k = new Kurgu();
+        var sandik = k.Sandik(1, "S-1", SandikDurum.Hazirlaniyor);
+        var bagli = k.Satir(10, GridDurum.GridKapandi);
+        k.Icerik(sandik, bagli);
+        // İçerik kaydı olmayan iki satır: biri fiili, öteki çekide geçen sandık numarasıyla S-1'i gösterir.
+        var iptal = k.Satir(11, GridDurum.Iptal);
+        iptal.FiiliSandikNo = "S-1";
+        var gelmis = k.Satir(12, GridDurum.TamGeldi);
+        gelmis.CekideGecenSandikNo = "S-1";
+        // Liste okuyucusu bellek içi sorguda gezinme özelliklerini kullanır (çekinin projesi, içeriğin çeki satırı).
+        var ceki = k.Uow.Repo<Ceki>().Rows.Single();
+        foreach (var satir in k.Uow.Repo<CekiSatiri>().Rows)
+            satir.Ceki = ceki;
+        k.Uow.Repo<SandikIcerik>().Rows.Single().CekiSatiri = bagli;
+
+        // Satırların gerçekten fallback yoluyla S-1'e bağlandığı: listede sandık kimliği S-1, içerik kimliği yok.
+        var liste = await new GridUrunListesiOkuyucu(k.Uow, new LookupStub(), k.Saha)
+            .OkuAsync(new Proje { Id = ProjeId, ProjeTipiId = (int)ProjeTipi.Normal }, null, null, default);
+        Assert.Equal(
+            new (int, int?, bool)[] { (10, 1, true), (11, 1, false), (12, 1, false) },
+            liste!.OrderBy(u => u.CekiSatiriId).Select(u => (u.CekiSatiriId, u.SandikId, u.SandikIcerikId.HasValue)));
+
+        var toplu = Assert.Single((await k.Durumlar()).Value!);
+        var tekil = (await k.Durum(sandik.Id)).Value!;
+        Assert.Equal((1, true, (string?)null), (toplu.SandikId, toplu.Kapatilabilir, toplu.Neden));
+        Assert.Equal((true, (string?)null), (tekil.Kapatilabilir, tekil.Neden));
+
+        var sonuc = await k.Kapat(sandik.Id);
+
+        Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
+        Assert.Equal((int)SandikDurum.Kapandi, sandik.DurumId);
+        Assert.Equal(sandik.Id, Assert.Single(k.Olaylar).SandikId);
+        Assert.Equal(((int)GridDurum.Iptal, (int)GridDurum.TamGeldi), (iptal.GridDurumuId, gelmis.GridDurumuId));
+    }
+
+    /// <summary>Liste okuyucusunun durum metinleri için sabit etiket üretir.</summary>
+    private sealed class LookupStub : ILookupCacheService
+    {
+        public string GetDeger<TLookup>(int id) where TLookup : LookupBase => $"{typeof(TLookup).Name}:{id}";
+        public Task WarmupAsync(CancellationToken ct = default) => Task.CompletedTask;
+        public Task RefreshAsync<TLookup>(CancellationToken ct = default) where TLookup : LookupBase => Task.CompletedTask;
+    }
+
     /// <summary>Kilit çağrılarını kaydeder; bellek içi UoW'da satır kilidi yoktur.</summary>
     private sealed class KilitKaydi : IGridSandikKapanisKilidi
     {
@@ -285,6 +441,10 @@ public sealed class GridSandikKapatmaTests
         public Task<Result<Features.GridIslemleri.DTOs.GridSandikKapanisDurumuDto>> Durum(int sandikId, int projeId = ProjeId) =>
             new GetGridSandikKapanisDurumuQueryHandler(Uow, Saha)
                 .Handle(new GetGridSandikKapanisDurumuQuery { ProjeId = projeId, SandikId = sandikId }, default);
+
+        public Task<Result<List<Features.GridIslemleri.DTOs.GridSandikKapanisDurumuDto>>> Durumlar(int projeId = ProjeId) =>
+            new GetGridSandikKapanisDurumlariQueryHandler(Uow, Saha)
+                .Handle(new GetGridSandikKapanisDurumlariQuery { ProjeId = projeId }, default);
 
         public void DegismediDogrula(Result sonuc, Sandik sandik, SandikDurum beklenenDurum, int kod, string mesaj)
         {

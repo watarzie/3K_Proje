@@ -8,6 +8,29 @@ koşum sayıları tarihsel kayıttır; depo dışında yönetilen 02–04 SQL'le
 bugünkü halini veya canlıda elle uygulanmasını doğrulamaz. Bu geçiş için
 ayrı staging provası ve DBA doğrulaması gerekir.
 
+## Grid sandık görünümü: toplu sandık kapanış uygunluğu (C-18 genişlemesi, G-116) — 5 Aralık 2026
+
+Arka uç `feature/grid-nakliye` dalında; ön yüz (görünüm seçimi, sandık kartları) ayrı iştir.
+
+**Davranış.**
+- **Toplu uç:** `GET api/Grid/{projeId}/sandiklar/kapanis-durumlari` (`GetGridSandikKapanisDurumlariQuery`) projenin bütün sandıkları için tekil uçla aynı gövdeyi liste olarak döner (`sandikId`, `sandikNo`, `durumId`, `kapatilabilir`, `neden`; sandık kimliği sırasıyla); sandığı olmayan projede boş liste. Sayfasız (tek projenin sandıkları), salt okunur, kilit almaz.
+- **Tek karar fonksiyonu:** `GridSandikKapanisDenetimi.EngellerAsync` sandık listesini alır; içerikler, çeki satırları ve sahaya aktarım birer kez okunur; engel sırası C-01 → C-02 → içerik kuralı. Tekil `EngelAsync` tek elemanla ona devreder; kapatma komutunun kilit sırası ve davranışı değişmedi (kilit yine uygunluk okumasından önce).
+- **Yetki:** tekil uygunlukla aynı — projenin gerçek tipinin Grid R'si; `grid-sandik-kapat` sorulmaz; olmayan proje 403. Uç `ProjeId` taşıdığı için görünürlük kapısındadır (Y-21; kapı sınıfı 97 → 98).
+
+**Kapsam sınırı.** Şema, izin kodu, onay hattı değişikliği yoktur. Katalog: C-18 ("İki görünümde aynı kapatma") ve G-116 (bölüm 7.12). Eşleme: C-18 [coverage/ORTAK_SAHA_YETKI_TEST_ESLESMESI.md](coverage/ORTAK_SAHA_YETKI_TEST_ESLESMESI.md) (Birim), G-116 [coverage/GRID_TAHSIS_TEST_ESLESMESI.md](coverage/GRID_TAHSIS_TEST_ESLESMESI.md) (Kısmi; ekran davranışı ön yüzde). Testsiz: HTTP ucu; ön yüz kartları ve görünüm seçimi.
+
+- [GridSandikKapatmaTests](../../3K.Application.Tests/GridSandikKapatmaTests.cs) (iki yeni test, doğrulayıcı testine toplu sorgu eklendi): uygun, boş, elle içerik, Tam Geldi, Grid İptal, zaten kapalı, sevkli, sahaya aktarılmış (İptal satırıyla birlikte; C-02 önce) ve iki sandığa bölünmüş satırlı sandıklarda toplu sonuç tekil sorguyla birebir aynı; başka projenin sandığı dönmez; sandık/içerik/satır okuması ve sahaya aktarım çağrısı birer kez; kilit, kaydetme, olay, hareket yok; sandığı olmayan proje boş liste ve içerik okumaz. `FallbackSatir_ListedeSandiktaGorunurAmaKapanisKararinaGirmez`: içerik kaydı olmayan, fiili/çekide geçen numarasıyla S-1'e düşen Grid İptal ve Tam Geldi satırları Grid listesinde (`GridUrunListesiOkuyucu`) S-1'de görünür; toplu ve tekil uygunluk kapatılabilir kalır, komut S-1'i kapatır, satırlar değişmez.
+- [ServerAuthorizationRegressionTests](../../3K.Application.Tests/ServerAuthorizationRegressionTests.cs) (iki yeni test): `GridSandikKapanisDurumlari_TipinGridOkumaIzniYeter` (Theory, 7 vaka: Normal/Saha/Yedek tipin Grid R'si izinli; yalnız 3K W, yalnız `grid-sandik-kapat` W, başka tipin Grid W'si 403), `GridSandikKapanisDurumlari_OlmayanProje403`, `ProjeSandiklari_TipinGridOkumaIzniYeter_BaskaTipinGridIzni403` (Theory, 6 vaka: kartların okuduğu proje sandık listesinde Normal/Saha/Yedek tipin Grid R'si yeter, başka tipin Grid W'si 403).
+- [GridSandikKapatmaPostgresTests](../../3K.Application.Tests/GridSandikKapatmaPostgresTests.cs) (bir yeni test): gerçek PostgreSQL'de toplu sorgunun veritabanı komut sayısı 1 ve 4 sandıkta aynı (N+1 yok); her sandığın kararı tekil sorguyla aynı; veri değişmez.
+- [ProjeGorunurlukSiniflandirmaTests](../../3K.Application.Tests/ProjeGorunurlukSiniflandirmaTests.cs): kapı sınıfı sayısı 98.
+- `OrtakSaha` test ikizine aktif tamamlama haritası çağrı sayacı eklendi.
+
+**Koşum.**
+- Release, PostgreSQL'siz: filtre `FullyQualifiedName~GridSandikKapatma|FullyQualifiedName~ServerAuthorizationRegressionTests|FullyQualifiedName~ProjeGorunurluk` → 268 testten 250 başarılı, 18 atlanan (PostgreSQL), 0 başarısız (Postgres testi eklenmeden önceki koşum).
+- İzole PostgreSQL (`postgres-test`), aynı filtre: 269 testten 269 başarılı, 0 atlanan; filtre `FullyQualifiedName~GridSandikKapatma`: 24/24.
+- `Test-IsKuraliEslemesi.ps1`: "621 kuralin eslemesi ve isimlendirilmis test referanslari dogrulandi." TRX denetimi yapılmadı. **Tam paket koşulmadı.**
+- Fallback ve proje sandık listesi testleri eklendikten sonra filtre `FullyQualifiedName~GridSandikKapatma|FullyQualifiedName~ServerAuthorizationRegressionTests|FullyQualifiedName~ProjeGorunurlukSiniflandirma`: PostgreSQL'siz 213 testten 208 başarılı, 5 atlanan; izole PostgreSQL ile 213/213, 0 atlanan. Eşleme betiği yine 621 kural.
+
 ## Proje müdürü, Faz 5 inceleme düzeltmeleri: görünürlük kapısı (Y-21) — 5 Aralık 2026
 
 **Davranış.** Kapı bütün projeleri gören kullanıcıda gövdeyi okumadan geçer (kapsam önce); geçersiz seçimde (yetki adımının sabit politikası) kimlik okunmaz, `kalemler: [null]` artık 500 değil doğrulayıcının 400'üdür. Saha geri alma (satır/sandık) ve sahadan sahaya taşıma kök kaynak satırın projesini; toplu sevk gövdedeki her proje kimliğini (yetki + kapı) ister, engel satırı proje numarasını yalnız sandık sahibi gövde projesine yazar; sandıklar arası toplu taşımada gövde projesi bağlıdır. Proje seçilebilen 7 liste `projeId` doluysa kapıdan geçer. Onaylama karardan önce saklanan komutun kimliklerini (`OnayKomutCozucu` ile, yürütmeyle aynı güvenli çözüm) onaylayanın kapsamında çözer; okunamayan/kapsam dışı komutta karar alınmaz. Finans PO iş onayı kapıya ve kuyruk süzgecine girmez. Proje bağlamlı politikada yetersiz izin reddi kapının reddiyle aynı metindir. `ProjeBaglamCozucu` istek kapsamında tek örnektir (yetki adımı DI'daki örneği alır) ve başarılı çözümü saklar. Revizyon bağlamı kapsamı istek iptal belirteciyle okur. Kullanılmayan `Relation` sınıfı kaldırıldı. Şema değişikliği yoktur.

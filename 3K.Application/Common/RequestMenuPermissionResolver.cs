@@ -174,9 +174,11 @@ public sealed class RequestMenuPermissionResolver(IUnitOfWork unitOfWork, IReadQ
         GridTopluSevkCommand x => new(ProjectMenuOperation.Grid, YetkiTipi.W, x.ProjeId, CekiSatiriIds: x.CekiSatiriIdler),
         GridTopluSifirlaCommand x => new(ProjectMenuOperation.Grid, YetkiTipi.W, x.ProjeId, CekiSatiriIds: x.CekiSatiriIdler),
         // Grid'den sandık kapatma (C-18): sandığın gerçek proje tipinin Grid okuma izni ve ayrı grid-sandik-kapat W (AND);
-        // gövdedeki proje sandığın projesi olmalı. Uygunluk sorgusu yalnız tipin Grid okuma iznini ister.
+        // gövdedeki proje sandığın projesi olmalı. Uygunluk sorguları (tekil ve sandık görünümünün toplu ucu) yalnız tipin Grid
+        // okuma iznini ister; toplu uç yalnız gövdedeki projenin sandıklarını okur.
         GridSandikKapatCommand x => new(ProjectMenuOperation.Grid, YetkiTipi.R, x.ProjeId, [x.SandikId], GridSandikKapat: true),
         GetGridSandikKapanisDurumuQuery x => new(ProjectMenuOperation.Grid, YetkiTipi.R, x.ProjeId, [x.SandikId]),
+        GetGridSandikKapanisDurumlariQuery x => new(ProjectMenuOperation.Grid, YetkiTipi.R, x.ProjeId),
         UcKDurumGuncelleCommand x => new(ProjectMenuOperation.UcK, YetkiTipi.W, x.ProjeId,
             CekiSatiriIds: Optional(x.CekiSatiriId), IcerikIds: Optional(x.SandikIcerikId)),
         UcKDurumSifirlaCommand x => new(ProjectMenuOperation.UcK, YetkiTipi.W, x.ProjeId,

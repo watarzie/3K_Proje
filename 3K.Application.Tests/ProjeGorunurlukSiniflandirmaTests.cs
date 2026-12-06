@@ -246,9 +246,10 @@ public sealed class ProjeGorunurlukSiniflandirmaTests
     public void Siniflandirma_Sayilari()
     {
         // Sayılar değişirse sınıflandırma bilinçli güncellenir (Faz 6: 41 liste süzülen sınıfa taşındı; yeniden tasarım:
-        // tanım listesi, ad düzenleme ve kullanıcı eşleme kalktı, atama adayları eklendi; irsaliye PDF'i kapsamla 404 verir).
+        // tanım listesi, ad düzenleme ve kullanıcı eşleme kalktı, atama adayları eklendi; irsaliye PDF'i kapsamla 404 verir;
+        // G-116: Grid sandık görünümünün toplu kapanış uygunluğu ProjeId taşır, kapıdadır).
         var sayilar = KorumaliIstekler().GroupBy(Siniflandir).ToDictionary(g => g.Key, g => g.Count());
-        Assert.Equal(97, sayilar[Sinif.Kapi]);
+        Assert.Equal(98, sayilar[Sinif.Kapi]);
         Assert.Equal(4, sayilar[Sinif.DosyaKapisi]);
         Assert.Equal(43, sayilar[Sinif.ListeSuzulen]);
         Assert.Equal(11, sayilar[Sinif.Bagimsiz]);

@@ -604,6 +604,67 @@ public class ServerAuthorizationRegressionTests
         Assert.DoesNotContain(fixture.Roles.Calls, c => c.Menu == YetkiKodlari.Sandik.GridSandikKapat);
     }
 
+    /// <summary>
+    /// Sandık görünümünün toplu kapanış uygunluğu (G-116): tekil uygunluk sorgusuyla aynı politika — projenin gerçek tipinin
+    /// Grid okuma izni yeter; yalnız 3K izni, yalnız grid-sandik-kapat W ya da başka tipin Grid izni açmaz. Proje tipi
+    /// kayıttan okunur; olmayan proje 403'tür.
+    /// </summary>
+    [Theory]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.GridModulu, YetkiTipi.R, true)]
+    [InlineData(ProjeTipi.Saha, YetkiKodlari.Saha.GridModulu, YetkiTipi.R, true)]
+    [InlineData(ProjeTipi.Yedek, YetkiKodlari.Yedek.GridModulu, YetkiTipi.R, true)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.UcKModulu, YetkiTipi.W, false)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.GridSandikKapat, YetkiTipi.W, false)]
+    [InlineData(ProjeTipi.Saha, YetkiKodlari.Sandik.GridModulu, YetkiTipi.W, false)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Saha.GridModulu, YetkiTipi.W, false)]
+    public async Task GridSandikKapanisDurumlari_TipinGridOkumaIzniYeter(ProjeTipi tip, string menu, YetkiTipi seviye, bool izinli)
+    {
+        var fixture = new Fixture(menu, seviye);
+        fixture.Seed(tip);
+
+        var sonuc = await fixture.Run(new GetGridSandikKapanisDurumlariQuery { ProjeId = 10 });
+
+        if (izinli) Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
+        else Assert.Equal(403, sonuc.StatusCode);
+        Assert.Equal(izinli ? 1 : 0, fixture.Executed);
+        Assert.DoesNotContain(fixture.Roles.Calls, c => c.Menu == YetkiKodlari.Sandik.GridSandikKapat);
+    }
+
+    [Fact]
+    public async Task GridSandikKapanisDurumlari_OlmayanProje403()
+    {
+        var fixture = new Fixture(YetkiKodlari.Sandik.GridModulu, YetkiTipi.W);
+        fixture.Seed(ProjeTipi.Normal);
+
+        Assert.Equal(403, (await fixture.Run(new GetGridSandikKapanisDurumlariQuery { ProjeId = 999 })).StatusCode);
+        Assert.Equal(0, fixture.Executed);
+    }
+
+    /// <summary>
+    /// Proje sandık listesi (<c>GET api/sandik/{projeId}/sandiklar</c>; Grid sandık görünümü kartları da bunu okur, G-116):
+    /// sandık okuma politikasında (CrateRead) projenin gerçek tipinin Grid okuma izni tek başına yeter; başka tipin Grid izni
+    /// açmaz. Proje tipi kayıttan okunur.
+    /// </summary>
+    [Theory]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.GridModulu, YetkiTipi.R, true)]
+    [InlineData(ProjeTipi.Saha, YetkiKodlari.Saha.GridModulu, YetkiTipi.R, true)]
+    [InlineData(ProjeTipi.Yedek, YetkiKodlari.Yedek.GridModulu, YetkiTipi.R, true)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Saha.GridModulu, YetkiTipi.W, false)]
+    [InlineData(ProjeTipi.Saha, YetkiKodlari.Sandik.GridModulu, YetkiTipi.W, false)]
+    [InlineData(ProjeTipi.Yedek, YetkiKodlari.Saha.GridModulu, YetkiTipi.W, false)]
+    public async Task ProjeSandiklari_TipinGridOkumaIzniYeter_BaskaTipinGridIzni403(
+        ProjeTipi tip, string menu, YetkiTipi seviye, bool izinli)
+    {
+        var fixture = new Fixture(menu, seviye);
+        fixture.Seed(tip);
+
+        var sonuc = await fixture.Run(new GetProjeSandiklariQuery { ProjeId = 10 });
+
+        if (izinli) Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
+        else Assert.Equal(403, sonuc.StatusCode);
+        Assert.Equal(izinli ? 1 : 0, fixture.Executed);
+    }
+
     [Fact]
     public async Task GridSandikKapat_GovdedekiProjeBaskaProjeninSandiginiYetkilendiremez()
     {

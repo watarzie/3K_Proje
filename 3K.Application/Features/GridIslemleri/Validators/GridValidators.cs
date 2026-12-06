@@ -79,4 +79,13 @@ namespace _3K.Application.Features.GridIslemleri.Validators
             RuleFor(x => x.SandikId).GreaterThan(0).WithMessage("Sandık seçilmelidir.");
         }
     }
+
+    /// <summary>Sandık görünümünün toplu kapanış uygunluğu sorgusu: proje seçilmiş olmalı.</summary>
+    public class GetGridSandikKapanisDurumlariQueryValidator : AbstractValidator<GetGridSandikKapanisDurumlariQuery>
+    {
+        public GetGridSandikKapanisDurumlariQueryValidator()
+        {
+            RuleFor(x => x.ProjeId).GreaterThan(0).WithMessage("Geçerli bir proje ID belirtilmeli.");
+        }
+    }
 }

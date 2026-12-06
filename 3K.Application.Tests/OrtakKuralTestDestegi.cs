@@ -172,10 +172,13 @@ internal sealed class OrtakSaha : ISahaTamamlamaService
 {
     public HashSet<int> AktifKaynaklar { get; } = [];
     public List<int> SenkronizeEdilen { get; } = [];
+    /// <summary>Aktif tamamlama haritası kaç kez istendi (toplu okumaların sandık sayısıyla çoğalmadığını sınamak için).</summary>
+    public int AktifTamamlamaMapCagrisi { get; private set; }
     private Task<Dictionary<int, decimal>> Map(IEnumerable<int> ids) =>
         Task.FromResult(ids.Where(AktifKaynaklar.Contains).ToDictionary(x => x, _ => 1m));
     public Task<bool> AktifTamamlamaVarMiAsync(int id, CancellationToken token = default) => Task.FromResult(AktifKaynaklar.Contains(id));
-    public Task<Dictionary<int, decimal>> GetAktifTamamlamaMapAsync(IEnumerable<int> ids, CancellationToken token = default) => Map(ids);
+    public Task<Dictionary<int, decimal>> GetAktifTamamlamaMapAsync(IEnumerable<int> ids, CancellationToken token = default)
+    { AktifTamamlamaMapCagrisi++; return Map(ids); }
     public Task<Dictionary<int, decimal>> GetAktifGerceklesenTamamlamaMapAsync(IEnumerable<int> ids, CancellationToken token = default) => Map(ids);
     public Task<Dictionary<int, decimal>> GetAktifIsTamamlamaMapAsync(IEnumerable<int> ids, CancellationToken token = default) => Map(ids);
     public Task<Dictionary<int, decimal>> GetSevkEdilenTamamlamaMapAsync(IEnumerable<int> ids, CancellationToken token = default) => Map(ids);
