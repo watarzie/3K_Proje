@@ -103,6 +103,14 @@ namespace _3K.Application.Features.SandikIslemleri.Queries
                             .Max(o => (DateTime?)o.Tarih))),
                     cancellationToken);
             var kaliteMaddeleriMap = kaliteMaddeleri.ToLookup(m => m.SandikId);
+            // Grid'in kapattığı sandıklar (C-23) tek sorguda, kuralın sorgu karşılığıyla (bağıntılı alt sorgu).
+            var gridKapattiIdleri = sandikIdleri.Count == 0
+                ? []
+                : (await _readQueries.ToListAsync(_readQueries.AsNoTracking(_unitOfWork.GetRepository<Sandik>().Queryable())
+                    .Where(s => s.ProjeId == request.ProjeId)
+                    .Where(SandikGridKapanisKurali.GridKapattiIfadesi(_unitOfWork.GetRepository<SandikDurumOlayi>().Queryable()))
+                    .Select(s => s.Id), cancellationToken))
+                .ToHashSet();
 
             var result = sandiklar.Select(s =>
             {
@@ -179,6 +187,7 @@ namespace _3K.Application.Features.SandikIslemleri.Queries
                     KaliteUygunsuzSayisi = uygunsuzSayisi,
                     KaliteDurumu = SandikKaliteDurumuKurali.Hesapla(s.DurumId, kaliteOnayi != null, uygunsuzSayisi),
                     KaliteMaddeToplam = aktifMaddeTanimIdleri.Count,
+                    GridKapattiMi = gridKapattiIdleri.Contains(s.Id),
                     En = s.En,
                     Boy = s.Boy,
                     Yukseklik = s.Yukseklik,

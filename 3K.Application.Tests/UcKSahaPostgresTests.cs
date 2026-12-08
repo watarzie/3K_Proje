@@ -194,7 +194,7 @@ public sealed class UcKSahaPostgresTests
             Assert.Equal([1001, 1005, 1004, 1008], tumu.Liste.Items.Select(x => x.CekiSatiriId)); // proje, sandık, sıra
             Assert.Equal((4, 11m, 2, 3, 1), (tumu.Ozet.SatirSayisi, tumu.Ozet.ToplamMiktar, tumu.Ozet.ProjeSayisi, tumu.Ozet.SandikDisiSatir, tumu.Ozet.BugunKarsilama));
             var p = tumu.Liste.Items[0];
-            Assert.Equal((5m, 2m, 3m, 5m), (p.UcKMevcutMiktar, p.SandigaKonanMiktar, p.SandikDisiMiktar, p.KalanMiktar));
+            Assert.Equal((5m, 2m, 3m, 5m, 0m), (p.UcKMevcutMiktar, p.SandigaKonanMiktar, p.SandikDisiMiktar, p.KalanMiktar, p.KapaliSandiktakiMiktar));
             Assert.Equal((Gun, "Ali 3K", true, "Tam Geldi", "Adet"), (p.SonKarsilamaTarihi!.Value, p.SonKarsilamaPersoneli, p.SahayaAktarildiMi, p.UcKDurumuMetni, p.Birim));
             Assert.Equal((2m, 0m, (DateTime?)null), (tumu.Liste.Items[1].UcKMevcutMiktar, tumu.Liste.Items[1].KalanMiktar, tumu.Liste.Items[1].SonKarsilamaTarihi));
             Assert.Equal((2m, 2m, 0m), (tumu.Liste.Items[2].UcKMevcutMiktar, tumu.Liste.Items[2].SandigaKonanMiktar, tumu.Liste.Items[2].SandikDisiMiktar));
@@ -271,6 +271,74 @@ public sealed class UcKSahaPostgresTests
             Assert.Equal((4, 7m, 1, 3), (fazlaGeldi.Ozet.SatirSayisi, fazlaGeldi.Ozet.ToplamMiktar, fazlaGeldi.Ozet.ProjeSayisi, fazlaGeldi.Ozet.SandikDisiSatir));
             Assert.Equal([1001, 1002], (await Getir(new GetUcKSahaUrunleriQuery { UcKDurumuId = (int)UcKDurum.TamGeldi })).Liste.Items.Select(x => x.CekiSatiriId));
             Assert.Equal([1004], (await Getir(new GetUcKSahaUrunleriQuery { UcKDurumuId = (int)UcKDurum.EksikGeldi })).Liste.Items.Select(x => x.CekiSatiriId));
+
+            Assert.Equal(once, await GoruntuAsync(db));
+        });
+    }
+
+    [PostgresRaporFact, Trait("Category", "Postgres")]
+    public async Task Postgres_UrunlerSorgusu_KapandiSandiktakiAdetDuser_BolunmusAcikKisimKalir_TahsissizKapaliEslesmeGizlenir_VeriDegismez()
+    {
+        await FinansPostgresTests.InDatabase(async options =>
+        {
+            await using var db = new AppDbContext(options);
+            db.Projeler.Add(new Proje { Id = 500, ProjeNo = "PA-500", Musteri = "M", ProjeTipiId = (int)ProjeTipi.Normal });
+            db.Cekiler.Add(new Ceki { Id = 600, ProjeId = 500 });
+            db.Sandiklar.AddRange(
+                new Sandik { Id = 700, ProjeId = 500, SandikNo = "1", DurumId = (int)SandikDurum.Hazirlaniyor },
+                new Sandik { Id = 701, ProjeId = 500, SandikNo = "2", DurumId = (int)SandikDurum.Kapandi },
+                new Sandik { Id = 702, ProjeId = 500, SandikNo = "3", DurumId = (int)SandikDurum.Kapandi });
+            var fiiliAcik = Satir(1005, "2", "Fiili açık sandıkta", gelen: 2);
+            fiiliAcik.FiiliSandikNo = "1";
+            var fiiliKapali = Satir(1006, "9", "Fiili kapalı sandıkta", gelen: 3);
+            fiiliKapali.FiiliSandikNo = "3";
+            db.CekiSatirlari.AddRange(
+                // Bölünmüş: 6 Kapandı sandıkta, 3 açık sandıkta; sahada 4, sandıkta 3, dışarıda 1.
+                Satir(1001, "1", "Bölünmüş", gelen: 10),
+                // Tamamı Kapandı sandıkta: sahada 0, listelenmez.
+                Satir(1002, "2", "Tamamı kapalı", gelen: 5),
+                // Tahsissiz, çekideki numarası Kapandı sandık: gizlenir.
+                Satir(1003, "2", "Tahsissiz kapalı", gelen: 2),
+                // Tahsissiz, eşleşen sandık yok: görünür, tamamı dışarıda.
+                Satir(1004, "9", "Tahsissiz eşleşmesiz", gelen: 2),
+                fiiliAcik,
+                fiiliKapali);
+            db.SandikIcerikleri.AddRange(
+                new SandikIcerik { SandikId = 701, CekiSatiriId = 1001, TahsisMiktari = 6, KonulanAdet = 6 },
+                new SandikIcerik { SandikId = 700, CekiSatiriId = 1001, TahsisMiktari = 4, KonulanAdet = 3 },
+                new SandikIcerik { SandikId = 701, CekiSatiriId = 1002, TahsisMiktari = 5, KonulanAdet = 5 });
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+            var once = await GoruntuAsync(db);
+
+            var handler = new GetUcKSahaUrunleriQueryHandler(
+                new UnitOfWork(db, NullLogger<UnitOfWork>.Instance),
+                new EntityFrameworkReadQueryExecutor(),
+                new Lookup(),
+                new OrtakSaha(),
+                new UcKHareketOkuyucu(db), SabitGorunurluk.Tumu);
+            async Task<UcKSahaUrunleriDto> Getir(GetUcKSahaUrunleriQuery q) => (await handler.Handle(q, CancellationToken.None)).Value!;
+
+            var tumu = await Getir(new GetUcKSahaUrunleriQuery { PageSize = 50 });
+            var satirlar = tumu.Liste.Items.OrderBy(x => x.CekiSatiriId).ToList();
+            Assert.Equal([1001, 1004, 1005], satirlar.Select(x => x.CekiSatiriId));
+            // Kapandı sandıktaki miktar ayrı döner: kaynak dökümü (10) − Kapandı sandıktaki (6) = sahadaki (4).
+            Assert.Equal((4m, 3m, 1m, 6m), (satirlar[0].UcKMevcutMiktar, satirlar[0].SandigaKonanMiktar, satirlar[0].SandikDisiMiktar, satirlar[0].KapaliSandiktakiMiktar));
+            Assert.Equal((2m, 0m, 2m, 0m), (satirlar[1].UcKMevcutMiktar, satirlar[1].SandigaKonanMiktar, satirlar[1].SandikDisiMiktar, satirlar[1].KapaliSandiktakiMiktar));
+            Assert.Equal((2m, 0m, 2m, 0m), (satirlar[2].UcKMevcutMiktar, satirlar[2].SandigaKonanMiktar, satirlar[2].SandikDisiMiktar, satirlar[2].KapaliSandiktakiMiktar));
+            // Özet listeyle aynı kapsamı sayar: 3 satır, sahadaki toplam 8, sandık dışı 3 satır.
+            Assert.Equal((3, 8m, 1, 3), (tumu.Ozet.SatirSayisi, tumu.Ozet.ToplamMiktar, tumu.Ozet.ProjeSayisi, tumu.Ozet.SandikDisiSatir));
+
+            var disi = await Getir(new GetUcKSahaUrunleriQuery { Kapsam = UcKSahaKapsami.SandikDisi, PageSize = 50 });
+            Assert.Equal([1001, 1004, 1005], disi.Liste.Items.Select(x => x.CekiSatiriId).Order());
+
+            // Miktar sıralaması sahadaki miktarı kullanır (Kapandı sandıktaki adet düşülmüş).
+            var miktar = await Getir(new GetUcKSahaUrunleriQuery { Siralama = UcKSahaSiralama.Miktar, Azalan = true, PageSize = 50 });
+            Assert.Equal(1001, miktar.Liste.Items[0].CekiSatiriId);
+
+            var sayfa2 = await Getir(new GetUcKSahaUrunleriQuery { PageSize = 2, PageNumber = 2 });
+            Assert.Single(sayfa2.Liste.Items);
+            Assert.Equal((3, 2), (sayfa2.Liste.TotalCount, sayfa2.Liste.TotalPages));
 
             Assert.Equal(once, await GoruntuAsync(db));
         });

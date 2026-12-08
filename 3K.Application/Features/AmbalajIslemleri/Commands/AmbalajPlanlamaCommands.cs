@@ -5,31 +5,21 @@ using _3K.Core.Constants;
 
 namespace _3K.Application.Features.AmbalajIslemleri.Commands;
 
-public abstract class AmbalajPlanlamaCommand<T> : IRequest<Result<T>>, ISecuredRequest,
-    IRequiresMenuPermissions
+/// <summary>Gerekçe taşıyan ambalaj planlama işlemi; yetki sekme düzeyindedir (<see cref="AmbalajCommand{T}"/>).</summary>
+public abstract class AmbalajPlanlamaCommand<T> : AmbalajCommand<T>
 {
     public string? Gerekce { get; set; }
-    public IReadOnlyCollection<MenuPermissionRequirement> RequiredMenuPermissions =>
-        [MenuPermissionRequirement.Write(this switch
-        {
-            AmbalajPlanKaydetCommand => YetkiKodlari.Ambalaj.PlanOlustur,
-            AmbalajKarariKaydetCommand c => c.AmbalajaDahilMi ? YetkiKodlari.Ambalaj.DahilEt : YetkiKodlari.Ambalaj.HaricTut,
-            AmbalajPlanKalemKaydetCommand c => c.KalemId.HasValue ? YetkiKodlari.Ambalaj.KayitDuzenle : YetkiKodlari.Ambalaj.KayitEkle,
-            AmbalajBagimsizSandikKaydetCommand c => c.SandikId.HasValue ? YetkiKodlari.Ambalaj.KayitDuzenle : YetkiKodlari.Ambalaj.KayitEkle,
-            _ => YetkiKodlari.Ambalaj.KayitDuzenle
-        })];
 }
 
-public abstract class AmbalajPlanlamaCommand : IRequest<Result>, ISecuredRequest,
-    IRequiresMenuPermissions
+/// <inheritdoc cref="AmbalajPlanlamaCommand{T}"/>
+public abstract class AmbalajPlanlamaCommand : AmbalajCommand
 {
     public string? Gerekce { get; set; }
-    public IReadOnlyCollection<MenuPermissionRequirement> RequiredMenuPermissions =>
-        [MenuPermissionRequirement.Write(YetkiKodlari.Ambalaj.KayitSil)];
 }
 
 public sealed class AmbalajPlanKaydetCommand : AmbalajPlanlamaCommand<AmbalajPlanlamaPlanDto>
 {
+    public override IReadOnlyList<string> Sekmeler => [YetkiKodlari.Ambalaj.SekmeUretim];
     public int ProjeId { get; set; }
     public int? KaynakProjeTipiId { get; set; }
     public string? FirinPartiNo { get; init; }
@@ -39,12 +29,14 @@ public sealed class AmbalajPlanKaydetCommand : AmbalajPlanlamaCommand<AmbalajPla
 
 public sealed class AmbalajKarariKaydetCommand : AmbalajPlanlamaCommand<AmbalajPlanlamaPlanDto>
 {
+    public override IReadOnlyList<string> Sekmeler => [YetkiKodlari.Ambalaj.SekmeUretim];
     public int SandikId { get; set; }
     public bool AmbalajaDahilMi { get; init; }
 }
 
 public sealed class AmbalajPlanKalemKaydetCommand : AmbalajPlanlamaCommand<AmbalajPlanlamaKalemDto>
 {
+    public override IReadOnlyList<string> Sekmeler => [YetkiKodlari.Ambalaj.SekmeUretim];
     public int? KalemId { get; set; }
     public int? ProjeId { get; set; }
     public int Tur { get; init; }
@@ -66,12 +58,14 @@ public sealed class AmbalajPlanKalemKaydetCommand : AmbalajPlanlamaCommand<Ambal
 
 public sealed class AmbalajPlanKalemSilCommand : AmbalajPlanlamaCommand
 {
+    public override IReadOnlyList<string> Sekmeler => [YetkiKodlari.Ambalaj.SekmeUretim];
     public int KalemId { get; init; }
 }
 
 public sealed class AmbalajIcSandikSablonuEkleCommand
     : AmbalajPlanlamaCommand<AmbalajIcSandikSablonDto>
 {
+    public override IReadOnlyList<string> Sekmeler => AmbalajSekmeleri.IcSandikTipiYazma;
     public string Ad { get; init; } = string.Empty;
     public string SandikTipi { get; init; } = "Ahşap Kapalı";
     public decimal Boy { get; init; }
@@ -86,6 +80,7 @@ public sealed class AmbalajIcSandikSablonuEkleCommand
 public sealed class AmbalajIcSandikSablonuGuncelleCommand
     : AmbalajPlanlamaCommand<AmbalajIcSandikSablonDto>
 {
+    public override IReadOnlyList<string> Sekmeler => AmbalajSekmeleri.IcSandikTipiYazma;
     public int SablonId { get; set; }
     public string Ad { get; init; } = string.Empty;
     public string SandikTipi { get; init; } = "Ahşap Kapalı";
@@ -98,6 +93,7 @@ public sealed class AmbalajIcSandikSablonuGuncelleCommand
 public sealed class AmbalajIcSandikSablonuDurumCommand
     : AmbalajPlanlamaCommand<AmbalajIcSandikSablonDto>
 {
+    public override IReadOnlyList<string> Sekmeler => AmbalajSekmeleri.IcSandikTipiYazma;
     public int SablonId { get; set; }
     public bool Aktif { get; init; }
 }
@@ -105,12 +101,14 @@ public sealed class AmbalajIcSandikSablonuDurumCommand
 /// <summary>Yalnız hiç kullanılmamış iç sandık tipini kalıcı siler; kullanılan tip 409 alır ve pasife alınır.</summary>
 public sealed class AmbalajIcSandikSablonuSilCommand : AmbalajPlanlamaCommand
 {
+    public override IReadOnlyList<string> Sekmeler => AmbalajSekmeleri.IcSandikTipiYazma;
     public int SablonId { get; init; }
 }
 
 public sealed class AmbalajBagimsizSandikKaydetCommand
     : AmbalajPlanlamaCommand<AmbalajBagimsizSandikDto>
 {
+    public override IReadOnlyList<string> Sekmeler => [YetkiKodlari.Ambalaj.SekmeOzelSandik];
     public int? SandikId { get; set; }
     public int Tur { get; init; }
     public int ProjeId { get; init; }
@@ -131,12 +129,14 @@ public sealed class AmbalajBagimsizSandikKaydetCommand
 
 public sealed class AmbalajBagimsizSandikSilCommand : AmbalajPlanlamaCommand
 {
+    public override IReadOnlyList<string> Sekmeler => [YetkiKodlari.Ambalaj.SekmeOzelSandik];
     public int SandikId { get; init; }
 }
 
 /// <summary>
 /// Özel sandığı finansa aktarır (<see cref="Aktar"/> true) veya finanstan geri alır. Özel sandıkta üretim formu yoktur;
-/// aktarım Finans iş kaydını açar. Geri alma ayrıca durum geri alma iznini ister.
+/// aktarım Finans iş kaydını açar. Özel Sandıklar sekmesinin W iznini ister; geri alma (durumu geri almak) ayrıca kritik
+/// işlem iznini ister (ikisi birlikte).
 /// </summary>
 public sealed class AmbalajOzelSandikFinansCommand : IRequest<Result<AmbalajBagimsizSandikDto>>, ISecuredRequest,
     IRequiresMenuPermissions
@@ -147,6 +147,6 @@ public sealed class AmbalajOzelSandikFinansCommand : IRequest<Result<AmbalajBagi
     public DateTime? FinansTarihi { get; init; }
     public string? Gerekce { get; init; }
     public IReadOnlyCollection<MenuPermissionRequirement> RequiredMenuPermissions => Aktar
-        ? [MenuPermissionRequirement.Write(YetkiKodlari.Ambalaj.DurumDuzenle)]
-        : [MenuPermissionRequirement.Write(YetkiKodlari.Ambalaj.DurumDuzenle), MenuPermissionRequirement.Write(YetkiKodlari.Ambalaj.DurumuGeriAl)];
+        ? [MenuPermissionRequirement.Write(YetkiKodlari.Ambalaj.SekmeOzelSandik)]
+        : [MenuPermissionRequirement.Write(YetkiKodlari.Ambalaj.SekmeOzelSandik), MenuPermissionRequirement.Write(YetkiKodlari.Ambalaj.KritikIslem)];
 }

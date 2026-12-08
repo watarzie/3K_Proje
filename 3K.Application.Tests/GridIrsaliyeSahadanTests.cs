@@ -324,4 +324,106 @@ public sealed class GridIrsaliyeSahadanTests
         Assert.Equal(GridIrsaliyeKurali.SecimMesaji, GridIrsaliyeCommandHandlers.SecimHatasi(Guid.NewGuid(), null, [1]));
         Assert.Null(GridIrsaliyeCommandHandlers.SecimHatasi(Guid.NewGuid(), [], [1]));
     }
+
+    /// <summary>
+    /// GN-43: irsaliyesiz kaydın bir kısmı seçilince gönderilmeyen kısım geri alınır; bu yalnız 3K'nın dokunmadığı, Grid'e
+    /// geleni tekil komutla yeniden yazılabilen ve geri alındıktan sonra yolda pozitif miktar kalan açık partide olur.
+    /// Engeller tekil sevkle aynı sırayla söylenir.
+    /// </summary>
+    [Fact]
+    public void KismiGeriAlma_YalnizDokunulmamisAcikPartide_EngellerTekilSevkSirasiyla()
+    {
+        static CekiSatiri Yolda(GridDurum grid = GridDurum.TamGeldi, decimal gridGelen = 10m, decimal trafo = 0m, decimal sevk = 5m) =>
+            Satir(grid, gridGelen, trafo, sevk, GridSevkDurum.SevkEdildi).Satir;
+
+        // Uygun: Tam Geldi, Eksik Geldi ve Trafo Sevk satırlarında yoldaki 5'in 2'si geri alınabilir.
+        Assert.Null(GridIrsaliyeGirebilirKurali.KismiGeriAlmaEngeli(Yolda(), Serbest, 2m));
+        Assert.Null(GridIrsaliyeGirebilirKurali.KismiGeriAlmaEngeli(Yolda(GridDurum.EksikGeldi, 6m), Serbest, 2m));
+        Assert.Null(GridIrsaliyeGirebilirKurali.KismiGeriAlmaEngeli(Yolda(GridDurum.TrafoSevk, 7m, trafo: 3m), Serbest, 0.0001m));
+
+        // Yolda pozitif miktar kalmalı; geri alınan pozitif; parti açık (Sevk Edildi).
+        Assert.Equal(GridIrsaliyeKurali.KismiPartiUyusmuyorMesaji, GridIrsaliyeGirebilirKurali.KismiGeriAlmaEngeli(Yolda(), Serbest, 5m));
+        Assert.Equal(GridIrsaliyeKurali.KismiPartiUyusmuyorMesaji, GridIrsaliyeGirebilirKurali.KismiGeriAlmaEngeli(Yolda(), Serbest, 0m));
+        Assert.Equal(GridIrsaliyeKurali.KismiPartiUyusmuyorMesaji,
+            GridIrsaliyeGirebilirKurali.KismiGeriAlmaEngeli(Satir(sevk: 5m).Satir, Serbest, 2m));
+
+        // 3K işlemi başlamış ya da devam partisi: 3K kilidi (G-036) — kaydın tamamı seçilmeli.
+        var islemde = Yolda();
+        islemde.AktifGridSevkKarsilananMiktari = 2m;
+        islemde.GelenMiktar = 2m;
+        islemde.UcKDurumuId = (int)UcKDurum.EksikGeldi;
+        Assert.Equal(GridIrsaliyeKurali.KismiUcKIslemMesaji, GridIrsaliyeGirebilirKurali.KismiGeriAlmaEngeli(islemde, Serbest, 1m));
+        var devam = Yolda(sevk: 6m);
+        devam.AktifGridSevkKarsilananMiktari = 6m;
+        devam.GelenMiktar = 6m;
+        devam.UcKDurumuId = (int)UcKDurum.TamGeldi;
+        Assert.True(GridUcKSevkPartisiKurali.DevamSevkiniDegerlendir(devam).YeniPartiMi);
+        Assert.Equal(GridIrsaliyeKurali.KismiUcKIslemMesaji, GridIrsaliyeGirebilirKurali.KismiGeriAlmaEngeli(devam, Serbest, 1m));
+
+        // Kilit ve durum engelleri: saha → sevkli sandık → Grid durumu → 3K → Tadilatta → Grid'e gelen uyumu.
+        Assert.Equal(GridIrsaliyeGirebilirKurali.SahayaAktarildiMesaji, GridIrsaliyeGirebilirKurali.KismiGeriAlmaEngeli(islemde, new(true, true, true), 1m));
+        Assert.Equal(GridIrsaliyeGirebilirKurali.SevkliSandikMesaji, GridIrsaliyeGirebilirKurali.KismiGeriAlmaEngeli(Yolda(), new(true, true, false), 1m));
+        Assert.Equal(GridIrsaliyeKurali.KismiUcKIslemMesaji, GridIrsaliyeGirebilirKurali.KismiGeriAlmaEngeli(islemde, new(true, false, false), 1m));
+        Assert.Equal(GridIrsaliyeGirebilirKurali.TadilattaMesaji, GridIrsaliyeGirebilirKurali.KismiGeriAlmaEngeli(Yolda(), new(true, false, false), 1m));
+        foreach (var durum in new[] { GridDurum.GridKapandi, GridDurum.Iptal, GridDurum.Bekliyor, GridDurum.Gelmedi })
+            Assert.Equal(GridIrsaliyeGirebilirKurali.GridDurumuMesaji, GridIrsaliyeGirebilirKurali.KismiGeriAlmaEngeli(Yolda(durum), Serbest, 1m));
+        var revize = Yolda();
+        revize.IstenenAdet = 15m;
+        Assert.Equal(GridIrsaliyeGirebilirKurali.MiktarUyumsuzMesaji, GridIrsaliyeGirebilirKurali.KismiGeriAlmaEngeli(revize, Serbest, 1m));
+        Assert.Equal(GridIrsaliyeGirebilirKurali.MiktarUyumsuzMesaji,
+            GridIrsaliyeGirebilirKurali.KismiGeriAlmaEngeli(Yolda(GridDurum.EksikGeldi, 6m, trafo: 2m), Serbest, 1m));
+    }
+
+    /// <summary>
+    /// Miktarlı kayıt seçimi (<c>kayitlar</c>) eski miktarsız seçimle (<c>kayitIdler</c>) birleşik sayılır: sınır ve
+    /// tekrarsızlık ikisine birlikte uygulanır; miktar 0'dan büyük ve en çok 4 ondalık. Kayıt miktarını aşma komutta (409).
+    /// </summary>
+    [Fact]
+    public void KayitSecimi_MiktarliVeMiktarsizBirlesik_SinirTekrarMiktar()
+    {
+        var anahtar = Guid.NewGuid();
+        Assert.Null(GridIrsaliyeCommandHandlers.SecimHatasi(anahtar, [], [], [new(4, 3m)]));
+        Assert.Null(GridIrsaliyeCommandHandlers.SecimHatasi(anahtar, [new(1, 1m)], [9], [new(4, 1.0001m)]));
+        Assert.Equal(GridIrsaliyeKurali.SecimMesaji, GridIrsaliyeCommandHandlers.SecimHatasi(anahtar, [new(1, 1m)], [], null));
+        Assert.Equal(GridIrsaliyeKurali.SecimMesaji, GridIrsaliyeCommandHandlers.SecimHatasi(anahtar, [new(1, 1m)], [], [null!]));
+        Assert.Equal(GridIrsaliyeKurali.SecimMesaji, GridIrsaliyeCommandHandlers.SecimHatasi(anahtar, [], [], [new(0, 1m)]));
+        Assert.Equal(GridIrsaliyeKurali.TekrarliKayitMesaji, GridIrsaliyeCommandHandlers.SecimHatasi(anahtar, [], [4], [new(4, 1m)]));
+        Assert.Equal(GridIrsaliyeKurali.TekrarliKayitMesaji, GridIrsaliyeCommandHandlers.SecimHatasi(anahtar, [], [], [new(4, 1m), new(4, 2m)]));
+        foreach (var miktar in new[] { 0m, -1m, 1.00001m })
+            Assert.Equal(GridIrsaliyeKurali.KayitMiktarMesaji, GridIrsaliyeCommandHandlers.SecimHatasi(anahtar, [], [], [new(4, miktar)]));
+
+        // Kayıt sınırı birleşime uygulanır: sınır kadar miktarsız + 1 miktarlı kayıt reddedilir.
+        var sinir = Enumerable.Range(1, GridIrsaliyeKurali.KayitEnFazla).ToList();
+        Assert.Null(GridIrsaliyeCommandHandlers.SecimHatasi(anahtar, [], sinir, []));
+        Assert.Equal(GridIrsaliyeKurali.SecimMesaji,
+            GridIrsaliyeCommandHandlers.SecimHatasi(anahtar, [], sinir, [new(GridIrsaliyeKurali.KayitEnFazla + 1, 1m)]));
+
+        // Yetki ve kilit için kimlik listesi: ikisinin birleşimi, boş/null hoşgörülü.
+        Assert.Equal([9, 4, 7], GridIrsaliyeKurali.KayitIdleri([9], [new(4, 1m), null, new(7, 2m)]));
+        Assert.Empty(GridIrsaliyeKurali.KayitIdleri(null, null));
+    }
+
+    /// <summary>
+    /// Tekrar anahtarı (GN-41) miktarlı kayıtları da özetler: miktarlı kayıt yoksa özet eski gövdeninkiyle birebir aynıdır
+    /// (canlıdaki tekrarlar bozulmaz); miktar değişince farklı, sıra ve ondalık yazımı bağımsız.
+    /// </summary>
+    [Fact]
+    public void IstekOzeti_MiktarliKayitlar_EskiGovdeyleUyumlu_MiktarDegisinceDegisir()
+    {
+        static string EskiOzet(string metin) =>
+            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(metin)));
+        GridIrsaliyeOlusturCommand Olustur(params GridIrsaliyeKayitSecimi[] kayitlar) =>
+            new() { IslemAnahtari = Guid.NewGuid(), AracId = 1, SoforId = 2, Kalemler = [new(3, 1.5m), new(1, 2m)], KayitIdler = [9, 4], Kayitlar = [.. kayitlar] };
+        GridIrsaliyeyeEkleCommand Ekle(params GridIrsaliyeKayitSecimi[] kayitlar) =>
+            new() { IslemAnahtari = Guid.NewGuid(), Id = 5, Version = 7, Kalemler = [new(1, 2m)], KayitIdler = [4], Kayitlar = [.. kayitlar] };
+
+        Assert.Equal(EskiOzet("olustur-v1|1|2||1:2;3:1.5|4,9"), GridIrsaliyeCommandHandlers.IstekHash(Olustur()));
+        Assert.Equal(EskiOzet("ekle-v1|5|7|1:2|4"), GridIrsaliyeCommandHandlers.IstekHash(Ekle()));
+
+        var kismi = GridIrsaliyeCommandHandlers.IstekHash(Olustur(new(12, 3m), new(11, 0.5m)));
+        Assert.NotEqual(GridIrsaliyeCommandHandlers.IstekHash(Olustur()), kismi);
+        Assert.Equal(kismi, GridIrsaliyeCommandHandlers.IstekHash(Olustur(new(11, 0.50m), new(12, 3.0000m))));
+        Assert.NotEqual(kismi, GridIrsaliyeCommandHandlers.IstekHash(Olustur(new(12, 2m), new(11, 0.5m))));
+        Assert.NotEqual(GridIrsaliyeCommandHandlers.IstekHash(Ekle()), GridIrsaliyeCommandHandlers.IstekHash(Ekle(new GridIrsaliyeKayitSecimi(8, 1m))));
+    }
 }

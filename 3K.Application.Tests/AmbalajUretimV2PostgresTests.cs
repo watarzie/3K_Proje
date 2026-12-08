@@ -24,7 +24,7 @@ public sealed class AmbalajUretimV2PostgresTests
 {
     [PostgresRaporFact]
     [Trait("Category", "Postgres")]
-    public async Task PlanlamaOngorusu_SecimOncesi_SqlSayfalamaVeDurumErisimiyleTutarlidir()
+    public async Task PlanlamaOngorusu_SecimOncesi_SqlSayfalamaylaTutarlidir()
     {
         await WithDatabase(async options =>
         {
@@ -46,7 +46,7 @@ public sealed class AmbalajUretimV2PostgresTests
             await ctx.SaveChangesAsync();
             ctx.ChangeTracker.Clear();
             using var uow = new UnitOfWork(ctx, NullLogger<UnitOfWork>.Instance);
-            var handler = new GetAmbalajPlanlamaProjeleriQueryHandler(uow, OrtakRoller.TumIzinler(), new OrtakUser(), new EntityFrameworkReadQueryExecutor());
+            var handler = new GetAmbalajPlanlamaProjeleriQueryHandler(uow, new EntityFrameworkReadQueryExecutor());
             var firstPage = await handler.Handle(new() { PageSize = 1, PageNumber = 1 }, default);
             var secondPage = await handler.Handle(new() { PageSize = 1, PageNumber = 2 }, default);
             Assert.True(firstPage.IsSuccess);
@@ -54,12 +54,6 @@ public sealed class AmbalajUretimV2PostgresTests
             Assert.Equal(5m, secondPage.Value!.FilteredSummary!.ToplamHacimM3);
             Assert.Equal(2m, Assert.Single(secondPage.Value.Items).ProjeSandiklariHacimM3);
             Assert.Equal(0m, Assert.Single(secondPage.Value.Items).UretimHacimM3);
-
-            var waitingOnly = await new GetAmbalajPlanlamaProjeleriQueryHandler(uow,
-                OrtakRoller.Haric(YetkiKodlari.Ambalaj.UretimdeGoruntule, YetkiKodlari.Ambalaj.TamamlananGoruntule),
-                new OrtakUser(), new EntityFrameworkReadQueryExecutor()).Handle(new(), default);
-            Assert.Equal(2m, waitingOnly.Value!.FilteredSummary!.ToplamHacimM3);
-            Assert.Equal(11, Assert.Single(waitingOnly.Value.Items).ProjeId);
             Assert.Empty(ctx.ChangeTracker.Entries());
             Assert.Empty(await ctx.Set<AmbalajUretimFormuSurumu>().ToListAsync());
             Assert.Empty(await ctx.Set<AmbalajUretimHareketi>().ToListAsync());
@@ -87,7 +81,7 @@ public sealed class AmbalajUretimV2PostgresTests
             await ctx.SaveChangesAsync();
             ctx.ChangeTracker.Clear();
             using var uow = new UnitOfWork(ctx, NullLogger<UnitOfWork>.Instance);
-            var handler = new GetAmbalajPlanlamaProjeleriQueryHandler(uow, OrtakRoller.TumIzinler(), new OrtakUser(), new EntityFrameworkReadQueryExecutor());
+            var handler = new GetAmbalajPlanlamaProjeleriQueryHandler(uow, new EntityFrameworkReadQueryExecutor());
             async Task<int[]> Projeler(int? durum) => (await handler.Handle(new() { Tamamlanan = false, UretimDurumu = durum }, default))
                 .Value!.Items.Select(x => x.ProjeId).Order().ToArray();
             Assert.Equal(new[] { 31, 32 }, await Projeler(null));
@@ -194,7 +188,7 @@ public sealed class AmbalajUretimV2PostgresTests
             {
                 using var uow = new UnitOfWork(ctx, NullLogger<UnitOfWork>.Instance);
                 var sync = new AmbalajKaynakSenkronizasyonService(uow, new Finans(false));
-                var handler = new AmbalajFormOlusturCommandHandler(uow, new User(), new Roles(), new Finans(false), sync,
+                var handler = new AmbalajFormOlusturCommandHandler(uow, new User(), new Finans(false), sync,
                     new AmbalajFormIslemKilidi(ctx));
                 var result = await handler.Handle(new()
                 {
@@ -260,9 +254,9 @@ public sealed class AmbalajUretimV2PostgresTests
             await using (var ctx = new AppDbContext(options))
             {
                 using var uow = new UnitOfWork(ctx, NullLogger<UnitOfWork>.Instance);
-                var liste = await new GetAmbalajPlanlamaProjeleriQueryHandler(uow, OrtakRoller.TumIzinler(), new OrtakUser(),
+                var liste = await new GetAmbalajPlanlamaProjeleriQueryHandler(uow,
                     new EntityFrameworkReadQueryExecutor()).Handle(new(), default);
-                var adaylar = await new GetAmbalajIlaveSandikAdaylariQueryHandler(uow, OrtakRoller.TumIzinler(), new OrtakUser())
+                var adaylar = await new GetAmbalajIlaveSandikAdaylariQueryHandler(uow)
                     .Handle(new() { ProjeId = 40 }, default);
 
                 Assert.True(liste.IsSuccess, liste.Error?.Message);
@@ -329,7 +323,7 @@ public sealed class AmbalajUretimV2PostgresTests
                 using var uow = new UnitOfWork(ctx, NullLogger<UnitOfWork>.Instance);
                 var roller = OrtakRoller.TumIzinler();
                 var finans = new Finans(false);
-                return await new AmbalajBagimsizSandikKaydetCommandHandler(uow, new User(), roller,
+                return await new AmbalajBagimsizSandikKaydetCommandHandler(uow, new User(),
                         new AmbalajKaynakSenkronizasyonService(uow, finans), finans, new AmbalajKritikIslemDenetimi(uow, roller, new User()))
                     .Handle(Istek(kaynakSandikId), default);
             }
@@ -350,7 +344,7 @@ public sealed class AmbalajUretimV2PostgresTests
                 Assert.Equal((false, AmbalajSandikTuru.Normal, true),
                     (kayitlar[501].BagimsizKayitMi, kayitlar[501].Tur, kayitlar[501].AmbalajaDahil));
                 using var uow = new UnitOfWork(verify, NullLogger<UnitOfWork>.Instance);
-                var plan = await new GetAmbalajPlanlamaPlanQueryHandler(uow, OrtakRoller.TumIzinler(), new OrtakUser())
+                var plan = await new GetAmbalajPlanlamaPlanQueryHandler(uow)
                     .Handle(new() { ProjeId = 50 }, default);
                 Assert.Equal(501, Assert.Single(plan.Value!.Kalemler).KaynakSandikId);
             }
@@ -372,7 +366,7 @@ public sealed class AmbalajUretimV2PostgresTests
             await using (var ctx = new AppDbContext(options))
             {
                 using var uow = new UnitOfWork(ctx, NullLogger<UnitOfWork>.Instance);
-                var handler = new AmbalajFormOlusturCommandHandler(uow, new User(), new Roles(), finans,
+                var handler = new AmbalajFormOlusturCommandHandler(uow, new User(), finans,
                     islemKilidi: new AmbalajFormIslemKilidi(ctx));
                 var sonuc = await handler.Handle(new()
                 {
@@ -474,7 +468,7 @@ public sealed class AmbalajUretimV2PostgresTests
         {
             using var uow = new UnitOfWork(ctx, NullLogger<UnitOfWork>.Instance);
             var sync = new AmbalajKaynakSenkronizasyonService(uow, new Finans(false));
-            var ilk = await new AmbalajFormOlusturCommandHandler(uow, new User(), new Roles(), new Finans(false), sync,
+            var ilk = await new AmbalajFormOlusturCommandHandler(uow, new User(), new Finans(false), sync,
                 new AmbalajFormIslemKilidi(ctx)).Handle(new()
             {
                 ProjeId = 30, KaynakSandikIdleri = [301], IdempotencyAnahtari = Guid.NewGuid()
@@ -557,6 +551,222 @@ public sealed class AmbalajUretimV2PostgresTests
     }
 
     /// <summary>
+    /// A7 gerçek SQL ve gerçek finans aktarımıyla: proje bazında üretimi geri almak finans kalemini pasifleştirir
+    /// (fiyat snapshot'ı durur), kaynak kilidini açar ve form sürümünü silmez; yeniden forma alınan kayıt üretime girer ve
+    /// aynı finans kalemi yeniden aktifleşir. Kalemin iptal edilmiş PO geçmişi varsa geri alma 409 alır ve kayıt, finans
+    /// kalemi ve hareket geçmişi değişmez.
+    /// </summary>
+    [PostgresRaporFact]
+    [Trait("Category", "Postgres")]
+    public async Task UretimiGeriAl_FinansKalemiPasiflesir_YenidenFormlaAktiflesir_PoGecmisindeHicbirSeyDegismez()
+    {
+        await WithDatabase(async options =>
+        {
+            await GeriAlmaProjesiKurAsync(options);
+            var ilkForm = await GeriAlmaFormuAsync(options, yeniden: false);
+            Assert.True(ilkForm.IsSuccess, ilkForm.Error?.Message);
+            var (kayit, isKaydi) = await GeriAlmaDurumuAsync(options);
+            Assert.True(isKaydi.KaynakAktif);
+            var birimFiyat = isKaydi.BirimFiyatSnapshot;
+            Assert.True(birimFiyat > 0);
+
+            var geriAl = await ProjeUretiminiGeriAlAsync(options);
+
+            Assert.True(geriAl.IsSuccess, geriAl.Error?.Message);
+            (kayit, isKaydi) = await GeriAlmaDurumuAsync(options);
+            Assert.Equal((AmbalajUretimDurumu.Planlandi, true, false), (kayit.UretimDurumu, kayit.UretimeAlindi, kayit.KaynakSenkronizasyonuKilitliMi));
+            Assert.Null(kayit.UretimTarihi);
+            Assert.Equal((false, true, birimFiyat), (isKaydi.KaynakAktif, isKaydi.IptalEdildi, isKaydi.BirimFiyatSnapshot));
+            await using (var ara = new AppDbContext(options))
+            {
+                Assert.Single(await ara.Set<AmbalajUretimFormuSurumu>().ToListAsync());
+                Assert.Single(await ara.Set<AmbalajUretimFormuKaydi>().Where(x => x.AmbalajUretimKaydiId == kayit.Id).ToListAsync());
+            }
+
+            var yenidenForm = await GeriAlmaFormuAsync(options, yeniden: true);
+
+            Assert.True(yenidenForm.IsSuccess, yenidenForm.Error?.Message);
+            Assert.Equal(2, yenidenForm.Value!.Surum);
+            (kayit, isKaydi) = await GeriAlmaDurumuAsync(options);
+            Assert.Equal((AmbalajUretimDurumu.Uretimde, true), (kayit.UretimDurumu, kayit.KaynakSenkronizasyonuKilitliMi));
+            Assert.NotNull(kayit.UretimTarihi);
+            Assert.Equal((true, false, birimFiyat), (isKaydi.KaynakAktif, isKaydi.IptalEdildi, isKaydi.BirimFiyatSnapshot));
+
+            // İptal edilmiş PO geçmişi: geri alma 409, hiçbir şey değişmez.
+            await IptalEdilmisPoEkleAsync(options, isKaydi.Id);
+            int hareketSayisi;
+            await using (var once = new AppDbContext(options))
+                hareketSayisi = await once.Set<AmbalajUretimHareketi>().CountAsync(h => h.AmbalajUretimKaydiId == kayit.Id);
+
+            var polu = await ProjeUretiminiGeriAlAsync(options);
+
+            Assert.Equal(409, polu.StatusCode);
+            Assert.Contains("PO/fatura geçmişi", polu.Error!.Message);
+            (kayit, isKaydi) = await GeriAlmaDurumuAsync(options);
+            Assert.Equal((AmbalajUretimDurumu.Uretimde, true), (kayit.UretimDurumu, kayit.KaynakSenkronizasyonuKilitliMi));
+            Assert.NotNull(kayit.UretimTarihi);
+            Assert.True(isKaydi.KaynakAktif);
+            await using var verify = new AppDbContext(options);
+            Assert.Equal(hareketSayisi, await verify.Set<AmbalajUretimHareketi>().CountAsync(h => h.AmbalajUretimKaydiId == kayit.Id));
+        });
+    }
+
+    /// <summary>
+    /// A8 gerçek SQL ve gerçek finans aktarımıyla: tamamlanan kaydın sandık ölçüsü değişince açık işlem kaydı tazeler;
+    /// finans kaleminin m³'ü ve net tutarı yeni ölçüye göre güncellenir, birim fiyat snapshot'ı aynı kalır; gerçekleşmeye
+    /// yeni sürüm yazılır, ilk sürüm durur; kayıt Tamamlandı ve kilitli kalır. Kalemin iptal edilmiş PO geçmişi varsa
+    /// işlem 409 alır ve kayıt, gerçekleşme ve finans kalemi değişmez.
+    /// </summary>
+    [PostgresRaporFact]
+    [Trait("Category", "Postgres")]
+    public async Task TamamlananOlcuGuncelleme_FinansM3VeNetYeniOlcude_BirimFiyatAyni_GerceklesmeYeniSurum_Poluda409()
+    {
+        await WithDatabase(async options =>
+        {
+            await GeriAlmaProjesiKurAsync(options);
+            Assert.True((await GeriAlmaFormuAsync(options, yeniden: false)).IsSuccess);
+            await using (var ctx = new AppDbContext(options))
+            {
+                using var uow = new UnitOfWork(ctx, NullLogger<UnitOfWork>.Instance);
+                var finans = new FinansTestServisleri(ctx, new User()).UretimAktarim;
+                var tamamla = await new AmbalajProjeUretimDurumuCommandHandler(uow, new User(), finans, new Roles(),
+                    new AmbalajKritikIslemDenetimi(uow, new Roles(), new User())).Handle(new() { ProjeId = 80, Tamamla = true }, default);
+                Assert.True(tamamla.IsSuccess, tamamla.Error?.Message);
+            }
+            var (kayit, isKaydi) = await GeriAlmaDurumuAsync(options);
+            var (eskiM3, eskiNet, birimFiyat) = (isKaydi.ToplamM3, FinansTutarKurallari.IsNet(isKaydi), isKaydi.BirimFiyatSnapshot);
+            await SandikEniniDegistirAsync(options, 1200);
+
+            var sonuc = await TamamlananOlculeriGuncelleAsync(options);
+
+            Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
+            Assert.Equal(1, sonuc.Value!.GuncellenenKayit);
+            (kayit, isKaydi) = await GeriAlmaDurumuAsync(options);
+            Assert.Equal((1200m, AmbalajUretimDurumu.Tamamlandi, true), (kayit.En, kayit.UretimDurumu, kayit.KaynakSenkronizasyonuKilitliMi));
+            Assert.Equal(kayit.HesaplananToplamM3, isKaydi.ToplamM3);
+            Assert.NotEqual(eskiM3, isKaydi.ToplamM3);
+            Assert.NotEqual(eskiNet, FinansTutarKurallari.IsNet(isKaydi));
+            Assert.Equal((birimFiyat, true, 1200m), (isKaydi.BirimFiyatSnapshot, isKaydi.KaynakAktif, isKaydi.En!.Value));
+            await using (var ara = new AppDbContext(options))
+            {
+                var surumler = await ara.Set<AmbalajUretimGerceklesmesi>().AsNoTracking()
+                    .Where(g => g.AmbalajUretimKaydiId == kayit.Id).OrderBy(g => g.Surum).ToListAsync();
+                Assert.Equal([1, 2], surumler.Select(g => g.Surum));
+                Assert.Equal((1000m, 1200m), (surumler[0].En, surumler[1].En));
+                Assert.Equal(surumler[0].Id, surumler[1].OncekiSurumId);
+                Assert.Equal(kayit.HesaplananToplamM3, surumler[1].NetM3);
+            }
+
+            // İptal edilmiş PO geçmişi: yeni ölçü değişikliği 409, hiçbir şey değişmez.
+            await IptalEdilmisPoEkleAsync(options, isKaydi.Id);
+            await SandikEniniDegistirAsync(options, 1300);
+            var oncekiM3 = isKaydi.ToplamM3;
+
+            var polu = await TamamlananOlculeriGuncelleAsync(options);
+
+            Assert.Equal(409, polu.StatusCode);
+            Assert.Contains("Finans'ta", polu.Error!.Message);
+            (kayit, isKaydi) = await GeriAlmaDurumuAsync(options);
+            Assert.Equal((1200m, oncekiM3), (kayit.En, isKaydi.ToplamM3));
+            await using var verify = new AppDbContext(options);
+            Assert.Equal(2, await verify.Set<AmbalajUretimGerceklesmesi>().CountAsync(g => g.AmbalajUretimKaydiId == kayit.Id));
+        });
+    }
+
+    /// <summary>Proje 80: 3 numaralı Ahşap Kapalı kaynak sandık (801) ve ana ambalaj m³ tarifesi (561 EUR).</summary>
+    private static async Task GeriAlmaProjesiKurAsync(DbContextOptions<AppDbContext> options)
+    {
+        await using var seed = new AppDbContext(options);
+        seed.Projeler.Add(new Proje { Id = 80, ProjeNo = "PA-80", Musteri = "Sentetik" });
+        seed.Sandiklar.Add(new Sandik
+        {
+            Id = 801, ProjeId = 80, SandikNo = "3", Ad = "Radyatör", TipId = (int)SandikTipi.AhsapKapali,
+            Boy = 1400, En = 1000, Yukseklik = 1375
+        });
+        await seed.SaveChangesAsync();
+        await seed.Database.ExecuteSqlRawAsync(
+            "SELECT setval(pg_get_serial_sequence('\"AmbalajUretimKayitlari\"', 'Id'), (SELECT MAX(\"Id\") FROM \"AmbalajUretimKayitlari\"))");
+        seed.ChangeTracker.Clear();
+        await new FinansTestServisleri(seed, new User()).Urun.UrunOlusturAsync(new("ANA-M3", "Ana ambalaj m³",
+            FinansFiyatlandirmaBirimi.Metrekup, true, 0, [new(null, FinansIsTuru.AnaAmbalaj, null, null, null, null)], 561m, "EUR", 20,
+            new DateTime(2026, 1, 1)), default);
+    }
+
+    private static async Task<Result<AmbalajFormSurumuDto>> GeriAlmaFormuAsync(DbContextOptions<AppDbContext> options, bool yeniden)
+    {
+        await using var ctx = new AppDbContext(options);
+        using var uow = new UnitOfWork(ctx, NullLogger<UnitOfWork>.Instance);
+        return await IcSandikFormHandler(ctx, uow).Handle(new AmbalajFormOlusturCommand
+        {
+            ProjeId = 80, KaynakSandikIdleri = [801], YenidenOlustur = yeniden, IdempotencyAnahtari = Guid.NewGuid()
+        }, default);
+    }
+
+    private static async Task<Result<AmbalajProjeUretimDurumuSonucDto>> ProjeUretiminiGeriAlAsync(DbContextOptions<AppDbContext> options)
+    {
+        await using var ctx = new AppDbContext(options);
+        using var uow = new UnitOfWork(ctx, NullLogger<UnitOfWork>.Instance);
+        var finans = new FinansTestServisleri(ctx, new User()).UretimAktarim;
+        MediatR.IRequestHandler<AmbalajProjeUretimiGeriAlCommand, Result<AmbalajProjeUretimDurumuSonucDto>> handler =
+            new AmbalajProjeUretimDurumuCommandHandler(uow, new User(), finans, new Roles(),
+                new AmbalajKritikIslemDenetimi(uow, new Roles(), new User()));
+        return await handler.Handle(new AmbalajProjeUretimiGeriAlCommand { ProjeId = 80, Aciklama = "Sentetik geri alma" }, default);
+    }
+
+    private static async Task<Result<AmbalajTamamlananOlcuGuncellemeSonucDto>> TamamlananOlculeriGuncelleAsync(
+        DbContextOptions<AppDbContext> options)
+    {
+        await using var ctx = new AppDbContext(options);
+        using var uow = new UnitOfWork(ctx, NullLogger<UnitOfWork>.Instance);
+        var finans = new FinansTestServisleri(ctx, new User()).UretimAktarim;
+        return await new AmbalajTamamlananOlculeriGuncelleCommandHandler(uow, new User(), finans, new Roles(),
+                new AmbalajKritikIslemDenetimi(uow, new Roles(), new User()))
+            .Handle(new AmbalajTamamlananOlculeriGuncelleCommand { ProjeId = 80, Gerekce = "Sentetik ölçü düzeltmesi" }, default);
+    }
+
+    /// <summary>801 numaralı kaynak sandığın kaydı ve NET finans kalemi (izlenmeyen, güncel).</summary>
+    private static async Task<(AmbalajUretimKaydi Kayit, FinansIsKaydi IsKaydi)> GeriAlmaDurumuAsync(DbContextOptions<AppDbContext> options)
+    {
+        await using var ctx = new AppDbContext(options);
+        var kayit = await ctx.Set<AmbalajUretimKaydi>().AsNoTracking().SingleAsync(k => k.KaynakKayitId == 801);
+        var akis = kayit.IsAkisKimligi.ToString("D");
+        var isKaydi = await ctx.Set<FinansIsKaydi>().AsNoTracking()
+            .SingleAsync(f => f.KaynakKayitId == akis && f.KaynakBileseni == "NET");
+        return (kayit, isKaydi);
+    }
+
+    private static async Task SandikEniniDegistirAsync(DbContextOptions<AppDbContext> options, decimal en)
+    {
+        await using var ctx = new AppDbContext(options);
+        var sandik = await ctx.Sandiklar.SingleAsync(s => s.Id == 801);
+        sandik.En = en;
+        await ctx.SaveChangesAsync();
+    }
+
+    /// <summary>Finans kalemine iptal edilmiş bir PO kalemi bağlar (fiyat snapshot'ı tarihsel olarak kilitlenir).</summary>
+    private static async Task IptalEdilmisPoEkleAsync(DbContextOptions<AppDbContext> options, int isKaydiId)
+    {
+        await using var ctx = new AppDbContext(options);
+        var isKaydi = await ctx.Set<FinansIsKaydi>().SingleAsync(f => f.Id == isKaydiId);
+        ctx.Add(new FinansSiparis
+        {
+            KayitNo = $"PO-T-{isKaydiId}", PoNumarasi = $"45000{isKaydiId:D5}", ParaBirimi = "EUR",
+            SiparisTarihi = new DateTime(2026, 11, 1), IptalEdildi = true, IptalTarihi = new DateTime(2026, 11, 2),
+            IptalAciklamasi = "Sentetik iptal",
+            Kalemler =
+            {
+                new FinansSiparisKalemi
+                {
+                    FinansIsKaydiId = isKaydi.Id, Adet = 1, M3 = isKaydi.ToplamM3,
+                    FiyatlandirmaBirimiSnapshot = FinansFiyatlandirmaBirimi.Metrekup, BirimFiyatSnapshot = isKaydi.BirimFiyatSnapshot,
+                    ParaBirimiSnapshot = "EUR", KdvOraniSnapshot = 20
+                }
+            }
+        });
+        await ctx.SaveChangesAsync();
+    }
+
+    /// <summary>
     /// Üretim Planı penceresinden eklenen iç sandık gerçek SQL ve gerçek finans aktarımıyla (26.11.2026): Özel Sandıklar
     /// iç sandık kaydı finans kaydı açmaz; üst sandığın formu iç sandığı aynı işlemde aktarır ve İç Sandık Katlanır iş
     /// kaydı tipin adet tarifesiyle (adet × birim fiyat) fiyatlanır. Kaynağı bastırılmış ve seçilmeyen üst sandığın iç
@@ -599,7 +809,7 @@ public sealed class AmbalajUretimV2PostgresTests
                 using var uow = new UnitOfWork(ctx, NullLogger<UnitOfWork>.Instance);
                 var finans = new FinansTestServisleri(ctx, new User()).UretimAktarim;
                 var roller = OrtakRoller.TumIzinler();
-                var sonuc = await new AmbalajBagimsizSandikKaydetCommandHandler(uow, new User(), roller,
+                var sonuc = await new AmbalajBagimsizSandikKaydetCommandHandler(uow, new User(),
                         new AmbalajKaynakSenkronizasyonService(uow, finans), finans, new AmbalajKritikIslemDenetimi(uow, roller, new User()))
                     .Handle(new()
                     {
@@ -615,7 +825,7 @@ public sealed class AmbalajUretimV2PostgresTests
                 await using var ctx = new AppDbContext(options);
                 using var uow = new UnitOfWork(ctx, NullLogger<UnitOfWork>.Instance);
                 var finans = new FinansTestServisleri(ctx, new User()).UretimAktarim;
-                var sonuc = await new AmbalajFormOlusturCommandHandler(uow, new User(), new Roles(), finans,
+                var sonuc = await new AmbalajFormOlusturCommandHandler(uow, new User(), finans,
                     new AmbalajKaynakSenkronizasyonService(uow, finans), new AmbalajFormIslemKilidi(ctx)).Handle(new()
                 {
                     ProjeId = 60, KaynakSandikIdleri = [601], YenidenOlustur = yenidenOlustur, FinansTarihi = finansTarihi,
@@ -850,7 +1060,7 @@ public sealed class AmbalajUretimV2PostgresTests
         using var uow = new UnitOfWork(ctx, NullLogger<UnitOfWork>.Instance);
         var finans = new FinansTestServisleri(ctx, new User()).UretimAktarim;
         var roller = OrtakRoller.TumIzinler();
-        var sonuc = await new AmbalajBagimsizSandikKaydetCommandHandler(uow, new User(), roller,
+        var sonuc = await new AmbalajBagimsizSandikKaydetCommandHandler(uow, new User(),
                 new AmbalajKaynakSenkronizasyonService(uow, finans), finans, new AmbalajKritikIslemDenetimi(uow, roller, new User()))
             .Handle(new()
             {
@@ -864,11 +1074,11 @@ public sealed class AmbalajUretimV2PostgresTests
     private static AmbalajFormOlusturCommandHandler IcSandikFormHandler(AppDbContext ctx, IUnitOfWork uow)
     {
         var finans = new FinansTestServisleri(ctx, new User()).UretimAktarim;
-        return new(uow, new User(), new Roles(), finans, new AmbalajKaynakSenkronizasyonService(uow, finans), new AmbalajFormIslemKilidi(ctx));
+        return new(uow, new User(), finans, new AmbalajKaynakSenkronizasyonService(uow, finans), new AmbalajFormIslemKilidi(ctx));
     }
 
     private static AmbalajFormOlusturCommandHandler Handler(AppDbContext ctx, IUnitOfWork uow, bool fail = false) =>
-        new(uow, new User(), new Roles(), new Finans(fail), islemKilidi: new AmbalajFormIslemKilidi(ctx));
+        new(uow, new User(), new Finans(fail), islemKilidi: new AmbalajFormIslemKilidi(ctx));
 
     private static async Task WithDatabase(Func<DbContextOptions<AppDbContext>, Task> test)
     {

@@ -758,6 +758,125 @@ public class ServerAuthorizationRegressionTests
     }
 
     /// <summary>
+    /// Grid'den kalite onayı (C-23): madde sonucu, onay ve onay kaldırma sandığın gerçek proje tipinin Grid okuma izni ile
+    /// grid-sandik-kalite-onayi W'yi birlikte ister. Yalnız Grid izni, yalnız yeni izin, 3K kalite izni (sandik-kalite-onayi)
+    /// ya da başka tipin Grid izni açmaz. Proje tipi kayıttan okunur.
+    /// </summary>
+    [Theory]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.GridModulu, YetkiTipi.R, YetkiKodlari.Sandik.GridSandikKaliteOnayi, YetkiTipi.W, true)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.GridModulu, YetkiTipi.W, YetkiKodlari.Sandik.GridSandikKaliteOnayi, YetkiTipi.W, true)]
+    [InlineData(ProjeTipi.Saha, YetkiKodlari.Saha.GridModulu, YetkiTipi.R, YetkiKodlari.Sandik.GridSandikKaliteOnayi, YetkiTipi.W, true)]
+    [InlineData(ProjeTipi.Yedek, YetkiKodlari.Yedek.GridModulu, YetkiTipi.R, YetkiKodlari.Sandik.GridSandikKaliteOnayi, YetkiTipi.W, true)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.GridModulu, YetkiTipi.W, null, null, false)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.GridModulu, YetkiTipi.W, YetkiKodlari.Sandik.GridSandikKaliteOnayi, YetkiTipi.R, false)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.GridSandikKaliteOnayi, YetkiTipi.W, null, null, false)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.GridModulu, YetkiTipi.W, YetkiKodlari.Sandik.KaliteOnayi, YetkiTipi.W, false)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.GridModulu, YetkiTipi.W, YetkiKodlari.Sandik.GridSandikKapat, YetkiTipi.W, false)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.UcKModulu, YetkiTipi.W, YetkiKodlari.Sandik.GridSandikKaliteOnayi, YetkiTipi.W, false)]
+    [InlineData(ProjeTipi.Saha, YetkiKodlari.Sandik.GridModulu, YetkiTipi.W, YetkiKodlari.Sandik.GridSandikKaliteOnayi, YetkiTipi.W, false)]
+    public async Task GridSandikKalite_KomutlarTipinGridOkumaIzniVeGridKaliteIzniniBirlikteIster(
+        ProjeTipi tip, string menu, YetkiTipi seviye, string? ekMenu, YetkiTipi? ekSeviye, bool izinli)
+    {
+        var fixture = new Fixture(menu, seviye, ekMenu: ekMenu, ekSeviye: ekSeviye);
+        fixture.Seed(tip);
+
+        var sonuclar = new[]
+        {
+            await fixture.Run(new GridSandikKaliteMaddesiIsaretleCommand
+                { ProjeId = 10, SandikId = 40, MaddeTanimId = 1, Sonuc = SandikKaliteMaddeSonucu.Uygun }),
+            await fixture.Run(new GridSandikKaliteOnaylaCommand { ProjeId = 10, SandikId = 40 }),
+            await fixture.Run(new GridSandikKaliteOnayiKaldirCommand { ProjeId = 10, SandikId = 40, Gerekce = "Kapak hasarlı" })
+        };
+
+        Assert.All(sonuclar, s =>
+        {
+            if (izinli) Assert.True(s.IsSuccess, s.Error?.Message);
+            else Assert.Equal(403, s.StatusCode);
+        });
+        Assert.Equal(izinli ? 3 : 0, fixture.Executed);
+        if (izinli)
+        {
+            Assert.Contains(fixture.Roles.Calls, c => c == (YetkiKodlari.Sandik.GridSandikKaliteOnayi, YetkiTipi.W));
+            // 3K kalite izni Grid uçlarında sorulmaz.
+            Assert.DoesNotContain(fixture.Roles.Calls, c => c.Menu == YetkiKodlari.Sandik.KaliteOnayi);
+        }
+    }
+
+    /// <summary>
+    /// Grid kalite penceresi verisi ve geçmişi (C-23) yalnız sandığın gerçek proje tipinin Grid okuma iznini ister;
+    /// grid-sandik-kalite-onayi istenmez. Yalnız yeni izin, 3K izni ya da başka tipin Grid izni açmaz.
+    /// </summary>
+    [Theory]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.GridModulu, YetkiTipi.R, true)]
+    [InlineData(ProjeTipi.Saha, YetkiKodlari.Saha.GridModulu, YetkiTipi.R, true)]
+    [InlineData(ProjeTipi.Yedek, YetkiKodlari.Yedek.GridModulu, YetkiTipi.R, true)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.GridSandikKaliteOnayi, YetkiTipi.W, false)]
+    [InlineData(ProjeTipi.Normal, YetkiKodlari.Sandik.UcKModulu, YetkiTipi.W, false)]
+    [InlineData(ProjeTipi.Saha, YetkiKodlari.Sandik.GridModulu, YetkiTipi.W, false)]
+    public async Task GridSandikKalite_SorgularYalnizTipinGridOkumaIzniniIster(
+        ProjeTipi tip, string menu, YetkiTipi seviye, bool izinli)
+    {
+        var fixture = new Fixture(menu, seviye);
+        fixture.Seed(tip);
+
+        var sonuclar = new[]
+        {
+            await fixture.Run(new GetGridSandikKaliteKontrolQuery { ProjeId = 10, SandikId = 40 }),
+            await fixture.Run(new GetGridSandikKaliteOnayGecmisiQuery { ProjeId = 10, SandikId = 40 })
+        };
+
+        Assert.All(sonuclar, s =>
+        {
+            if (izinli) Assert.True(s.IsSuccess, s.Error?.Message);
+            else Assert.Equal(403, s.StatusCode);
+        });
+        Assert.Equal(izinli ? 2 : 0, fixture.Executed);
+        Assert.DoesNotContain(fixture.Roles.Calls, c => c.Menu == YetkiKodlari.Sandik.GridSandikKaliteOnayi);
+    }
+
+    /// <summary>
+    /// 3K kalite uçlarının izni değişmez (C-23): Grid izni ile Grid kalite izni birlikte de 3K kalite komutlarını ve
+    /// pencere verisini açmaz.
+    /// </summary>
+    [Fact]
+    public async Task GridSandikKaliteIzni_3KKaliteUclariniAcmaz()
+    {
+        var fixture = new Fixture(YetkiKodlari.Sandik.GridModulu, YetkiTipi.W,
+            ekMenu: YetkiKodlari.Sandik.GridSandikKaliteOnayi, ekSeviye: YetkiTipi.W);
+        fixture.Seed(ProjeTipi.Normal);
+
+        var sonuclar = new[]
+        {
+            await fixture.Run(new SandikKaliteOnaylaCommand { SandikId = 40 }),
+            await fixture.Run(new TopluSandikKaliteOnaylaCommand { ProjeId = 10, SandikIds = [40] }),
+            await fixture.Run(new SandikKaliteOnayiKaldirCommand { SandikId = 40, Gerekce = "Kapak hasarlı" }),
+            await fixture.Run(new SandikKaliteMaddesiIsaretleCommand { SandikId = 40, MaddeTanimId = 1, Sonuc = SandikKaliteMaddeSonucu.Uygun }),
+            await fixture.Run(new GetSandikKaliteKontrolQuery { SandikId = 40 }),
+            await fixture.Run(new GetSandikKaliteOnayGecmisiQuery { SandikId = 40 })
+        };
+
+        Assert.All(sonuclar, s => Assert.Equal(403, s.StatusCode));
+        Assert.Equal(0, fixture.Executed);
+    }
+
+    [Fact]
+    public async Task GridSandikKalite_RotadakiProjeBaskaProjeninSandiginiYetkilendiremez()
+    {
+        var fixture = new Fixture(YetkiKodlari.Sandik.GridModulu, YetkiTipi.W,
+            ekMenu: YetkiKodlari.Sandik.GridSandikKaliteOnayi, ekSeviye: YetkiTipi.W);
+        fixture.Seed(ProjeTipi.Normal);
+        fixture.Uow.Repo<Proje>().Rows.Add(new() { Id = 11, ProjeTipiId = (int)ProjeTipi.Normal });
+
+        Assert.Equal(403, (await fixture.Run(new GridSandikKaliteOnaylaCommand { ProjeId = 11, SandikId = 40 })).StatusCode);
+        Assert.Equal(403, (await fixture.Run(new GridSandikKaliteOnayiKaldirCommand { ProjeId = 11, SandikId = 40, Gerekce = "x" })).StatusCode);
+        Assert.Equal(403, (await fixture.Run(new GridSandikKaliteMaddesiIsaretleCommand { ProjeId = 11, SandikId = 40, MaddeTanimId = 1 })).StatusCode);
+        Assert.Equal(403, (await fixture.Run(new GetGridSandikKaliteKontrolQuery { ProjeId = 11, SandikId = 40 })).StatusCode);
+        Assert.Equal(403, (await fixture.Run(new GetGridSandikKaliteOnayGecmisiQuery { ProjeId = 11, SandikId = 40 })).StatusCode);
+        Assert.Equal(403, (await fixture.Run(new GridSandikKaliteOnaylaCommand { ProjeId = 10, SandikId = 999 })).StatusCode);
+        Assert.Equal(0, fixture.Executed);
+    }
+
+    /// <summary>
     /// Sandık malzeme kullanımı (C-19): listeyi görmek ve proje malzeme raporu sandığın/projenin gerçek tipinin 3K/sandık
     /// okuma izni ile sandik-malzeme-kullanimi R'yi birlikte ister; kaydetme aynı tip iznini ve malzeme W'sini ister. Yalnız
     /// malzeme izni, Grid izni ya da başka tipin izni açmaz. Proje tipi kayıttan okunur.

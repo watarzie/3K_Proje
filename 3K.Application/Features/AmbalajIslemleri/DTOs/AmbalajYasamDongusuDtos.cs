@@ -7,8 +7,23 @@ namespace _3K.Application.Features.AmbalajIslemleri.DTOs;
 public sealed record AmbalajProjeUretimDurumuSonucDto(int ProjeId, int DegisenKayit, AmbalajUretimDurumu ProjeDurumu);
 
 /// <summary>
-/// Proje tamamlamayı engelleyen sandık; 409 yanıtının <c>issues</c> listesinde döner. <see cref="Neden"/>:
-/// <c>FormYok</c>, <c>UretimeAlinmadi</c> veya <c>OlcuEksik</c>. Ekran satırı <see cref="KayitId"/> ya da
+/// Tamamlanan ölçüleri sandıktan güncelleme sonucu (A8): incelenen tamamlanmış kaynaklı kayıt sayısı, güncellenen
+/// kayıtlar ve kullanıcı mesajı. Hiçbir kayıt değişmediyse <see cref="GuncellenenKayit"/> 0'dır ve hiçbir şey yazılmaz.
+/// <see cref="FinanstaElleMiktarliSandikNolari"/>: güncellenen sandıklardan finans kalemi Finans'ta elle miktarlı ya da
+/// elle hacimli olduğu için m³'ü Finans'ta güncellenmeyenler (ölçüleri Ambalaj'da yine güncellenir).
+/// </summary>
+public sealed record AmbalajTamamlananOlcuGuncellemeSonucDto(
+    int ProjeId,
+    int IncelenenKayit,
+    int GuncellenenKayit,
+    IReadOnlyList<string> GuncellenenSandikNolari,
+    IReadOnlyList<string> FinanstaElleMiktarliSandikNolari,
+    string Mesaj);
+
+/// <summary>
+/// Proje tamamlamayı ya da üretimi geri almayı engelleyen sandık; 409 yanıtının <c>issues</c> listesinde döner.
+/// <see cref="Neden"/>: tamamlamada <c>FormYok</c>, <c>UretimeAlinmadi</c>, <c>OlcuEksik</c> veya
+/// <c>FinansaAktarilmadi</c>; geri almada <c>Tamamlandi</c> veya <c>PoGecmisi</c>. Ekran satırı <see cref="KayitId"/> ya da
 /// <see cref="KaynakSandikId"/> ile eşler; özel sandık plan çekmecesinde değil Özel Sandıklar listesindedir.
 /// </summary>
 public sealed record AmbalajTamamlamaEngeliDto(
@@ -51,8 +66,6 @@ public sealed class AmbalajGerceklesenRaporDto
     public DateTime Baslangic { get; set; }
     public DateTime Bitis { get; set; }
     public string M3Tanimi { get; set; } = "İşlenen m³ net ahşap üretimidir; sarf ve sarf dahil toplam ayrı gösterilir.";
-    public bool M3Gorunur { get; set; }
-    public bool SarfGorunur { get; set; }
     public int TarihiBelirsizEskiKayitSayisi { get; set; }
     public IReadOnlyList<AmbalajGerceklesmeDto> Kayitlar { get; set; } = [];
     public AmbalajGerceklesmeOzetDto Toplam { get; set; } = new("Toplam", 0, null, null, null);

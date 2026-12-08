@@ -10,6 +10,14 @@ public sealed record GridIrsaliyesizKayit(int KayitId, decimal Miktar);
 public sealed record GridIrsaliyeKalemi(int CekiSatiriId, decimal Miktar);
 
 /// <summary>
+/// İrsaliyeye bağlanacak irsaliyesiz sevk kaydı ve bu irsaliyede gidecek miktar. Miktar kaydın miktarına eşitse kayıt
+/// bugünkü gibi olduğu gibi bağlanır; azsa gönderilmeyen kısmın sevki geri alınır ve Grid'de bekler: kaydın miktarı seçilen
+/// miktara, satırın aktif sevk partisi gönderilmeyen miktar kadar iner (GN-43). Miktarsız eski seçim (<c>kayitIdler</c>)
+/// kaydın tamamıdır.
+/// </summary>
+public sealed record GridIrsaliyeKayitSecimi(int KayitId, decimal Miktar);
+
+/// <summary>
 /// İrsaliye isteğinde satır ya da kayıt bazında engel (hata gövdesinin <c>issues</c> listesi): hangi çeki satırı ya da
 /// hangi irsaliyesiz sevk kaydı neden giremiyor. İkisinden biri doludur.
 /// </summary>

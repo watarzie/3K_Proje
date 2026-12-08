@@ -311,11 +311,11 @@ public sealed class AmbalajPlanIcSandikFormTests
     }
 
     /// <summary>
-    /// Plan kaydetme ve ambalaj kararı yanıtları plan sorgusuyla aynı durum görünürlüğünü uygular: Üretimde görme izni
-    /// olmayan rol o durumdaki kalemi ve iç sandığı yanıtta almaz; tüm izinli rolde ikisi de gelir.
+    /// Durum görünürlüğü izni kalktı: plan kaydetme ve ambalaj kararı yanıtları Üretim sekmesini görene her durumdaki
+    /// kalemi ve iç sandığı (üretimdekiler dahil) döndürür.
     /// </summary>
     [Fact]
-    public async Task PlanKaydetVeKarar_DurumIzniOlmayanaUretimdekiKalemVeIcSandikGelmez()
+    public async Task PlanKaydetVeKarar_YanitUretimdekiKalemVeIcSandigiIcerir()
     {
         var o = await Ortam.HazirAsync();
         var uretimdeIc = (await o.IcEkleAsync(UstSandikId, 1, 2)).Value!.Id;
@@ -323,39 +323,29 @@ public sealed class AmbalajPlanIcSandikFormTests
         Assert.True((await o.FormAsync([o.Plan(UstSandikId).Id])).IsSuccess);
         Assert.Equal(AmbalajUretimDurumu.Uretimde, o.Kayit(uretimdeIc).UretimDurumu);
         var secili = new[] { UstSandikId, DigerUstSandikId }.Where(id => o.Plan(id).UretimeAlindi).ToList();
-        var kisitli = OrtakRoller.Haric(_3K.Core.Constants.YetkiKodlari.Ambalaj.UretimdeGoruntule);
 
-        foreach (var (roller, gorunur) in new[] { (kisitli, false), (o.Roller, true) })
+        var plan = await o.PlanKaydetAsync(o.Roller, secili);
+        var karar = await o.KarariKaydetAsync(o.Roller, DigerUstSandikId, o.Plan(DigerUstSandikId).AmbalajaDahil);
+        foreach (var yanit in new[] { plan, karar })
         {
-            var plan = await o.PlanKaydetAsync(roller, secili);
-            var karar = await o.KarariKaydetAsync(roller, DigerUstSandikId, o.Plan(DigerUstSandikId).AmbalajaDahil);
-            foreach (var yanit in new[] { plan, karar })
-            {
-                Assert.True(yanit.IsSuccess, yanit.Error?.Message);
-                Assert.Equal(gorunur, yanit.Value!.Kalemler.Any(k => k.KaynakSandikId == UstSandikId));
-                Assert.Equal(gorunur, yanit.Value.IcSandiklar!.Any(x => x.Id == uretimdeIc));
-                Assert.Contains(yanit.Value.IcSandiklar!, x => x.Id == bekleyenIc);
-                Assert.Contains(yanit.Value.Kalemler, k => k.KaynakSandikId == DigerUstSandikId);
-            }
+            Assert.True(yanit.IsSuccess, yanit.Error?.Message);
+            Assert.Contains(yanit.Value!.Kalemler, k => k.KaynakSandikId == UstSandikId);
+            Assert.Contains(yanit.Value.IcSandiklar!, x => x.Id == uretimdeIc);
+            Assert.Contains(yanit.Value.IcSandiklar!, x => x.Id == bekleyenIc);
+            Assert.Contains(yanit.Value.Kalemler, k => k.KaynakSandikId == DigerUstSandikId);
         }
     }
 
     [Fact]
-    public async Task PlanSorgusu_OlcuVeM3IzniOlmayanaIcSandikOlcusuGitmez()
+    public async Task PlanSorgusu_IcSandikOlcusuMaskesizGelir()
     {
         var o = await Ortam.HazirAsync();
         Assert.True((await o.IcEkleAsync(UstSandikId, 1, 2)).IsSuccess);
 
-        var tum = (await o.PlanAsync()).Value!;
-        var kisitli = (await o.PlanAsync(OrtakRoller.Haric(
-            _3K.Core.Constants.YetkiKodlari.Ambalaj.OlcuGoruntule, _3K.Core.Constants.YetkiKodlari.Ambalaj.M3Goruntule))).Value!;
+        var plan = (await o.PlanAsync()).Value!;
 
-        Assert.Equal((800m, 400m, 350m), (Assert.Single(tum.IcSandiklar!).Boy, tum.IcSandiklar![0].En, tum.IcSandiklar[0].Yukseklik));
-        var ic = Assert.Single(kisitli.IcSandiklar!);
-        Assert.Null(ic.Boy);
-        Assert.Null(ic.En);
-        Assert.Null(ic.Yukseklik);
-        Assert.Null(ic.HacimM3);
+        var ic = Assert.Single(plan.IcSandiklar!);
+        Assert.Equal((800m, 400m, 350m), (ic.Boy, ic.En, ic.Yukseklik));
         Assert.Equal(("15.1", 2), (ic.SandikNo, ic.Adet));
     }
 
@@ -405,7 +395,7 @@ public sealed class AmbalajPlanIcSandikFormTests
         public Task<Result<AmbalajBagimsizSandikDto>> IcEkleAsync(int ustSandikId, int sablonId, int adet)
         {
             var sablon = Uow.Repo<AmbalajIcSandikSablonu>().Rows.Single(s => s.Id == sablonId);
-            return new AmbalajBagimsizSandikKaydetCommandHandler(Uow, User, Roller, Senkronizasyon(), Finans,
+            return new AmbalajBagimsizSandikKaydetCommandHandler(Uow, User, Senkronizasyon(), Finans,
                     new AmbalajKritikIslemDenetimi(Uow, Roller, User))
                 .Handle(new AmbalajBagimsizSandikKaydetCommand
                 {
@@ -416,7 +406,7 @@ public sealed class AmbalajPlanIcSandikFormTests
         }
 
         public Task<Result<AmbalajFormSurumuDto>> FormAsync(List<int> kayitIdleri, bool yenidenOlustur = false, Guid? anahtar = null) =>
-            new AmbalajFormOlusturCommandHandler(Uow, User, Roller, Finans).Handle(new AmbalajFormOlusturCommand
+            new AmbalajFormOlusturCommandHandler(Uow, User, Finans).Handle(new AmbalajFormOlusturCommand
             {
                 ProjeId = 10, KayitIdleri = kayitIdleri, YenidenOlustur = yenidenOlustur, FinansTarihi = FormFinansTarihi,
                 IdempotencyAnahtari = anahtar ?? Guid.NewGuid()
@@ -426,15 +416,15 @@ public sealed class AmbalajPlanIcSandikFormTests
             new AmbalajOzelSandikFinansCommandHandler(Uow, User, Roller, Finans, new AmbalajKritikIslemDenetimi(Uow, Roller, User))
                 .Handle(new AmbalajOzelSandikFinansCommand { SandikId = id, Aktar = aktar }, default);
 
-        public Task<Result<AmbalajPlanlamaPlanDto>> PlanAsync(IRolService? roller = null) =>
-            new GetAmbalajPlanlamaPlanQueryHandler(Uow, roller ?? Roller, User).Handle(new GetAmbalajPlanlamaPlanQuery { ProjeId = 10 }, default);
+        public Task<Result<AmbalajPlanlamaPlanDto>> PlanAsync() =>
+            new GetAmbalajPlanlamaPlanQueryHandler(Uow).Handle(new GetAmbalajPlanlamaPlanQuery { ProjeId = 10 }, default);
 
         public Task<Result<AmbalajPlanlamaPlanDto>> PlanKaydetAsync(IRolService roller, IReadOnlyList<int> seciliKaynakSandikIds) =>
-            new AmbalajPlanKaydetCommandHandler(Uow, User, roller, Senkronizasyon(), Finans, new AmbalajKritikIslemDenetimi(Uow, roller, User))
+            new AmbalajPlanKaydetCommandHandler(Uow, User, Senkronizasyon(), Finans, new AmbalajKritikIslemDenetimi(Uow, roller, User))
                 .Handle(new AmbalajPlanKaydetCommand { ProjeId = 10, Grup = 1, SeciliKaynakSandikIds = seciliKaynakSandikIds }, default);
 
         public Task<Result<AmbalajPlanlamaPlanDto>> KarariKaydetAsync(IRolService roller, int sandikId, bool dahil) =>
-            new AmbalajKarariKaydetCommandHandler(Uow, User, roller, Senkronizasyon(), Finans, new AmbalajKritikIslemDenetimi(Uow, roller, User))
+            new AmbalajKarariKaydetCommandHandler(Uow, User, Senkronizasyon(), Finans, new AmbalajKritikIslemDenetimi(Uow, roller, User))
                 .Handle(new AmbalajKarariKaydetCommand { SandikId = sandikId, AmbalajaDahilMi = dahil }, default);
 
         public (int Kaydetme, int Hareket, int Form, int FinansCagrisi) Sayilar() =>

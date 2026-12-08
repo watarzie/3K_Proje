@@ -7,8 +7,9 @@ using _3K.Core.Models;
 namespace _3K.Application.Features.UcKIslemleri.Queries
 {
     /// <summary>
-    /// 3K Sahası görünümü, ürünler: 3K'da bulunan (3K'daki miktarı pozitif, <see cref="UcKSorgulari.UcKMevcutIfadesi"/>)
-    /// ve sevk edilmemiş çeki satırları, proje tipinden bağımsız tek listede. Sevk kilidi Grid Sahası ile ortaktır
+    /// 3K Sahası görünümü, ürünler: 3K Sahası'nda bulunan (Kapandı sandığa konan düşüldükten sonra miktarı pozitif,
+    /// <see cref="UcKSorgulari.SahadaGorunurIfadesi"/>; tahsissiz satırın sandığı Kapandı ise görünmez) ve sevk edilmemiş
+    /// çeki satırları, proje tipinden bağımsız tek listede. Sevk kilidi Grid Sahası ile ortaktır
     /// (<see cref="GridSorgulari.SevkKilidiDisinda"/>; satır bazlıdır, bölünmüş satırın bir parçası sevkliyse satır düşer).
     /// "sandik-disi" kapsamı sandık dışında miktarı kalanları gösterir. Salt okunurdur; ekran kodu
     /// <c>uck-saha-gorunumu</c> R, proje bağlamı yoktur.

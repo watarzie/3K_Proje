@@ -367,7 +367,7 @@ public sealed class AmbalajSandikTipiVeTamamlamaTests
         Assert.True((await f.OzelSandikHandler().Handle(OzelSandik(tur: 4, sandikNo: "2"), default)).IsSuccess);
         var aktarilan = f.Kayitlar.Single(k => k.SandikNo == "2");
         Assert.True((await f.OzelFinansHandler().Handle(new() { SandikId = aktarilan.Id }, default)).IsSuccess);
-        var liste = new GetAmbalajBagimsizSandiklarQueryHandler(f.Uow, f.Roller, f.User);
+        var liste = new GetAmbalajBagimsizSandiklarQueryHandler(f.Uow);
 
         var bekleyen = (await liste.Handle(new() { FinansDurumu = "bekleyen" }, default)).Value!;
         var aktarilanlar = (await liste.Handle(new() { FinansDurumu = "aktarilan" }, default)).Value!;
@@ -381,7 +381,7 @@ public sealed class AmbalajSandikTipiVeTamamlamaTests
         Assert.Null(Assert.Single(bekleyen.Items).FinansaAktarimTarihi);
         Assert.False((await liste.Handle(new() { FinansDurumu = "yanlis" }, default)).IsSuccess);
 
-        var gecmisHandler = new GetAmbalajKayitGecmisiQueryHandler(f.Uow, f.Roller, f.User);
+        var gecmisHandler = new GetAmbalajKayitGecmisiQueryHandler(f.Uow, OrtakRoller.TumIzinler(), new OrtakUser());
         var gecmis = (await gecmisHandler.Handle(new() { KayitId = aktarilan.Id }, default)).Value!;
         Assert.Equal((AmbalajOzelSandikFinansCommandHandler.AktarimIslemi, "Ayşe Planlama"), (gecmis[0].Islem, gecmis[0].Kullanici));
         Assert.Contains(gecmis[0].Degisiklikler, d => d.Alan == "Üretime alındı / finansa aktarıldı" && d.EskiDeger == "Hayır" && d.YeniDeger == "Evet");
@@ -393,11 +393,11 @@ public sealed class AmbalajSandikTipiVeTamamlamaTests
     }
 
     /// <summary>
-    /// Geçmiş, listedeki alan maskesiyle aynı izinleri uygular: ölçü/m³ izni olmayan kullanıcı o alanların eski/yeni
-    /// değerlerini geçmişte de göremez; kaydın üretim durumunu göremeyen kullanıcı geçmişi hiç göremez (404).
+    /// Alan maskesi ve durum görünürlüğü izni kalktı: geçmişi gören, ölçü ve m³ değişikliklerini de görür; kayıt hangi
+    /// durumda olursa olsun geçmiş döner.
     /// </summary>
     [Fact]
-    public async Task Ozel_sandik_gecmisi_olcu_ve_m3_iznine_gore_alan_gizler_gorulemeyen_durumda_404_doner()
+    public async Task Ozel_sandik_gecmisi_olcu_ve_m3_alanlarini_maskesiz_gosterir()
     {
         var f = new Fixture(OrtakRoller.TumIzinler(), ProjeTipi.Saha);
         Assert.True((await f.OzelSandikHandler().Handle(OzelSandik(tur: 4), default)).IsSuccess);
@@ -406,19 +406,10 @@ public sealed class AmbalajSandikTipiVeTamamlamaTests
         static IEnumerable<string> Alanlar(IReadOnlyList<AmbalajKayitGecmisiDto> gecmis) =>
             gecmis.SelectMany(o => o.Degisiklikler).Select(d => d.Alan);
 
-        var tum = (await new GetAmbalajKayitGecmisiQueryHandler(f.Uow, f.Roller, f.User).Handle(new() { KayitId = kayit.Id }, default)).Value!;
+        var tum = (await new GetAmbalajKayitGecmisiQueryHandler(f.Uow, OrtakRoller.TumIzinler(), new OrtakUser()).Handle(new() { KayitId = kayit.Id }, default)).Value!;
         Assert.All(olcuAlanlari, alan => Assert.Contains(alan, Alanlar(tum)));
-
-        var olcusuz = OrtakRoller.Haric(YetkiKodlari.Ambalaj.OlcuGoruntule, YetkiKodlari.Ambalaj.M3Goruntule);
-        var kisitli = (await new GetAmbalajKayitGecmisiQueryHandler(f.Uow, olcusuz, f.User).Handle(new() { KayitId = kayit.Id }, default)).Value!;
-        Assert.NotEmpty(kisitli);
-        Assert.All(olcuAlanlari, alan => Assert.DoesNotContain(alan, Alanlar(kisitli)));
-        Assert.DoesNotContain(Alanlar(kisitli), alan => alan.Contains("m³", StringComparison.Ordinal));
-        Assert.Contains("Sandık no", Alanlar(kisitli));
-
-        // Kayıt Planlandı: bekleyen kayıtları göremeyen kullanıcı için geçmiş yoktur.
-        var bekleyenKapali = OrtakRoller.Haric(YetkiKodlari.Ambalaj.BekleyenGoruntule);
-        Assert.Equal(404, (await new GetAmbalajKayitGecmisiQueryHandler(f.Uow, bekleyenKapali, f.User).Handle(new() { KayitId = kayit.Id }, default)).StatusCode);
+        Assert.Contains("Sandık no", Alanlar(tum));
+        Assert.Equal(AmbalajUretimDurumu.Planlandi, kayit.UretimDurumu);
     }
 
     [Fact]
@@ -613,11 +604,14 @@ public sealed class AmbalajSandikTipiVeTamamlamaTests
         Assert.Empty(f.Finans.Modeller);
     }
 
-    /// <summary>Kaynak kayda müdahale izni olmayan kullanıcıya engel listesinden önce 403 döner; kayıt değişmez.</summary>
+    /// <summary>
+    /// Kaynak kayda müdahale Üretim sekmesi W'sindedir; handler bu izni (pipeline'a ek olarak) kayıt bazında da arar ve
+    /// izin yoksa engel listesinden önce 403 döner; kayıt değişmez.
+    /// </summary>
     [Fact]
     public async Task A2_Kaynak_kayda_mudahale_izni_yoksa_proje_tamamlama_403_doner()
     {
-        var f = new Fixture(OrtakRoller.Haric(YetkiKodlari.Ambalaj.KaynakMudahalesi));
+        var f = new Fixture(OrtakRoller.Haric(YetkiKodlari.Ambalaj.SekmeUretim));
         f.KaynakSandik(101, "1", SandikTipi.AhsapKapali, PlanBaslangici.AddDays(-1));
         var kaynakli = f.UretimdeFormlu(f.SenkronKaydi(101, PlanBaslangici));
         f.FormluKayit(5, AmbalajUretimDurumu.Uretimde, formEkle: false);
@@ -832,21 +826,21 @@ public sealed class AmbalajSandikTipiVeTamamlamaTests
         public List<AmbalajUretimKaydi> Kayitlar => Uow.Repo<AmbalajUretimKaydi>().Rows;
 
         public AmbalajBagimsizSandikKaydetCommandHandler OzelSandikHandler() =>
-            new(Uow, User, Roller, new AmbalajKaynakSenkronizasyonService(Uow, Finans), Finans, Denetim);
+            new(Uow, User, new AmbalajKaynakSenkronizasyonService(Uow, Finans), Finans, Denetim);
 
         public AmbalajProjeUretimDurumuCommandHandler ProjeHandler() => new(Uow, User, Finans, Roller, Denetim);
 
         public AmbalajOzelSandikFinansCommandHandler OzelFinansHandler() => new(Uow, User, Roller, Finans, Denetim);
 
-        public GetAmbalajIlaveSandikAdaylariQueryHandler IlaveAdaylariHandler() => new(Uow, Roller, User);
+        public GetAmbalajIlaveSandikAdaylariQueryHandler IlaveAdaylariHandler() => new(Uow);
 
         public AmbalajKarariKaydetCommandHandler KararHandler() =>
-            new(Uow, User, Roller, new AmbalajKaynakSenkronizasyonService(Uow, Finans), Finans, Denetim);
+            new(Uow, User, new AmbalajKaynakSenkronizasyonService(Uow, Finans), Finans, Denetim);
 
         /// <summary>Plan çekmecesinin gördüğü plan (normal proje 10).</summary>
         public async Task<AmbalajPlanlamaPlanDto> Plan()
         {
-            var plan = await new GetAmbalajPlanlamaPlanQueryHandler(Uow, Roller, User)
+            var plan = await new GetAmbalajPlanlamaPlanQueryHandler(Uow)
                 .Handle(new GetAmbalajPlanlamaPlanQuery { ProjeId = 10 }, default);
             Assert.True(plan.IsSuccess, plan.Error?.Message);
             return plan.Value!;

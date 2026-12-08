@@ -74,6 +74,11 @@ namespace _3K.Application.Features.GridIslemleri.DTOs
         /// konur. Yeni sevki engelli satır da bu kayıtlarla irsaliyeye girebilir.
         /// </summary>
         public IReadOnlyList<int> IrsaliyesizKayitIdler { get; init; } = [];
+        /// <summary>
+        /// Aynı irsaliyesiz kayıtlar miktarlarıyla (kimlik sırasıyla): irsaliye isteğinin <c>kayitlar</c>'ında kayıttan en çok
+        /// bu miktar seçilebilir; daha azı seçilirse gönderilmeyen kısmın sevki geri alınır ve Grid'de bekler (GN-43).
+        /// </summary>
+        public IReadOnlyList<GridIrsaliyesizKayit> IrsaliyesizKayitlar { get; init; } = [];
         /// <summary>Satırın aktif partisinin etkin kayıtları (Grid/3K ürün listeleriyle aynı model).</summary>
         public IReadOnlyList<GridSatirSeferi> AktifSevkSeferleri { get; init; } = [];
     }

@@ -10,8 +10,9 @@ using _3K.Core.Models;
 namespace _3K.Application.Features.UcKIslemleri.Queries
 {
     /// <summary>
-    /// 3K'da bulunan ürünleri veritabanında süzer, sıralar ve sayfalar (3K'daki, sandığa konan ve sandık dışındaki miktar
-    /// <see cref="UcKSorgulari"/> ile SQL'de hesaplanır). Sevk kilidi dışlaması Grid iş listesi ve Grid Sahası ile ortaktır;
+    /// 3K'da bulunan ürünleri veritabanında süzer, sıralar ve sayfalar (3K Sahası'ndaki, sandığa konan ve sandık dışındaki
+    /// miktar <see cref="UcKSorgulari"/> ile SQL'de hesaplanır; Kapandı sandığa konan düşülür, tahsissiz satırın sandığı
+    /// Kapandı ise satır görünmez). Sevk kilidi dışlaması Grid iş listesi ve Grid Sahası ile ortaktır;
     /// aktif saha aktarımlı normal kök satır düşmez, rozetle işaretlenir. Son karşılamanın tarihi ve personeli yalnız
     /// sayfadaki satırlar için hareket geçmişinden okunur (karşılama tarihi saklanmaz); son karşılamaya göre sıralama ve
     /// tarih süzgeci ise gruplanmış son tarih sol birleştirilerek SQL'de yapılır. Özet arama ve süzgeçlerden bağımsızdır.
@@ -37,16 +38,16 @@ namespace _3K.Application.Features.UcKIslemleri.Queries
             var mevcut = queryExecutor.AsNoTracking(
                 GridSorgulari.SevkKilidiDisinda(unitOfWork.GetRepository<CekiSatiri>().Queryable())
                     .Gorunenler(gorunurKapsam)
-                    .Where(UcKSorgulari.MevcutPozitifIfadesi));
+                    .Where(UcKSorgulari.SahadaGorunurIfadesi));
 
             // Özet tek satırlık toplama sorgusuyla veritabanında hesaplanır (kapsam büyüdükçe satırlar belleğe taşınmaz);
             // boş kümede grup oluşmaz, özet sıfırdır.
             var ozet = (await queryExecutor.ToListAsync(
                 mevcut
-                    .Select(UcKSorgulari.MiktarlarIle((cs, ucKMevcut, konan, sandikDisi) => new OzetSatiri
+                    .Select(UcKSorgulari.MiktarlarIle((cs, sahadaki, konan, sandikDisi, kapali) => new OzetSatiri
                     {
                         ProjeId = cs.Ceki.ProjeId,
-                        UcKMevcut = ucKMevcut,
+                        UcKMevcut = sahadaki,
                         SandikDisi = sandikDisi
                     }))
                     .GroupBy(_ => 1)
@@ -91,7 +92,7 @@ namespace _3K.Application.Features.UcKIslemleri.Queries
             }
             var satirlar = await queryExecutor.ToListAsync(
                 sayfaSorgusu
-                    .Select(UcKSorgulari.MiktarlarIle((cs, ucKMevcut, konan, sandikDisi) => new UrunSatiri
+                    .Select(UcKSorgulari.MiktarlarIle((cs, sahadaki, konan, sandikDisi, kapali) => new UrunSatiri
                     {
                         Id = cs.Id,
                         ProjeId = cs.Ceki.ProjeId,
@@ -119,9 +120,10 @@ namespace _3K.Application.Features.UcKIslemleri.Queries
                         UcKKarsilamaTipiId = cs.UcKKarsilamaTipiId,
                         KaynakCekiSatiriId = cs.KaynakCekiSatiriId,
                         UcKAciklama = cs.UcKAciklama,
-                        UcKMevcut = ucKMevcut,
+                        UcKMevcut = sahadaki,
                         SandigaKonan = konan,
-                        SandikDisi = sandikDisi
+                        SandikDisi = sandikDisi,
+                        KapaliSandikta = kapali
                     })),
                 cancellationToken);
 
@@ -187,8 +189,8 @@ namespace _3K.Application.Features.UcKIslemleri.Queries
             IOrderedQueryable<CekiSatiri> sirali = UcKSahaSiralama.Normalize(request.Siralama) switch
             {
                 UcKSahaSiralama.Miktar => azalan
-                    ? sorgu.OrderByDescending(UcKSorgulari.UcKMevcutIfadesi)
-                    : sorgu.OrderBy(UcKSorgulari.UcKMevcutIfadesi),
+                    ? sorgu.OrderByDescending(UcKSorgulari.SahadakiIfadesi)
+                    : sorgu.OrderBy(UcKSorgulari.SahadakiIfadesi),
                 UcKSahaSiralama.Sandik => azalan
                     ? sorgu.OrderByDescending(cs => string.IsNullOrWhiteSpace(cs.FiiliSandikNo) ? cs.CekideGecenSandikNo : cs.FiiliSandikNo)
                     : sorgu.OrderBy(cs => string.IsNullOrWhiteSpace(cs.FiiliSandikNo) ? cs.CekideGecenSandikNo : cs.FiiliSandikNo),
@@ -291,6 +293,7 @@ namespace _3K.Application.Features.UcKIslemleri.Queries
                 UcKMevcutMiktar = x.UcKMevcut,
                 SandigaKonanMiktar = x.SandigaKonan,
                 SandikDisiMiktar = x.SandikDisi,
+                KapaliSandiktakiMiktar = x.KapaliSandikta,
                 KalanMiktar = kalan,
                 GridDurumuId = x.GridDurumuId,
                 GridDurumuMetni = lookupCache.GetDeger<LookupGridDurum>(x.GridDurumuId),
@@ -357,6 +360,7 @@ namespace _3K.Application.Features.UcKIslemleri.Queries
             public decimal UcKMevcut { get; init; }
             public decimal SandigaKonan { get; init; }
             public decimal SandikDisi { get; init; }
+            public decimal KapaliSandikta { get; init; }
         }
     }
 }

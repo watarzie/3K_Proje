@@ -1,5 +1,6 @@
 using _3K.Application.Features.AmbalajIslemleri.DTOs;
 using _3K.Core.Entities;
+using _3K.Core.Enums;
 using _3K.Core.Models;
 
 namespace _3K.Application.Features.AmbalajIslemleri;
@@ -7,7 +8,8 @@ namespace _3K.Application.Features.AmbalajIslemleri;
 /// <summary>
 /// Proje bazlı tamamlamayı engelleyen sandıkları tek geçişte toplar: üretim formu olmayan, üretime alınmamış ve
 /// ölçüsü/manuel m³ değeri eksik plan kayıtları; özel sandıkta (formu yoktur) yalnız finansa aktarılmamış olanlar. Mesaj her sandığı numarası ve grubuyla söyler; aynı liste 409 yanıtının
-/// <c>issues</c> alanında döner ki ekran engelleyen satırları vurgulayabilsin.
+/// <c>issues</c> alanında döner ki ekran engelleyen satırları vurgulayabilsin. Proje bazında üretimi geri almada (A7)
+/// aynı biçimle tamamlanmış ve PO/fatura geçmişli sandıklar toplanır (<see cref="GeriAlmaEngelleriniBelirle"/>).
 /// </summary>
 internal static class AmbalajProjeTamamlamaEngelleri
 {
@@ -24,13 +26,26 @@ internal static class AmbalajProjeTamamlamaEngelleri
         (FormYok, "Üretim formu olmayan", "üretim formu yok"),
         (UretimeAlinmadi, "Üretime alınmamış", "üretime alınmamış"),
         (OlcuEksik, "Ölçüsü veya manuel m³ değeri eksik", "ölçüsü veya manuel m³ değeri eksik"),
-        (FinansaAktarilmadi, "Finansa aktarılmamış özel sandık", "finansa aktarılmamış")
+        (FinansaAktarilmadi, "Finansa aktarılmamış özel sandık", "finansa aktarılmamış"),
+        (AmbalajUretimGeriAlmaKurali.Tamamlandi, "Üretimi tamamlanmış", "üretimi tamamlanmış"),
+        (AmbalajUretimGeriAlmaKurali.PoGecmisi, "Finans kaleminin PO/fatura geçmişi olan", "finans kaleminin PO/fatura geçmişi var")
     ];
 
     /// <summary>Her kayıt için değişiklik öncesi hâliyle ilk engel; engeli olmayan kayıt listeye girmez.</summary>
     public static IReadOnlyList<AmbalajTamamlamaEngeliDto> Belirle(IEnumerable<AmbalajKayitDegisikligi> degisiklikler) =>
-        degisiklikler
-            .Select(d => (d.Kayit, Neden: Neden(d)))
+        Sirala(degisiklikler.Select(d => (d.Kayit, Neden: Neden(d))));
+
+    /// <summary>
+    /// A7: projenin üretimini plana geri almayı engelleyen sandıklar; neden tekil durum değişikliğindeki kuralla
+    /// aynıdır (<see cref="AmbalajUretimGeriAlmaKurali.Engel"/>).
+    /// </summary>
+    public static IReadOnlyList<AmbalajTamamlamaEngeliDto> GeriAlmaEngelleriniBelirle(
+        IEnumerable<AmbalajKayitDegisikligi> degisiklikler) =>
+        Sirala(degisiklikler.Select(d =>
+            (d.Kayit, Neden: AmbalajUretimGeriAlmaKurali.Engel(d, AmbalajUretimDurumu.Planlandi))));
+
+    private static IReadOnlyList<AmbalajTamamlamaEngeliDto> Sirala(IEnumerable<(AmbalajUretimKaydi Kayit, string? Neden)> adaylar) =>
+        adaylar
             .Where(x => x.Neden != null)
             .OrderBy(x => AmbalajPlanlamaYardimcisi.SandikSiraAnahtari(x.Kayit.SandikNo))
             .ThenBy(x => x.Kayit.SandikNo, StringComparer.OrdinalIgnoreCase)
@@ -40,16 +55,24 @@ internal static class AmbalajProjeTamamlamaEngelleri
     /// <summary>"Üretim tamamlanamıyor. Üretim formu olmayan: 12, 14 (İlave). Üretime alınmamış: 7 (Normal). …"</summary>
     public static string Mesaj(IReadOnlyList<AmbalajTamamlamaEngeliDto> engeller)
     {
-        var bolumler = Nedenler
-            .Select(n => (n.Baslik, Engeller: engeller.Where(e => e.Neden == n.Neden).ToList()))
-            .Where(n => n.Engeller.Count > 0)
-            .Select(n => $"{n.Baslik}: {GrupListesi(n.Engeller)}");
+        var bolumler = Bolumler(engeller);
         var ozel = engeller.Any(e => e.Neden == FinansaAktarilmadi)
             ? " Özel sandıkları Özel Sandıklar listesinden finansa aktarın."
             : string.Empty;
         return $"Üretim tamamlanamıyor. {string.Join(". ", bolumler)}. Bu sandıkları üretim planında forma alın ve " +
                "eksiklerini tamamlayın; ambalaj yapılmayacak kaynak sandığı \"Yapılmaz\" olarak işaretleyin." + ozel;
     }
+
+    /// <summary>"Üretim geri alınamıyor. Üretimi tamamlanmış: 3 (Normal). …"</summary>
+    public static string GeriAlmaMesaji(IReadOnlyList<AmbalajTamamlamaEngeliDto> engeller) =>
+        $"Üretim geri alınamıyor. {string.Join(". ", Bolumler(engeller))}. Tamamlanan sandıkları önce " +
+        "\"Tamamlanmayı geri al\" ile üretimde durumuna alın; PO/fatura geçmişi olan kalemlerin düzeltmesi Finans'ta yapılır.";
+
+    private static IEnumerable<string> Bolumler(IReadOnlyList<AmbalajTamamlamaEngeliDto> engeller) =>
+        Nedenler
+            .Select(n => (n.Baslik, Engeller: engeller.Where(e => e.Neden == n.Neden).ToList()))
+            .Where(n => n.Engeller.Count > 0)
+            .Select(n => $"{n.Baslik}: {GrupListesi(n.Engeller)}");
 
     private static string? Neden(AmbalajKayitDegisikligi degisiklik) =>
         degisiklik.Kayit.BagimsizKayitMi ? (degisiklik.Kayit.UretimeAlindi ? null : FinansaAktarilmadi)

@@ -55,8 +55,24 @@ public static class UcKSahaKurali
 
     public static bool ListeDurumu(int ucKDurumuId) => ListeDurumlari.Contains(ucKDurumuId);
 
-    /// <summary>Sandık dışında kalan miktar: 3K'daki miktar − sevk edilmemiş sandıklara konan, en az 0.</summary>
-    public static decimal SandikDisiMiktar(decimal ucKMevcut, decimal sandigaKonan) => Math.Max(ucKMevcut - sandigaKonan, 0m);
+    /// <summary>
+    /// 3K Sahası'ndaki miktar (U-257): 3K'daki miktar − Kapandı sandıklara konan, en az 0. Kapandı sandıktaki ürün sahada
+    /// açıkta değildir; bölünmüş satırın açık sandıktaki ve sandık dışındaki kısmı kalır.
+    /// </summary>
+    public static decimal SahadakiMiktar(decimal ucKMevcut, decimal kapaliSandiktaki) => Math.Max(ucKMevcut - kapaliSandiktaki, 0m);
+
+    /// <summary>
+    /// Sandık dışında kalan miktar: 3K Sahası'ndaki miktar − açık (ya da sevkiyat düzeltmesi açık) sandıklara konan, en az 0.
+    /// Kapandı sandığa konan önce <see cref="SahadakiMiktar"/>'da düşüldüğü için sonuç 3K'daki − bütün sevk edilmemiş
+    /// sandıklara konan ile aynıdır.
+    /// </summary>
+    public static decimal SandikDisiMiktar(decimal sahadaki, decimal sandigaKonan) => Math.Max(sahadaki - sandigaKonan, 0m);
+
+    /// <summary>
+    /// Satır 3K Sahası listesinde görünür mü (U-258): sahadaki miktarı pozitif ve tahsissiz satırın sandık numarası
+    /// Kapandı bir sandığa eşleşmiyor (<paramref name="tahsissizKapaliSandikta"/> false).
+    /// </summary>
+    public static bool Gorunur(decimal sahadaki, bool tahsissizKapaliSandikta) => sahadaki > 0m && !tahsissizKapaliSandikta;
 }
 
 /// <summary>

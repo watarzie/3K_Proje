@@ -34,12 +34,17 @@ public sealed record GridIrsaliyeGirebilir(
     decimal Miktar, string? Engel, GridIrsaliyeSevkTuru Tur, decimal MevcutPartiMiktari)
 {
     /// <summary>
-    /// Tekil Grid sevkine gidecek mutlak sevk miktarı: aynı partiye ekte mevcut parti + eklenen, aksi hâlde eklenen. Veritabanından
-    /// gelen ölçekli değer (6,0000) sondaki sıfırlarından arındırılır: hareket açıklaması ("(10 Adet)") ekrandan girilen tekil
-    /// sevkle aynı yazılsın.
+    /// Tekil Grid sevkine gidecek mutlak sevk miktarı: aynı partiye ekte mevcut parti + eklenen, aksi hâlde eklenen; ölçeği
+    /// <see cref="OlcekTemizle"/> ile temizlenir.
     /// </summary>
     public decimal MutlakSevkMiktari(decimal eklenen) =>
-        (Tur == GridIrsaliyeSevkTuru.AyniPartiyeEk ? MevcutPartiMiktari + eklenen : eklenen) / 1.0000000000000000000000000000m;
+        OlcekTemizle(Tur == GridIrsaliyeSevkTuru.AyniPartiyeEk ? MevcutPartiMiktari + eklenen : eklenen);
+
+    /// <summary>
+    /// Veritabanından gelen ölçekli değeri (6,0000) sondaki sıfırlarından arındırır; değer değişmez. Tekil Grid sevkine giden
+    /// her irsaliye miktarı bundan geçer ki hareket açıklaması ("(10 Adet)") ekrandan girilen tekil sevkle aynı yazılsın.
+    /// </summary>
+    public static decimal OlcekTemizle(decimal miktar) => miktar / 1.0000000000000000000000000000m;
 }
 
 /// <summary>
@@ -119,18 +124,8 @@ public static class GridIrsaliyeGirebilirKurali
                 : Engel(KapasiteMesaji);
         }
 
-        // Tekil komut mevcut durumu yeniden uygular ve satırın miktarları ona göre yazılır (G-018, G-019, G-021, G-026):
-        // Tam Geldi Grid'e geleni istenene eşitler ve Trafo'yu 0 yapar, Eksik Geldi Trafo'yu 0 yapar. İrsaliye Grid'e gelen
-        // adedi ve Trafo payını değiştirmemeli: ancak bu yeniden yazımın değeri değiştirmediği satır girer.
         var trafo = satir.TrafoSevkAdet;
-        var uyumlu = satir.GridDurumuId switch
-        {
-            (int)GridDurum.TamGeldi => satir.GridGelenAdet > 0m && satir.GridGelenAdet == satir.IstenenAdet && satir.TrafoSevkAdet == 0m,
-            (int)GridDurum.EksikGeldi => satir.GridGelenAdet > 0m && satir.GridGelenAdet < satir.IstenenAdet && satir.TrafoSevkAdet == 0m,
-            _ => satir.GridGelenAdet > 0m && satir.TrafoSevkAdet > 0m && satir.TrafoSevkAdet <= satir.IstenenAdet &&
-                 satir.GridGelenAdet + satir.TrafoSevkAdet <= satir.IstenenAdet
-        };
-        if (!uyumlu)
+        if (!GrideGelenleUyumlu(satir))
             return Engel(MiktarUyumsuzMesaji);
 
         // Aynı partiye ek: yoldaki açık parti (G-112 "yolda") ekten önceki mutlak miktardır; Grid'de bekleyen kadar eklenir.
@@ -156,6 +151,51 @@ public static class GridIrsaliyeGirebilirKurali
             return engel;
         return eklenen > girebilir.Miktar ? FazlaMiktarMesaji(girebilir.Miktar) : null;
     }
+
+    /// <summary>
+    /// İrsaliyesiz sevk kaydının bir kısmının geri alınabilmesi (GN-43): gönderilmeyen <paramref name="geriAlinan"/> miktar
+    /// satırın aktif partisinden düşülür ve Grid'de bekler. Geri alma tekil Grid sevkinin mutlak düzeltmesidir (G-031, G-033;
+    /// komut onu tekil sevkin kendisiyle uygular), bu yüzden aynı kilitler geçerlidir: sahaya aktarılmış, sevk edilmiş sandıkta,
+    /// Grid'de sonuçlanmış ya da gelmemiş, Tadilatta ya da Grid'e geleni yeniden yazılacak satır geri alınamaz. 3K tarafında
+    /// işlem yapılmışsa (G-036; devam partisi dahil) parti düzeltilemez. Kayıt yoldaki partinin parçası olmalı ve parti
+    /// geri almadan sonra da 0'dan büyük kalmalıdır (kayıt en az seçilen miktarı taşır). Geri alınabiliyorsa <c>null</c>.
+    /// </summary>
+    public static string? KismiGeriAlmaEngeli(CekiSatiri satir, GridIrsaliyeSatirBayraklari bayraklar, decimal geriAlinan)
+    {
+        ArgumentNullException.ThrowIfNull(satir);
+        ArgumentNullException.ThrowIfNull(bayraklar);
+
+        // Tekil sevkle aynı sıra: saha aktarımı, sevkli sandık, (3K kilidi), Tadilatta.
+        if (bayraklar.SahayaAktarildi)
+            return SahayaAktarildiMesaji;
+        if (bayraklar.SevkEdilmisSandikta)
+            return SevkliSandikMesaji;
+        if (!GridSahaBekleyenKurali.BekleyebilenDurumlar.Contains(satir.GridDurumuId))
+            return GridDurumuMesaji;
+        if (GridUcKSevkPartisiKurali.UcKTarafindaIslemVar(satir) || GridUcKSevkPartisiKurali.DevamSevkiniDegerlendir(satir).YeniPartiMi)
+            return GridIrsaliyeKurali.KismiUcKIslemMesaji;
+        if (bayraklar.Tadilatta)
+            return TadilattaMesaji;
+        if (!GrideGelenleUyumlu(satir))
+            return MiktarUyumsuzMesaji;
+        if (geriAlinan <= 0m || satir.GridSevkDurumuId != (int)GridSevkDurum.SevkEdildi ||
+            (satir.GridSevkMiktari ?? 0m) - geriAlinan <= 0m)
+            return GridIrsaliyeKurali.KismiPartiUyusmuyorMesaji;
+        return null;
+    }
+
+    /// <summary>
+    /// Tekil komut mevcut durumu yeniden uygular ve satırın miktarları ona göre yazılır (G-018, G-019, G-021, G-026): Tam
+    /// Geldi Grid'e geleni istenene eşitler ve Trafo'yu 0 yapar, Eksik Geldi Trafo'yu 0 yapar. İrsaliye Grid'e gelen adedi ve
+    /// Trafo payını değiştirmemeli: ancak bu yeniden yazımın değeri değiştirmediği satır girer.
+    /// </summary>
+    private static bool GrideGelenleUyumlu(CekiSatiri satir) => satir.GridDurumuId switch
+    {
+        (int)GridDurum.TamGeldi => satir.GridGelenAdet > 0m && satir.GridGelenAdet == satir.IstenenAdet && satir.TrafoSevkAdet == 0m,
+        (int)GridDurum.EksikGeldi => satir.GridGelenAdet > 0m && satir.GridGelenAdet < satir.IstenenAdet && satir.TrafoSevkAdet == 0m,
+        _ => satir.GridGelenAdet > 0m && satir.TrafoSevkAdet > 0m && satir.TrafoSevkAdet <= satir.IstenenAdet &&
+             satir.GridGelenAdet + satir.TrafoSevkAdet <= satir.IstenenAdet
+    };
 
     private static decimal KapasiteyleSinirla(decimal ust, decimal? kapasite) => kapasite is { } k ? Math.Min(ust, k) : ust;
 

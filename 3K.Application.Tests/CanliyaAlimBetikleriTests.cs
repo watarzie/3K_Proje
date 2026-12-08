@@ -24,7 +24,8 @@ namespace _3K.Application.Tests;
 /// 44 <c>bekleyen/20261203_01_Grid_Irsaliye_Sahadan.sql</c>, 45 <c>bekleyen/20261204_01_Grid_Sandik_Kapat_Yetkisi.sql</c>,
 /// 46 <c>bekleyen/20261204_02_Sandik_Malzeme_Kullanimi.sql</c>, 47 <c>bekleyen/20261204_03_UcK_Saha_Gorunumu_Yetkisi.sql</c>,
 /// 48 <c>bekleyen/20261205_01_Proje_Mudurleri.sql</c>, 49 <c>bekleyen/20261206_01_Sandik_Kalite_Kontrol_Maddeleri.sql</c>,
-/// 50 <c>bekleyen/20261206_02_Sandik_Kalite_Sonucu_Gunluk_Takip.sql</c>)
+/// 50 <c>bekleyen/20261206_02_Sandik_Kalite_Sonucu_Gunluk_Takip.sql</c>, 51 <c>bekleyen/20261208_01_Ambalaj_Sekme_Yetkisine_Gecis.sql</c>,
+/// 52 <c>bekleyen/20261208_02_Grid_Sandik_Kalite_Onayi_Yetkisi.sql</c>)
 /// önceki sürümün şemasında çalıştırılır. Sonuç şeması EF modeliyle
 /// aynıdır (kolon, kısıt, ON DELETE kuralı, indeks). Betiklerin tekrarı hiçbir şeyi değiştirmez: var olan taşıma izi ve
 /// verilmiş izinler korunur. Salt okunur durum sorgusu (<c>kontrol/Betik_Durumu.sql</c>) klasördeki her betiği listeler
@@ -87,7 +88,31 @@ public sealed class CanliyaAlimBetikleriTests
     /// </summary>
     private const string KaliteSonucuBetigi = "20261206_02_Sandik_Kalite_Sonucu_Gunluk_Takip";
 
-    /// <summary>Canlıda çalıştırma sırası (scripts/database/README.md, sıra 22–29, 34, 30–33, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49 ve 50).</summary>
+    /// <summary>
+    /// 51: Ambalaj yetkisinin sekme düzeyine indirilmesi (5281–5285, ambalaj-uretim-listesi altında, rotasız); eski kodları
+    /// onayla siler (model tohumunda eski kod olmadığı için burada onay istemez).
+    /// </summary>
+    private const string AmbalajSekmeBetigi = "20261208_01_Ambalaj_Sekme_Yetkisine_Gecis";
+
+    /// <summary>51'in yedek eşi (51'den önce) ve geri alma eşi (geri-alma/ altında; durum sorgusunda listelenmez).</summary>
+    private const string AmbalajSekmeYedek = "geri-alma/20261208_01_Ambalaj_Sekme_Yedek.sql";
+
+    private const string AmbalajSekmeGeriAlma = "geri-alma/20261208_01_Ambalaj_Sekme_Geri_Al.sql";
+
+    /// <summary>52: Grid'den sandık kalite onayı işlem izni (5286, kök düzeyde, rotasız); şema değişikliği yok.</summary>
+    private const string GridKaliteOnayiBetigi = "20261208_02_Grid_Sandik_Kalite_Onayi_Yetkisi";
+
+    /// <summary>51'in eklediği Ambalaj düğümleri: Id, kod, etiket, sıra.</summary>
+    private static readonly (int Id, string Kod, string LabelKey, int Sira)[] AmbalajSekmeDugumleri =
+    [
+        (5281, YetkiKodlari.Ambalaj.SekmeUretim, "MENU.AMBALAJ_SEKME_URETIM", 1),
+        (5282, YetkiKodlari.Ambalaj.SekmeOzelSandik, "MENU.AMBALAJ_SEKME_OZEL_SANDIK", 2),
+        (5283, YetkiKodlari.Ambalaj.SekmeIcSandik, "MENU.AMBALAJ_SEKME_IC_SANDIK", 3),
+        (5284, YetkiKodlari.Ambalaj.SekmeRaporlar, "MENU.AMBALAJ_SEKME_RAPORLAR", 4),
+        (5285, YetkiKodlari.Ambalaj.KritikIslem, "MENU.AMBALAJ_KRITIK_ISLEM", 5)
+    ];
+
+    /// <summary>Canlıda çalıştırma sırası (scripts/database/README.md, sıra 22–29, 34, 30–33, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51 ve 52).</summary>
     private static readonly string[] Betikler =
         [.. new[]
         {
@@ -101,15 +126,16 @@ public sealed class CanliyaAlimBetikleriTests
         $"bekleyen/{OzelIsAgirlikBetigi}.sql", $"bekleyen/{AracSoforBetigi}.sql", $"bekleyen/{GridSeferleriBetigi}.sql",
         $"bekleyen/{GridIrsaliyeBetigi}.sql", $"bekleyen/{SandikKaliteOnayiBetigi}.sql", $"bekleyen/{GridIrsaliyeSahadanBetigi}.sql",
         $"bekleyen/{GridSandikKapatBetigi}.sql", $"bekleyen/{SandikMalzemeBetigi}.sql", $"bekleyen/{UcKSahaBetigi}.sql",
-        $"bekleyen/{ProjeMudurleriBetigi}.sql", $"bekleyen/{KaliteKontrolMaddeleriBetigi}.sql", $"bekleyen/{KaliteSonucuBetigi}.sql"];
+        $"bekleyen/{ProjeMudurleriBetigi}.sql", $"bekleyen/{KaliteKontrolMaddeleriBetigi}.sql", $"bekleyen/{KaliteSonucuBetigi}.sql",
+        $"bekleyen/{AmbalajSekmeBetigi}.sql", $"bekleyen/{GridKaliteOnayiBetigi}.sql"];
 
     /// <summary>Kayıt bloğu taşıyan betikler, ad sırasıyla (kayıt tablosu da ada göre okunur).</summary>
     private static readonly string[] KayitYazanlar =
         [.. YuklemeBetikleri.Append(VeriOnarimBetigi).Append(VeriOnarimBetigi35).Append(VeriOnarimBetigi36).Append(AracAileleriBetigi)
             .Append(IcSandikTipiBetigi).Append(OzelIsAgirlikBetigi).Append(AracSoforBetigi).Append(GridSeferleriBetigi).Append(GridIrsaliyeBetigi).Append(SandikKaliteOnayiBetigi)
             .Append(GridIrsaliyeSahadanBetigi).Append(GridSandikKapatBetigi).Append(SandikMalzemeBetigi).Append(UcKSahaBetigi)
-            .Append(ProjeMudurleriBetigi).Append(KaliteKontrolMaddeleriBetigi).Append(KaliteSonucuBetigi)
-            .Order(StringComparer.Ordinal)];
+            .Append(ProjeMudurleriBetigi).Append(KaliteKontrolMaddeleriBetigi).Append(KaliteSonucuBetigi).Append(AmbalajSekmeBetigi)
+            .Append(GridKaliteOnayiBetigi).Order(StringComparer.Ordinal)];
 
     private static bool KayitYazar(string betik) => KayitYazanlar.Contains(betik);
 
@@ -249,7 +275,7 @@ public sealed class CanliyaAlimBetikleriTests
                 await CalistirAsync(db, betik);
 
             Assert.All(await BetikDurumuAsync(db), x => Assert.Equal("uygulanmış", x.Value));
-            // Betik kaydı: 30–50 kendi satırını yazar (kaynak "kayıt"); kayıt bloğundan önceki 22–29 izden tanınır.
+            // Betik kaydı: 30–52 kendi satırını yazar (kaynak "kayıt"); kayıt bloğundan önceki 22–29 izden tanınır.
             var kayitlar = await BetikKayitlariAsync(db);
             Assert.Equal(KayitYazanlar, kayitlar.Keys);
             Assert.All(await BetikKaynagiAsync(db), x => Assert.Equal(KayitYazar(x.Key) ? "kayıt" : "iz", x.Value));
@@ -301,7 +327,7 @@ public sealed class CanliyaAlimBetikleriTests
             Assert.Equal(YuklemeDugumleri.Select(d => (d.Id, d.Route, d.ParentId)), yukleme.Dugumler.Select(d => (d.Id, d.Route, d.ParentId)));
             // 40 numaralı betiğin grubu (5269) yükleme planlamadan sonra eklenir.
             Assert.True(yukleme.Dugumler[0].Sira > (await db.MenuTanimlari.AsNoTracking()
-                .Where(m => m.ParentId == null && m.Id != 5263 && m.Id != 5269 && m.Id != 5273 && m.Id != 5274 && m.Id != 5275 && m.Id != 5277 && m.Id != 5278 && m.Id != 5279).MaxAsync(m => m.Sira)));
+                .Where(m => m.ParentId == null && m.Id != 5263 && m.Id != 5269 && m.Id != 5273 && m.Id != 5274 && m.Id != 5275 && m.Id != 5277 && m.Id != 5278 && m.Id != 5279 && m.Id != 5286).MaxAsync(m => m.Sira)));
             Assert.All(yukleme.Izinler, x => Assert.Equal([(SistemRolleri.AdminId, (int)YetkiTipi.W)], x));
             Assert.Equal((8, 37), yukleme.Tohumlar);
             // 36: lowbed ve ağır yük tipleri kendi ailesinde; tohum tiplerin sadelik sırası EF tohumuyla aynı.
@@ -317,14 +343,14 @@ public sealed class CanliyaAlimBetikleriTests
             Assert.Equal(GridNakliyeDugumleri.Select(d => (d.Id, d.Route, d.ParentId)), nakliye.Dugumler.Select(d => (d.Id, d.Route, d.ParentId)));
             Assert.Equal(["MENU.GRID_NAKLIYE", "MENU.ARAC_SOFOR_TANIMLARI", "MENU.GRID_SEFERLERI", "MENU.GRID_SEFER_IRSALIYE"], nakliye.Etiketler);
             Assert.True(nakliye.Dugumler[0].Sira > (await db.MenuTanimlari.AsNoTracking()
-                .Where(m => m.ParentId == null && m.Id != 5269 && m.Id != 5273 && m.Id != 5274 && m.Id != 5275 && m.Id != 5277 && m.Id != 5278 && m.Id != 5279).MaxAsync(m => m.Sira)));
+                .Where(m => m.ParentId == null && m.Id != 5269 && m.Id != 5273 && m.Id != 5274 && m.Id != 5275 && m.Id != 5277 && m.Id != 5278 && m.Id != 5279 && m.Id != 5286).MaxAsync(m => m.Sira)));
             Assert.All(nakliye.Izinler, x => Assert.Equal([(SistemRolleri.AdminId, (int)YetkiTipi.W)], x));
             // 43: kalite onayı izni kök düzeyin sonunda (Grid Nakliye grubundan sonra, 45'ten önce), rotasız; yalnız Admin W.
             var kalite = await db.MenuTanimlari.AsNoTracking().SingleAsync(m => m.Kod == YetkiKodlari.Sandik.KaliteOnayi);
             Assert.Equal((5273, (string?)null, (int?)null, "MENU.SANDIK_KALITE_ONAYI", "ri-shield-check-line"),
                 (kalite.Id, kalite.Route, kalite.ParentId, kalite.LabelKey, kalite.Icon));
             Assert.True(kalite.Sira > (await db.MenuTanimlari.AsNoTracking()
-                .Where(m => m.ParentId == null && m.Id != 5273 && m.Id != 5274 && m.Id != 5275 && m.Id != 5277 && m.Id != 5278 && m.Id != 5279).MaxAsync(m => m.Sira)));
+                .Where(m => m.ParentId == null && m.Id != 5273 && m.Id != 5274 && m.Id != 5275 && m.Id != 5277 && m.Id != 5278 && m.Id != 5279 && m.Id != 5286).MaxAsync(m => m.Sira)));
             var kaliteIzinleri = await IzinlerAsync(db, YetkiKodlari.Sandik.KaliteOnayi);
             Assert.Equal([(SistemRolleri.AdminId, (int)YetkiTipi.W)], kaliteIzinleri);
             // 45: Grid'den sandık kapatma izni kök düzeyin sonunda (kalite onayından sonra, 46'dan önce), rotasız; yalnız Admin W.
@@ -332,7 +358,7 @@ public sealed class CanliyaAlimBetikleriTests
             Assert.Equal((5274, (string?)null, (int?)null, "MENU.GRID_SANDIK_KAPAT", "ri-lock-line"),
                 (gridKapat.Id, gridKapat.Route, gridKapat.ParentId, gridKapat.LabelKey, gridKapat.Icon));
             Assert.True(gridKapat.Sira > (await db.MenuTanimlari.AsNoTracking()
-                .Where(m => m.ParentId == null && m.Id != 5274 && m.Id != 5275 && m.Id != 5277 && m.Id != 5278 && m.Id != 5279).MaxAsync(m => m.Sira)));
+                .Where(m => m.ParentId == null && m.Id != 5274 && m.Id != 5275 && m.Id != 5277 && m.Id != 5278 && m.Id != 5279 && m.Id != 5286).MaxAsync(m => m.Sira)));
             var gridKapatIzinleri = await IzinlerAsync(db, YetkiKodlari.Sandik.GridSandikKapat);
             Assert.Equal([(SistemRolleri.AdminId, (int)YetkiTipi.W)], gridKapatIzinleri);
             // 46: sandık malzeme kullanımı izni kök düzeyin sonunda (Grid'den kapatmadan sonra), rotasız; yalnız Admin W.
@@ -340,7 +366,7 @@ public sealed class CanliyaAlimBetikleriTests
             Assert.Equal((5275, (string?)null, (int?)null, "MENU.SANDIK_MALZEME_KULLANIMI", "ri-tools-line"),
                 (malzeme.Id, malzeme.Route, malzeme.ParentId, malzeme.LabelKey, malzeme.Icon));
             Assert.True(malzeme.Sira > (await db.MenuTanimlari.AsNoTracking()
-                .Where(m => m.ParentId == null && m.Id != 5275 && m.Id != 5277 && m.Id != 5278 && m.Id != 5279).MaxAsync(m => m.Sira)));
+                .Where(m => m.ParentId == null && m.Id != 5275 && m.Id != 5277 && m.Id != 5278 && m.Id != 5279 && m.Id != 5286).MaxAsync(m => m.Sira)));
             var malzemeIzinleri = await IzinlerAsync(db, YetkiKodlari.Sandik.MalzemeKullanimi);
             Assert.Equal([(SistemRolleri.AdminId, (int)YetkiTipi.W)], malzemeIzinleri);
             // 47: 3K Sahası izni Sandık Yönetimi'nin altında (Grid Sahası gibi), rotasız, 50'den önceki son çocuk; yalnız Admin W.
@@ -357,7 +383,7 @@ public sealed class CanliyaAlimBetikleriTests
             Assert.Equal((5277, (string?)null, (int?)null, "MENU.PROJE_TUM_PROJELER", "ri-eye-line"),
                 (tumProjeler.Id, tumProjeler.Route, tumProjeler.ParentId, tumProjeler.LabelKey, tumProjeler.Icon));
             Assert.True(tumProjeler.Sira > (await db.MenuTanimlari.AsNoTracking()
-                .Where(m => m.ParentId == null && m.Id != 5277 && m.Id != 5278 && m.Id != 5279).MaxAsync(m => m.Sira)));
+                .Where(m => m.ParentId == null && m.Id != 5277 && m.Id != 5278 && m.Id != 5279 && m.Id != 5286).MaxAsync(m => m.Sira)));
             var tumProjelerIzinleri = await IzinlerAsync(db, YetkiKodlari.Proje.TumProjeler);
             Assert.Equal(
                 (await db.Roller.AsNoTracking().OrderBy(r => r.Id).Select(r => r.Id).ToListAsync()).Select(id => (id, (int)YetkiTipi.R)),
@@ -375,7 +401,7 @@ public sealed class CanliyaAlimBetikleriTests
             Assert.Equal((5279, (string?)null, (int?)null, "MENU.SANDIK_KALITE_MADDELERI", "ri-list-check-2"),
                 (kaliteMaddeleri.Id, kaliteMaddeleri.Route, kaliteMaddeleri.ParentId, kaliteMaddeleri.LabelKey, kaliteMaddeleri.Icon));
             Assert.True(kaliteMaddeleri.Sira > (await db.MenuTanimlari.AsNoTracking()
-                .Where(m => m.ParentId == null && m.Id != 5279).MaxAsync(m => m.Sira)));
+                .Where(m => m.ParentId == null && m.Id != 5279 && m.Id != 5286).MaxAsync(m => m.Sira)));
             var kaliteMaddeleriIzinleri = await IzinlerAsync(db, YetkiKodlari.Sandik.KaliteMaddeleri);
             Assert.Equal([(SistemRolleri.AdminId, (int)YetkiTipi.W)], kaliteMaddeleriIzinleri);
             Assert.Equal(KaliteMaddeTestDestegi.Tohum.Select(t => (t.Id, t.Baslik, t.Id, true)),
@@ -390,6 +416,24 @@ public sealed class CanliyaAlimBetikleriTests
                 .Where(m => m.ParentId == 5 && m.Id != 5280).MaxAsync(m => m.Sira)));
             var gunlukIzinleri = await IzinlerAsync(db, YetkiKodlari.Sandik.GunlukSandikTakibi);
             Assert.Equal([(SistemRolleri.AdminId, (int)YetkiTipi.W)], gunlukIzinleri);
+            // 51: beş Ambalaj düğümü ambalaj-uretim-listesi (46) altında, rotasız; eski kod olmadığı için yalnız Admin W.
+            foreach (var ambalajDugumu in AmbalajSekmeDugumleri)
+            {
+                var dugum = await db.MenuTanimlari.AsNoTracking().SingleAsync(m => m.Kod == ambalajDugumu.Kod);
+                Assert.Equal((ambalajDugumu.Id, (string?)null, (int?)46, ambalajDugumu.LabelKey, ambalajDugumu.Sira),
+                    (dugum.Id, dugum.Route, dugum.ParentId, dugum.LabelKey, dugum.Sira));
+                Assert.Equal([(SistemRolleri.AdminId, (int)YetkiTipi.W)], await IzinlerAsync(db, ambalajDugumu.Kod));
+            }
+            Assert.Equal(AmbalajSekmeDugumleri.Select(x => x.Id).Order(),
+                await db.MenuTanimlari.AsNoTracking().Where(m => m.ParentId == 46).Select(m => m.Id).OrderBy(x => x).ToListAsync());
+            // 52: Grid'den kalite onayı izni kök düzeyin sonunda, rotasız; grid-sandik-kapat W'si yalnız Admin'de olduğu için
+            // yalnız Admin W (o rollere W verilmesi ayrı testte).
+            var gridKalite = await db.MenuTanimlari.AsNoTracking().SingleAsync(m => m.Kod == YetkiKodlari.Sandik.GridSandikKaliteOnayi);
+            Assert.Equal((5286, (string?)null, (int?)null, "MENU.GRID_SANDIK_KALITE_ONAYI", "ri-shield-check-line"),
+                (gridKalite.Id, gridKalite.Route, gridKalite.ParentId, gridKalite.LabelKey, gridKalite.Icon));
+            Assert.True(gridKalite.Sira > (await db.MenuTanimlari.AsNoTracking()
+                .Where(m => m.ParentId == null && m.Id != 5286).MaxAsync(m => m.Sira)));
+            Assert.Equal([(SistemRolleri.AdminId, (int)YetkiTipi.W)], await IzinlerAsync(db, YetkiKodlari.Sandik.GridSandikKaliteOnayi));
             // Var olan projeler müdürsüz kalır; betik yazılış üretmez.
             Assert.All(await db.Projeler.AsNoTracking().Select(p => p.ProjeMuduruKullaniciId).ToListAsync(), Assert.Null);
             Assert.Equal(0, await db.ProjeMuduruYazilislari.CountAsync());
@@ -401,10 +445,10 @@ public sealed class CanliyaAlimBetikleriTests
             var izId = await TasimaIziYazAsync(db);
             // 48: rol yönetiminden Admin'in iki izni (5277 R, 5278 W) kaldırılır; tekrar çalıştırma geri vermez.
             await db.Database.ExecuteSqlRawAsync("""DELETE FROM "RolYetkileri" WHERE "RolId" = 1 AND "MenuTanimiId" IN (5277, 5278)""");
-            // 49 ve 50: rol yönetiminden Admin'in madde yönetimi ve Günlük Sandık Takibi izinleri kaldırılır, madde listesi
+            // 49, 50 ve 52: rol yönetiminden Admin'in madde yönetimi, Günlük Sandık Takibi ve Grid kalite onayı izinleri kaldırılır, madde listesi
             // düzenlenir; tekrar çalıştırma izinleri geri vermez, tohumu yeniden yazmaz.
             await db.Database.ExecuteSqlRawAsync("""
-                DELETE FROM "RolYetkileri" WHERE "RolId" = 1 AND "MenuTanimiId" IN (5279, 5280);
+                DELETE FROM "RolYetkileri" WHERE "RolId" = 1 AND "MenuTanimiId" IN (5279, 5280, 5286);
                 UPDATE "KaliteKontrolMaddeTanimlari" SET "AktifMi" = FALSE WHERE "Id" = 2;
                 UPDATE "KaliteKontrolMaddeTanimlari" SET "Baslik" = 'Fotoğraf', "Sira" = 2 WHERE "Id" = 3;
                 """);
@@ -514,10 +558,20 @@ public sealed class CanliyaAlimBetikleriTests
             Assert.Equal([(1, true, 1), (2, false, 2), (3, true, 2), (4, true, 4), (5, true, 5)],
                 (await db.KaliteKontrolMaddeTanimlari.AsNoTracking().OrderBy(t => t.Id).ToListAsync()).Select(t => (t.Id, t.AktifMi, t.Sira)));
             Assert.Equal("Fotoğraf", (await db.KaliteKontrolMaddeTanimlari.AsNoTracking().SingleAsync(t => t.Id == 3)).Baslik);
+            // 51: düğümler çoğalmaz, Admin izni değişmez.
+            foreach (var (_, kod, _, _) in AmbalajSekmeDugumleri)
+            {
+                Assert.Equal(1, await db.MenuTanimlari.CountAsync(m => m.Kod == kod));
+                Assert.Equal([(SistemRolleri.AdminId, (int)YetkiTipi.W)], await IzinlerAsync(db, kod));
+            }
             // 50: düğüm çoğalmaz, sırası değişmez; kaldırılan izin geri gelmez.
             Assert.Equal(1, await db.MenuTanimlari.CountAsync(m => m.Kod == YetkiKodlari.Sandik.GunlukSandikTakibi));
             Assert.Equal(gunluk.Sira, (await db.MenuTanimlari.AsNoTracking().SingleAsync(m => m.Id == 5280)).Sira);
             Assert.Empty(await IzinlerAsync(db, YetkiKodlari.Sandik.GunlukSandikTakibi));
+            // 52: düğüm çoğalmaz, sırası değişmez; kaldırılan izin geri gelmez.
+            Assert.Equal(1, await db.MenuTanimlari.CountAsync(m => m.Kod == YetkiKodlari.Sandik.GridSandikKaliteOnayi));
+            Assert.Equal(gridKalite.Sira, (await db.MenuTanimlari.AsNoTracking().SingleAsync(m => m.Id == 5286)).Sira);
+            Assert.Empty(await IzinlerAsync(db, YetkiKodlari.Sandik.GridSandikKaliteOnayi));
             var arac = await db.Araclar.AsNoTracking().SingleAsync();
             Assert.Equal(("34ABC123", AracTipi.Cekici, true), (arac.Plaka, arac.AracTipi, arac.Aktif));
             var sofor = await db.Soforler.AsNoTracking().SingleAsync();
@@ -669,6 +723,256 @@ public sealed class CanliyaAlimBetikleriTests
             var sonra = await db.SandikKaliteKontrolMaddeleri.AsNoTracking().SingleAsync();
             Assert.Equal((SandikKaliteMaddeSonucu.UygunDegil, (string?)"Fotoğraf eksik", (int?)5),
                 (sonra.Sonuc, sonra.UygunsuzlukAciklamasi, sonra.KaldirmaTuruId));
+        });
+    }
+
+    /// <summary>
+    /// 52 tek başına (43, 45, 49 ve 50 uygulanmış veritabanı): 45'siz ya da 50'siz veritabanında ve kod başka kimlikte
+    /// kayıtlıyken anlaşılır hatayla durur, hiçbir şey değiştirmez; düğüm kökte, rotasız, kök düzeyin sonuna eklenir;
+    /// Admin ve grid-sandik-kapat W rolü W alır, R/N rolü almaz; rol × seviye NOTICE yazılır. Tekrar çalıştırma rol
+    /// yönetiminden kaldırılan izni geri vermez, sonradan grid-sandik-kapat W'si alan role izin vermez, kaydı çoğaltmaz.
+    /// </summary>
+    [PostgresRaporFact, Trait("Category", "Postgres")]
+    public async Task Postgres_Betik52_GridKapatmaWRolleriWAlir45ve50suzDurur()
+    {
+        await FinansPostgresTests.InDatabase(async options =>
+        {
+            await using var db = new AppDbContext(options);
+            await db.Database.OpenConnectionAsync();
+            Assert.Equal("UYGULANMAMIŞ", (await BetikDurumuAsync(db))[GridKaliteOnayiBetigi]);
+            var betik = $"bekleyen/{GridKaliteOnayiBetigi}.sql";
+
+            // 45 uygulanmamış (grid-sandik-kapat yok): betik durur, hiçbir şey değişmez.
+            var hata45 = await Assert.ThrowsAsync<Xunit.Sdk.XunitException>(() => CalistirAsync(db, betik));
+            Assert.Contains("45 numaralı betik", hata45.Message);
+            await db.Database.ExecuteSqlRawAsync("ROLLBACK");
+            Assert.False(await db.MenuTanimlari.AnyAsync(m => m.Id == 5286));
+
+            // 45 sonrası: grid-sandik-kapat Admin W, PersonelGrid (3) W, Yonetici (4) R, Surec (6) N.
+            db.MenuTanimlari.Add(new MenuTanimi
+            {
+                Id = 5274, Kod = YetkiKodlari.Sandik.GridSandikKapat, LabelKey = "MENU.GRID_SANDIK_KAPAT", Icon = "ri-lock-line", Sira = 90
+            });
+            db.RolYetkileri.AddRange(
+                new RolYetki { RolId = SistemRolleri.AdminId, MenuTanimiId = 5274, YetkiTipiId = (int)YetkiTipi.W },
+                new RolYetki { RolId = 3, MenuTanimiId = 5274, YetkiTipiId = (int)YetkiTipi.W },
+                new RolYetki { RolId = 4, MenuTanimiId = 5274, YetkiTipiId = (int)YetkiTipi.R },
+                new RolYetki { RolId = 6, MenuTanimiId = 5274, YetkiTipiId = (int)YetkiTipi.N });
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+
+            // 50 uygulanmamış (madde sonucu kolonu yok): betik durur.
+            await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "SandikKaliteKontrolMaddeleri" RENAME COLUMN "Sonuc" TO "GeciciSonuc" """);
+            var hata50 = await Assert.ThrowsAsync<Xunit.Sdk.XunitException>(() => CalistirAsync(db, betik));
+            Assert.Contains("50 numaralı betik", hata50.Message);
+            await db.Database.ExecuteSqlRawAsync("ROLLBACK");
+            await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "SandikKaliteKontrolMaddeleri" RENAME COLUMN "GeciciSonuc" TO "Sonuc" """);
+            Assert.False(await db.MenuTanimlari.AnyAsync(m => m.Id == 5286));
+
+            // Kod başka kimlikte kayıtlı: betik durur.
+            await db.Database.ExecuteSqlRawAsync("""
+                INSERT INTO "MenuTanimlari" ("Id", "Kod", "LabelKey", "Icon", "Sira", "CreatedDate")
+                VALUES (5299, 'grid-sandik-kalite-onayi', 'MENU.X', '', 99, now())
+                """);
+            var cakisma = await Assert.ThrowsAsync<Xunit.Sdk.XunitException>(() => CalistirAsync(db, betik));
+            Assert.Contains("5286 numaralı menü tanımı", cakisma.Message);
+            await db.Database.ExecuteSqlRawAsync("ROLLBACK");
+            await db.Database.ExecuteSqlRawAsync("""DELETE FROM "MenuTanimlari" WHERE "Id" = 5299""");
+            Assert.Equal("UYGULANMAMIŞ", (await BetikDurumuAsync(db))[GridKaliteOnayiBetigi]);
+
+            var bildirimler = new List<string>();
+            ((NpgsqlConnection)db.Database.GetDbConnection()).Notice += (_, e) => bildirimler.Add(e.Notice.MessageText);
+            await CalistirAsync(db, betik);
+
+            var dugum = await db.MenuTanimlari.AsNoTracking().SingleAsync(m => m.Kod == YetkiKodlari.Sandik.GridSandikKaliteOnayi);
+            Assert.Equal((5286, (string?)null, (int?)null, "MENU.GRID_SANDIK_KALITE_ONAYI"),
+                (dugum.Id, dugum.Route, dugum.ParentId, dugum.LabelKey));
+            Assert.True(dugum.Sira > (await db.MenuTanimlari.AsNoTracking()
+                .Where(m => m.ParentId == null && m.Id != 5286).MaxAsync(m => m.Sira)));
+            Assert.Equal([(SistemRolleri.AdminId, (int)YetkiTipi.W), (3, (int)YetkiTipi.W)],
+                await IzinlerAsync(db, YetkiKodlari.Sandik.GridSandikKaliteOnayi));
+            Assert.Contains("Rol \"Admin\": grid-sandik-kalite-onayi = W", bildirimler);
+            Assert.Contains("Rol \"PersonelGrid\": grid-sandik-kalite-onayi = W", bildirimler);
+            Assert.Equal("uygulanmış", (await BetikDurumuAsync(db))[GridKaliteOnayiBetigi]);
+
+            // Tekrar: PersonelGrid'in izni kaldırılır, Kalite (5) rolüne sonradan grid-sandik-kapat W verilir; ikisi de
+            // değişmez, kayıt çoğalmaz.
+            await db.Database.ExecuteSqlRawAsync("""
+                DELETE FROM "RolYetkileri" WHERE "RolId" = 3 AND "MenuTanimiId" = 5286;
+                INSERT INTO "RolYetkileri" ("RolId", "MenuTanimiId", "YetkiTipiId", "CreatedDate") VALUES (5, 5274, 3, now());
+                """);
+            var kayitlar = await BetikKayitlariAsync(db);
+            await CalistirAsync(db, betik);
+            Assert.Equal([(SistemRolleri.AdminId, (int)YetkiTipi.W)], await IzinlerAsync(db, YetkiKodlari.Sandik.GridSandikKaliteOnayi));
+            Assert.Equal(1, await db.MenuTanimlari.CountAsync(m => m.Kod == YetkiKodlari.Sandik.GridSandikKaliteOnayi));
+            Assert.Equal(dugum.Sira, (await db.MenuTanimlari.AsNoTracking().SingleAsync(m => m.Id == 5286)).Sira);
+            Assert.Equal(kayitlar, await BetikKayitlariAsync(db));
+        });
+    }
+
+    /// <summary>
+    /// 51: eski Ambalaj işlem/alan kodlarının seviyesi sekmelere taşınır (görüntüleme kodu en fazla R, işlem kodu yalnız
+    /// kendisi ve rolün kökü W ise, kök R İç Sandık Tipleri'ne R, PDF indirme tek başına hiçbir şey; rolün kök seviyesi
+    /// tavandır; kök R iken işlem W'si eski modelde hiçbir şey açmadığı için sekme R'si de vermez). Onaysız
+    /// çalıştırma listeyi yazar ve hiçbir şeyi değiştirmeden durur; onaylı çalıştırma eski kodları izinleriyle siler.
+    /// Tekrar çalıştırma onay istemez ve sonradan düşürülen izni (Admin'inki dahil) geri yükseltmez.
+    /// </summary>
+    [PostgresRaporFact, Trait("Category", "Postgres")]
+    public async Task Postgres_Betik51_EskiAmbalajKodlariSekmeyeTasinirOnaysizHicbirSeyDegismez()
+    {
+        await FinansPostgresTests.InDatabase(async options =>
+        {
+            await using var db = new AppDbContext(options);
+            await db.Database.OpenConnectionAsync();
+            (int Id, string Kod)[] eskiKodlar =
+            [
+                (5100, "ambalaj-kayit-duzenle"), (5101, "ambalaj-plan-goruntule"), (5102, "ambalaj-m3-goruntule"),
+                (5103, "ambalaj-rapor-goruntule"), (5104, "ambalaj-iptal"), (5105, "ambalaj-bekleyen-goruntule"),
+                (5106, "ambalaj-pdf-indir"), (5107, "ambalaj-kayit-ekle")
+            ];
+            db.MenuTanimlari.AddRange(eskiKodlar.Select((x, i) => new MenuTanimi
+            {
+                Id = x.Id, Kod = x.Kod, LabelKey = "MENU." + x.Kod, Icon = "", Sira = i + 1, ParentId = 46
+            }));
+            // Rol 7: tohumda yok; kök R + yalnız işlem kodlarında W.
+            db.Roller.Add(new Rol { Id = 7, Ad = "AmbalajIslemW" });
+            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlRawAsync("""DELETE FROM "RolYetkileri" WHERE "RolId" IN (4, 5, 6) AND "MenuTanimiId" = 46""");
+            RolYetki Izin(int rol, int menu, YetkiTipi seviye) => new() { RolId = rol, MenuTanimiId = menu, YetkiTipiId = (int)seviye };
+            db.RolYetkileri.AddRange(
+                // Rol 4: kök W; plan görüntüleme W (görüntüleme → en fazla R), kayıt ekle R (işlem R'si taşınmaz),
+                // iptal W (kritik W), PDF indirme R (tek başına hiçbir şey).
+                Izin(4, 46, YetkiTipi.W), Izin(4, 5101, YetkiTipi.W), Izin(4, 5107, YetkiTipi.R), Izin(4, 5104, YetkiTipi.W),
+                Izin(4, 5106, YetkiTipi.R),
+                // Rol 5: kök R (tavan); kayıt düzenle W, m³ ve bekleyen görüntüleme R, rapor R.
+                Izin(5, 46, YetkiTipi.R), Izin(5, 5100, YetkiTipi.W), Izin(5, 5102, YetkiTipi.R), Izin(5, 5105, YetkiTipi.R),
+                Izin(5, 5103, YetkiTipi.R),
+                // Rol 6: kök izni yok; kayıt düzenle W hiçbir şey açmaz.
+                Izin(6, 5100, YetkiTipi.W),
+                // Rol 7: kök R + yalnız işlem W (kayıt ekle, kayıt düzenle, iptal): eski modelde kök tavan olduğu için bu
+                // W'ler hiçbir işlem açmıyordu; Üretim/Özel Sandıklar/kritik işleme R da taşımaz, yalnız kökten İç Sandık R.
+                Izin(7, 46, YetkiTipi.R), Izin(7, 5107, YetkiTipi.W), Izin(7, 5100, YetkiTipi.W), Izin(7, 5104, YetkiTipi.W));
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+            var once = await db.RolYetkileri.AsNoTracking().CountAsync();
+            Assert.Equal("UYGULANMAMIŞ", (await BetikDurumuAsync(db))[AmbalajSekmeBetigi]);
+
+            // Onaysız: liste yazılır, hiçbir şey değişmez.
+            var hata = await Assert.ThrowsAsync<Xunit.Sdk.XunitException>(() => CalistirAsync(db, $"bekleyen/{AmbalajSekmeBetigi}.sql"));
+            Assert.Contains("Onay yok", hata.Message);
+            await db.Database.ExecuteSqlRawAsync("ROLLBACK");
+            Assert.False(await db.MenuTanimlari.AnyAsync(m => m.Id >= 5281 && m.Id <= 5285));
+            Assert.Equal(eskiKodlar.Length, await db.MenuTanimlari.CountAsync(m => m.ParentId == 46));
+            Assert.Equal(once, await db.RolYetkileri.CountAsync());
+            Assert.Equal("UYGULANMAMIŞ", (await BetikDurumuAsync(db))[AmbalajSekmeBetigi]);
+
+            // Onaylı.
+            await db.Database.ExecuteSqlRawAsync("SELECT set_config('uc_k.ambalaj_sekme_yetkisi', current_database(), false)");
+            await CalistirAsync(db, $"bekleyen/{AmbalajSekmeBetigi}.sql");
+            async Task<List<(int RolId, int YetkiTipiId)>> Roller456Async(string kod) =>
+                (await IzinlerAsync(db, kod)).Where(x => x.RolId is 4 or 5 or 6 or 7).ToList();
+            Assert.Equal([(4, (int)YetkiTipi.R), (5, (int)YetkiTipi.R)], await Roller456Async(YetkiKodlari.Ambalaj.SekmeUretim));
+            Assert.Equal([(5, (int)YetkiTipi.R)], await Roller456Async(YetkiKodlari.Ambalaj.SekmeOzelSandik));
+            Assert.Equal([(4, (int)YetkiTipi.R), (5, (int)YetkiTipi.R), (7, (int)YetkiTipi.R)],
+                await Roller456Async(YetkiKodlari.Ambalaj.SekmeIcSandik));
+            Assert.Equal([(5, (int)YetkiTipi.R)], await Roller456Async(YetkiKodlari.Ambalaj.SekmeRaporlar));
+            Assert.Equal([(4, (int)YetkiTipi.W)], await Roller456Async(YetkiKodlari.Ambalaj.KritikIslem));
+            foreach (var (_, kod, _, _) in AmbalajSekmeDugumleri)
+                Assert.Contains((SistemRolleri.AdminId, (int)YetkiTipi.W), await IzinlerAsync(db, kod));
+            Assert.Equal(AmbalajSekmeDugumleri.Select(x => x.Id).Order(),
+                await db.MenuTanimlari.AsNoTracking().Where(m => m.ParentId == 46).Select(m => m.Id).OrderBy(x => x).ToListAsync());
+            Assert.False(await db.RolYetkileri.AnyAsync(ry => ry.MenuTanimiId >= 5100 && ry.MenuTanimiId <= 5107));
+            Assert.Equal("uygulanmış", (await BetikDurumuAsync(db))[AmbalajSekmeBetigi]);
+
+            // Tekrar: onay gerekmez; Admin'in düşürülen Üretim izni geri yükselmez, hiçbir izin değişmez.
+            await db.Database.ExecuteSqlRawAsync("SELECT set_config('uc_k.ambalaj_sekme_yetkisi', '', false)");
+            await db.Database.ExecuteSqlRawAsync("""UPDATE "RolYetkileri" SET "YetkiTipiId" = 2 WHERE "RolId" = 1 AND "MenuTanimiId" = 5281""");
+            var izinlerOnce = await db.RolYetkileri.AsNoTracking().OrderBy(x => x.RolId).ThenBy(x => x.MenuTanimiId)
+                .Select(x => new { x.RolId, x.MenuTanimiId, x.YetkiTipiId }).ToListAsync();
+            await CalistirAsync(db, $"bekleyen/{AmbalajSekmeBetigi}.sql");
+            Assert.Equal(izinlerOnce, await db.RolYetkileri.AsNoTracking().OrderBy(x => x.RolId).ThenBy(x => x.MenuTanimiId)
+                .Select(x => new { x.RolId, x.MenuTanimiId, x.YetkiTipiId }).ToListAsync());
+        });
+    }
+
+    /// <summary>
+    /// 51'in yedek ve geri alma eşi: yedek 51'den önce eski Ambalaj kodlarını (alt düğüm dahil) ve izinlerini yazar. Geri
+    /// alma yedek yoksa hata verir; onaysız listeyi yazıp hiçbir şeyi değiştirmeden durur; onaylı eski kodları aynı kimlik,
+    /// üst düğüm ve izinle geri ekler, sekme düğümlerini izinleriyle siler, başka izne dokunmaz ve 51'i uygulanmamış
+    /// gösterir. Tekrarı onay istemez ve geri eklenmiş düğümde sonradan değiştirilen izni ezmez.
+    /// </summary>
+    [PostgresRaporFact, Trait("Category", "Postgres")]
+    public async Task Postgres_Betik51_YedekVeGeriAlma_EskiKodlarVeIzinlerGeriGelir()
+    {
+        await FinansPostgresTests.InDatabase(async options =>
+        {
+            await using var db = new AppDbContext(options);
+            await db.Database.OpenConnectionAsync();
+            var yedeksiz = await Assert.ThrowsAsync<Xunit.Sdk.XunitException>(() => CalistirAsync(db, AmbalajSekmeGeriAlma));
+            Assert.Contains("Yedek tablosu", yedeksiz.Message);
+
+            // Eski kodlar: biri kökün, biri onun altında (üst düğüm önce geri eklenmeli, alt düğüm önce silinmeli).
+            db.MenuTanimlari.AddRange(
+                new MenuTanimi { Id = 5100, Kod = "ambalaj-kayit-duzenle", LabelKey = "MENU.AMBALAJ_KAYIT_DUZENLE", Icon = "ri-edit-line", Sira = 3, ParentId = 46 },
+                new MenuTanimi { Id = 5101, Kod = "ambalaj-m3-goruntule", LabelKey = "MENU.AMBALAJ_M3_GORUNTULE", Icon = "", Route = "/x", Sira = 7, ParentId = 5100 });
+            await db.SaveChangesAsync();
+            db.RolYetkileri.AddRange(
+                new RolYetki { RolId = 4, MenuTanimiId = 5100, YetkiTipiId = (int)YetkiTipi.W },
+                new RolYetki { RolId = 5, MenuTanimiId = 5101, YetkiTipiId = (int)YetkiTipi.R },
+                new RolYetki { RolId = 6, MenuTanimiId = 5101, YetkiTipiId = (int)YetkiTipi.N });
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+            async Task<List<(int Id, string Kod, string LabelKey, string Icon, string? Route, int Sira, int? ParentId)>> EskiMenulerAsync() =>
+                (await db.MenuTanimlari.AsNoTracking().Where(m => m.Id == 5100 || m.Id == 5101).OrderBy(m => m.Id)
+                    .Select(m => new { m.Id, m.Kod, m.LabelKey, m.Icon, m.Route, m.Sira, m.ParentId }).ToListAsync())
+                .Select(m => (m.Id, m.Kod, m.LabelKey, m.Icon, m.Route, m.Sira, m.ParentId)).ToList();
+            async Task<List<(int RolId, int MenuTanimiId, int YetkiTipiId)>> IzinListesiAsync(Func<int, bool> menu) =>
+                (await db.RolYetkileri.AsNoTracking().OrderBy(x => x.MenuTanimiId).ThenBy(x => x.RolId)
+                    .Select(x => new { x.RolId, x.MenuTanimiId, x.YetkiTipiId }).ToListAsync())
+                .Where(x => menu(x.MenuTanimiId)).Select(x => (x.RolId, x.MenuTanimiId, x.YetkiTipiId)).ToList();
+            static bool Eski(int id) => id is 5100 or 5101;
+            static bool Sekme(int id) => id is >= 5281 and <= 5285;
+            var eskiMenuler = await EskiMenulerAsync();
+            var eskiIzinler = await IzinListesiAsync(Eski);
+            var digerIzinler = await IzinListesiAsync(id => !Eski(id) && !Sekme(id));
+
+            await CalistirAsync(db, AmbalajSekmeYedek);
+            await db.Database.ExecuteSqlRawAsync("SELECT set_config('uc_k.ambalaj_sekme_yetkisi', current_database(), false)");
+            await CalistirAsync(db, $"bekleyen/{AmbalajSekmeBetigi}.sql");
+            Assert.Empty(await EskiMenulerAsync());
+            Assert.Equal(5, await db.MenuTanimlari.CountAsync(m => m.Id >= 5281 && m.Id <= 5285));
+            // 51'den sonra tekrar alınan yedek ilk değeri korur.
+            await CalistirAsync(db, AmbalajSekmeYedek);
+
+            // Onaysız: liste yazılır, hiçbir şey değişmez.
+            var hata = await Assert.ThrowsAsync<Xunit.Sdk.XunitException>(() => CalistirAsync(db, AmbalajSekmeGeriAlma));
+            Assert.Contains("Onay yok", hata.Message);
+            await db.Database.ExecuteSqlRawAsync("ROLLBACK");
+            Assert.Empty(await EskiMenulerAsync());
+            Assert.Equal(5, await db.MenuTanimlari.CountAsync(m => m.Id >= 5281 && m.Id <= 5285));
+            Assert.Equal("uygulanmış", (await BetikDurumuAsync(db))[AmbalajSekmeBetigi]);
+
+            // Onaylı.
+            await db.Database.ExecuteSqlRawAsync("SELECT set_config('uc_k.ambalaj_sekme_geri_al', current_database(), false)");
+            await CalistirAsync(db, AmbalajSekmeGeriAlma);
+            Assert.Equal(eskiMenuler, await EskiMenulerAsync());
+            Assert.Equal(eskiIzinler, await IzinListesiAsync(Eski));
+            Assert.False(await db.MenuTanimlari.AnyAsync(m => m.Id >= 5281 && m.Id <= 5285));
+            Assert.Empty(await IzinListesiAsync(Sekme));
+            Assert.Equal(digerIzinler, await IzinListesiAsync(id => !Eski(id) && !Sekme(id)));
+            Assert.Equal("UYGULANMAMIŞ", (await BetikDurumuAsync(db))[AmbalajSekmeBetigi]);
+            var kayitlar = await BetikKayitlariAsync(db);
+            Assert.DoesNotContain(AmbalajSekmeBetigi, kayitlar.Keys);
+            Assert.Contains("20261208_01_Ambalaj_Sekme_Yedek", kayitlar.Keys);
+            Assert.Contains("20261208_01_Ambalaj_Sekme_Geri_Al", kayitlar.Keys);
+
+            // Tekrar: onay gerekmez; geri eklenmiş düğümde sonradan düşürülen izin ezilmez.
+            await db.Database.ExecuteSqlRawAsync("SELECT set_config('uc_k.ambalaj_sekme_geri_al', '', false)");
+            await db.Database.ExecuteSqlRawAsync("""UPDATE "RolYetkileri" SET "YetkiTipiId" = 2 WHERE "RolId" = 4 AND "MenuTanimiId" = 5100""");
+            var izinlerOnce = await IzinListesiAsync(_ => true);
+            await CalistirAsync(db, AmbalajSekmeGeriAlma);
+            Assert.Equal(izinlerOnce, await IzinListesiAsync(_ => true));
+            Assert.Equal(eskiMenuler, await EskiMenulerAsync());
         });
     }
 

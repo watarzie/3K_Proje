@@ -88,7 +88,7 @@ public sealed class AmbalajKaynakSenkronizasyonKuyrukIsleyici
         var rolService = scope.ServiceProvider.GetRequiredService<IRolService>();
         var duzenlemeyeYetkiliMi = await rolService.HasUserPermissionAsync(
             ayarlar.SystemUserId.Value,
-            YetkiKodlari.Ambalaj.KayitDuzenle,
+            YetkiKodlari.Ambalaj.SekmeUretim,
             YetkiTipi.W,
             cancellationToken);
         if (duzenlemeyeYetkiliMi)

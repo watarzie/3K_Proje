@@ -108,10 +108,10 @@ public sealed class AmbalajUretimV2Tests
         Assert.Equal(0, AmbalajPlanlamaYardimcisi.ProjeOzetDtoOlustur(proje, "Normal", [source], [row], new HashSet<string>()).ToplamSandikAdedi);
         var form = await FormHandler(uow).Handle(new() { KayitIdleri = [row.Id], IdempotencyAnahtari = Guid.NewGuid() }, default);
         Assert.False(form.IsSuccess); Assert.Empty(uow.Items<AmbalajUretimFormuSurumu>());
-        // Dahil etme kararı pipeline'da ambalaj-dahil-et yazma iznini ister.
+        // Dahil etme kararı pipeline'da Üretim sekmesinin yazma iznini ister.
         var decision = new AmbalajKarariKaydetCommand { SandikId = source.Id, AmbalajaDahilMi = true };
-        Assert.Equal(new[] { MenuPermissionRequirement.Write(YetkiKodlari.Ambalaj.DahilEt) }, decision.RequiredMenuPermissions);
-        var allowed = await new AmbalajKarariKaydetCommandHandler(uow, actor, new Roles(), sync, new Finans(),
+        Assert.Equal(new[] { MenuPermissionRequirement.Write(YetkiKodlari.Ambalaj.SekmeUretim) }, decision.RequiredMenuPermissions);
+        var allowed = await new AmbalajKarariKaydetCommandHandler(uow, actor, sync, new Finans(),
             new AmbalajKritikIslemDenetimi(uow, new Roles(), actor)).Handle(decision, default);
         Assert.True(allowed.IsSuccess, allowed.Error?.Message);
         Assert.True(row.AmbalajaDahil); Assert.False(row.UretimeAlindi);
@@ -141,7 +141,7 @@ public sealed class AmbalajUretimV2Tests
         var yeni = await handler.Handle(new() { KayitIdleri = [1], IdempotencyAnahtari = Guid.NewGuid(), YenidenOlustur = true, Aciklama = "Ölçü düzeltildi" }, default);
         Assert.True(yeni.IsSuccess, yeni.Error?.Message); Assert.Equal(2, yeni.Value!.Surum);
         Assert.Equal(AmbalajUretimDurumu.Tamamlandi, k.UretimDurumu);
-        var eski = await AmbalajYasamDongusuYardimcisi.FormDtoAsync(uow.Items<AmbalajUretimFormuSurumu>()[0], new Roles(), new User(), default);
+        var eski = AmbalajYasamDongusuYardimcisi.FormDto(uow.Items<AmbalajUretimFormuSurumu>()[0]);
         Assert.Equal(2500, eski.Form.Kalemler[0].IcOlculer.Boy);
     }
 
@@ -180,7 +180,7 @@ public sealed class AmbalajUretimV2Tests
         var katlanir = Kayit(3, AmbalajSandikCinsi.Katlanir); katlanir.Adet = 14; katlanir.TamamlanmaTarihi = new(2026,10,1);
         var uow = new Uow().Add(ahsap, kontra, katlanir);
         foreach (var k in new[] { ahsap, kontra, katlanir }) await AmbalajYasamDongusuYardimcisi.GerceklesmeyiKaydetAsync(uow,k,7);
-        var handler = new AmbalajGerceklesenRaporQueryHandler(uow,new Roles(),new User(),new AmbalajRaporDosyaService());
+        var handler = new AmbalajGerceklesenRaporQueryHandler(uow, new AmbalajRaporDosyaService(), OrtakRoller.TumIzinler(), new OrtakUser());
         var query = new GetAmbalajGerceklesenRaporQuery { Baslangic = new(2026,9,1), Bitis = new(2026,9,30) };
         var result = (await handler.Handle(query,default)).Value!;
         Assert.Equal(211,result.Toplam.Adet); Assert.Equal(420.50m,result.Toplam.NetM3);
@@ -190,7 +190,7 @@ public sealed class AmbalajUretimV2Tests
         Assert.Equal(result.Toplam.NetM3,result.Gunler.Sum(x=>x.NetM3));
         Assert.Equal(result.Toplam.NetM3,result.Aylar.Sum(x=>x.NetM3));
         var eski = uow.Items<AmbalajUretimGerceklesmesi>()[0];
-        var duzelt = new AmbalajGerceklesmeDuzeltCommandHandler(uow,new User(),new Roles());
+        var duzelt = new AmbalajGerceklesmeDuzeltCommandHandler(uow,new User());
         var correction = await duzelt.Handle(new() { Id=eski.Id, BeklenenSurum=1, Tarih=new(2026,9,2), Adet=184, NetM3=400, SarfM3=40, Gerekce="Bir adet fiilen üretilmedi" },default);
         Assert.True(correction.IsSuccess,correction.Error?.Message);
         result = (await handler.Handle(query,default)).Value!;
@@ -213,7 +213,7 @@ public sealed class AmbalajUretimV2Tests
             row.TamamlanmaTarihi = new(2026,9,5);
             await AmbalajYasamDongusuYardimcisi.GerceklesmeyiKaydetAsync(uow, row, 7);
         }
-        var handler = new AmbalajGerceklesenRaporQueryHandler(uow, new Roles(), new User(), new AmbalajRaporDosyaService());
+        var handler = new AmbalajGerceklesenRaporQueryHandler(uow, new AmbalajRaporDosyaService(), OrtakRoller.TumIzinler(), new OrtakUser());
         var query = new GetAmbalajGerceklesenRaporQuery { Baslangic = new(2026,9,1), Bitis = new(2026,9,30) };
         var result = (await handler.Handle(query, default)).Value!;
         Assert.Equal(225, result.Toplam.Adet); Assert.Equal(420.50m, result.Toplam.NetM3);
@@ -256,7 +256,7 @@ public sealed class AmbalajUretimV2Tests
     }
 
     [Fact]
-    public async Task U1U4_KarmaForm_CinsVeKesimDetaylariniKorur_MaskeliDosyadaOlcuVeHacimYoktur()
+    public async Task U1U4_KarmaForm_CinsVeKesimDetaylariniKorur()
     {
         var wood = Kayit(1); wood.Ad = "Ahşap Radyatör Sandığı";
         var contra = Kayit(2, AmbalajSandikCinsi.Kontrplak); contra.Ad = "Kontra Kontrol Paneli"; contra.Adet = 26;
@@ -285,22 +285,8 @@ public sealed class AmbalajUretimV2Tests
             await File.WriteAllBytesAsync(Path.Combine(output, "uretim-karma.pdf"), pdf);
             await File.WriteAllBytesAsync(Path.Combine(output, "uretim-karma.xlsx"), excel);
         }
-        AmbalajYasamDongusuYardimcisi.Maskele(form, new(false, false, false, false));
-        var maskedExcel = service.UretimFormuExcelOlustur(form);
-        var maskedPdf = service.UretimFormuPdfOlustur(form);
-        using (var workbook = new ClosedXML.Excel.XLWorkbook(new MemoryStream(maskedExcel)))
-        {
-            Assert.True(workbook.Worksheet("Üretim Özeti").Cell("B5").IsEmpty());
-            foreach (var row in workbook.Worksheet("Kesim Listesi").RowsUsed().Skip(1))
-                foreach (var col in new[] { 6, 7, 8, 9, 10, 11, 16, 17, 18, 21, 22, 23, 24, 25 }) Assert.True(row.Cell(col).IsEmpty());
-        }
-        if (!string.IsNullOrWhiteSpace(output))
-        {
-            await File.WriteAllBytesAsync(Path.Combine(output, "uretim-maskeli.pdf"), maskedPdf);
-            await File.WriteAllBytesAsync(Path.Combine(output, "uretim-maskeli.xlsx"), maskedExcel);
-        }
     }
-    private static AmbalajFormOlusturCommandHandler FormHandler(Uow uow)=>new(uow,new User(),new Roles(),new Finans());
+    private static AmbalajFormOlusturCommandHandler FormHandler(Uow uow)=>new(uow,new User(),new Finans());
     private sealed class User:ICurrentUserService {public int? UserId=>7;public bool IsAuthenticated=>true;}
     private sealed class ApprovalUser:ICurrentUserService {public int? UserId=>99;public int? IslemKullaniciId=>7;public bool IsAuthenticated=>true;}
     private sealed class Roles(bool allow=true):IRolService

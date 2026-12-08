@@ -57,6 +57,25 @@ namespace _3K_API.Controllers
             return (await _mediator.Send(command, ct)).ToActionResult();
         }
 
+        /// <summary>A7: projenin üretimdeki plan sandıklarını Planlandı'ya geri alır; engel varsa 409 ve hiçbir şey değişmez.</summary>
+        [HttpPost("projeler/{projeId:int}/uretimi-geri-al")]
+        public async Task<ActionResult> ProjeUretimiGeriAl(int projeId, [FromBody] AmbalajProjeUretimiGeriAlCommand command, CancellationToken ct)
+        {
+            command.ProjeId = projeId;
+            return (await _mediator.Send(command, ct)).ToActionResult();
+        }
+
+        /// <summary>A8: tamamlanan kayıtların ölçülerini güncel sandıktan alır, gerçekleşmeye ve finansa yansıtır.</summary>
+        [HttpPut("projeler/{projeId:int}/tamamlanan-olculer")]
+        public async Task<ActionResult> TamamlananOlculeriGuncelle(
+            int projeId,
+            [FromBody] AmbalajTamamlananOlculeriGuncelleCommand command,
+            CancellationToken ct)
+        {
+            command.ProjeId = projeId;
+            return (await _mediator.Send(command, ct)).ToActionResult();
+        }
+
         [HttpGet("projeler")]
         public async Task<ActionResult> Projeler([FromQuery] GetAmbalajPlanlamaProjeleriQuery query, CancellationToken ct) =>
             (await _mediator.Send(query, ct)).ToActionResult();

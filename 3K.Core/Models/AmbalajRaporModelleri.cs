@@ -60,7 +60,6 @@ namespace _3K.Core.Models
         public AmbalajSandikTuru Tur { get; set; }
         public bool BagimsizKayitMi { get; set; }
         public bool M3HesaplanabilirMi { get; set; } = true;
-        public bool OlcuGorunur { get; set; } = true;
         public int KayitId { get; set; }
         public Guid IsAkisKimligi { get; set; }
         public string SandikNo { get; set; } = string.Empty;

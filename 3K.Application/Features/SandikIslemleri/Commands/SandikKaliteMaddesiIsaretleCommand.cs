@@ -57,8 +57,16 @@ namespace _3K.Application.Features.SandikIslemleri.Commands
         ISahaTamamlamaService sahaTamamlama,
         ISandikKaliteOnayKilidi? kilit = null) : IRequestHandler<SandikKaliteMaddesiIsaretleCommand, Result<SandikKaliteKontrolDto>>
     {
-        public async Task<Result<SandikKaliteKontrolDto>> Handle(
-            SandikKaliteMaddesiIsaretleCommand request, CancellationToken cancellationToken)
+        public Task<Result<SandikKaliteKontrolDto>> Handle(
+            SandikKaliteMaddesiIsaretleCommand request, CancellationToken cancellationToken) =>
+            YurutAsync(request, kapi: null, cancellationToken);
+
+        /// <summary>
+        /// İşaretlemenin paylaşılan akışı: 3K ucu kapısız, Grid ucu (C-23) "Grid kapattı" kapısıyla çağırır. Kapı kilitten ve
+        /// sandık yüklendikten sonra, madde ve kalite kurallarından önce çalışır.
+        /// </summary>
+        internal async Task<Result<SandikKaliteKontrolDto>> YurutAsync(
+            SandikKaliteMaddesiIsaretleCommand request, SandikKaliteKapisi? kapi, CancellationToken cancellationToken)
         {
             if (currentUser.UserId is not int kullaniciId || kullaniciId <= 0)
                 return Result<SandikKaliteKontrolDto>.Failure("Oturum açmanız gerekiyor.", 401);
@@ -77,6 +85,8 @@ namespace _3K.Application.Features.SandikIslemleri.Commands
                     var sandik = await unitOfWork.GetRepository<Sandik>().GetByIdAsync(request.SandikId);
                     if (sandik == null)
                         return Result<SandikKaliteKontrolDto>.Failure("Sandık bulunamadı.", 404);
+                    if (kapi != null && await kapi(sandik, ct) is { } kapiHatasi)
+                        return Result<SandikKaliteKontrolDto>.Failure(kapiHatasi.Message, kapiHatasi.Code);
                     var tanim = (await unitOfWork.GetRepository<KaliteKontrolMaddeTanimi>()
                         .FindAsync(t => t.Id == request.MaddeTanimId)).FirstOrDefault();
                     if (tanim == null)

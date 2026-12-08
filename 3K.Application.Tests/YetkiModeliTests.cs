@@ -22,7 +22,7 @@ namespace _3K.Application.Tests;
 public class YetkiModeliTests
 {
     private const int FinansKok = 47, SekmePoFatura = 5240, SekmeGiderler = 5241, SekmeTanimlar = 5243;
-    private const int AmbalajKok = 46, AmbalajKayitDuzenle = 5100, AmbalajFormGoruntule = 5127;
+    private const int AmbalajKok = 46, AmbalajSekmeUretim = 5281;
 
     [Theory]
     [InlineData(1, false)]
@@ -92,10 +92,10 @@ public class YetkiModeliTests
         context.Kullanicilar = new OrtakMemorySet<Kullanici>([new() { Id = 7, RolId = 1 }]);
         context.MenuTanimlari = new OrtakMemorySet<MenuTanimi>([
             new() { Id = AmbalajKok, Kod = YetkiKodlari.Ambalaj.Listele },
-            new() { Id = AmbalajFormGoruntule, Kod = YetkiKodlari.Ambalaj.FormGoruntule, ParentId = AmbalajKok }
+            new() { Id = AmbalajSekmeUretim, Kod = YetkiKodlari.Ambalaj.SekmeUretim, ParentId = AmbalajKok }
         ]);
         context.RolYetkileri = new OrtakMemorySet<RolYetki>([
-            new() { RolId = 1, MenuTanimiId = AmbalajFormGoruntule, YetkiTipiId = (int)YetkiTipi.R }
+            new() { RolId = 1, MenuTanimiId = AmbalajSekmeUretim, YetkiTipiId = (int)YetkiTipi.R }
         ]);
         var result = await new AuthorizationBehavior<
             _3K.Application.Features.AmbalajIslemleri.Queries.GetAmbalajFormSurumleriQuery,
@@ -200,13 +200,13 @@ public class YetkiModeliTests
         {
             Id = 7, Ad = "Test rolü", Yetkiler = [
                 new() { MenuTanimiId = AmbalajKok, YetkiTipiId = 2 },
-                new() { MenuTanimiId = AmbalajKayitDuzenle, YetkiTipiId = 3 }
+                new() { MenuTanimiId = AmbalajSekmeUretim, YetkiTipiId = 3 }
             ]
         }, default);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(2, roles.Permissions.Single(x => x.MenuTanimiId == AmbalajKok).YetkiTipiId);
-        Assert.Equal(2, roles.Permissions.Single(x => x.MenuTanimiId == AmbalajKayitDuzenle).YetkiTipiId);
+        Assert.Equal(2, roles.Permissions.Single(x => x.MenuTanimiId == AmbalajSekmeUretim).YetkiTipiId);
         Assert.Equal(1, roles.UpdateCount);
     }
 
@@ -235,12 +235,12 @@ public class YetkiModeliTests
     }
 
     [Theory]
-    [InlineData(AmbalajKayitDuzenle, YetkiTipi.R)]
+    [InlineData(AmbalajSekmeUretim, YetkiTipi.R)]
     [InlineData(SekmeTanimlar, YetkiTipi.W)]
     public async Task RolGuncelleme_FinansVeAmbalajKodlariDigerMenulerGibiRVeyaWAlir(int menuId, YetkiTipi seviye)
     {
         var (uow, roles) = RoleFixture();
-        var kokId = menuId == AmbalajKayitDuzenle ? AmbalajKok : FinansKok;
+        var kokId = menuId == AmbalajSekmeUretim ? AmbalajKok : FinansKok;
         var result = await new RolGuncelleCommandHandler(uow, roles, new OrtakUser()).Handle(new()
         {
             Id = 7, Ad = "Test rolü", Yetkiler = [
@@ -276,7 +276,7 @@ public class YetkiModeliTests
         roles.Grants[YetkiKodlari.RolYonetimi] = 2;
         var result = await new RolGuncelleCommandHandler(uow, roles, new OrtakUser()).Handle(new()
         {
-            Id = 7, Ad = "Yeni ad", Yetkiler = [new() { MenuTanimiId = AmbalajKayitDuzenle, YetkiTipiId = 3 }]
+            Id = 7, Ad = "Yeni ad", Yetkiler = [new() { MenuTanimiId = AmbalajSekmeUretim, YetkiTipiId = 3 }]
         }, default);
 
         Assert.Equal(403, result.StatusCode);
@@ -288,7 +288,7 @@ public class YetkiModeliTests
 
     [Theory]
     [InlineData(99999, 3, "Bilinmeyen izin.")]
-    [InlineData(AmbalajKayitDuzenle, 4, "Yinelenen veya geçersiz izin.")]
+    [InlineData(AmbalajSekmeUretim, 4, "Yinelenen veya geçersiz izin.")]
     public async Task RolGuncelleme_GecersizVeyaBilinmeyenIzniReddeder(int menuId, int seviye, string hata)
     {
         var (uow, roles) = RoleFixture();
@@ -312,8 +312,8 @@ public class YetkiModeliTests
         {
             Id = 7, Ad = "Yeni ad", Yetkiler =
             [
-                new() { MenuTanimiId = AmbalajKayitDuzenle, YetkiTipiId = 3 },
-                new() { MenuTanimiId = AmbalajKayitDuzenle, YetkiTipiId = 3 }
+                new() { MenuTanimiId = AmbalajSekmeUretim, YetkiTipiId = 3 },
+                new() { MenuTanimiId = AmbalajSekmeUretim, YetkiTipiId = 3 }
             ]
         }, default);
 
@@ -487,7 +487,7 @@ public class YetkiModeliTests
         uow.Repo<MenuTanimi>().Rows.AddRange([
             new() { Id = AmbalajKok, Kod = YetkiKodlari.Ambalaj.Listele },
             new() { Id = FinansKok, Kod = YetkiKodlari.Finans.Modul },
-            new() { Id = AmbalajKayitDuzenle, Kod = YetkiKodlari.Ambalaj.KayitDuzenle, ParentId = AmbalajKok },
+            new() { Id = AmbalajSekmeUretim, Kod = YetkiKodlari.Ambalaj.SekmeUretim, ParentId = AmbalajKok },
             new() { Id = SekmePoFatura, Kod = YetkiKodlari.Finans.SekmePoFatura, ParentId = FinansKok },
             new() { Id = SekmeGiderler, Kod = YetkiKodlari.Finans.SekmeGiderler, ParentId = FinansKok },
             new() { Id = SekmeTanimlar, Kod = YetkiKodlari.Finans.SekmeTanimlar, ParentId = FinansKok }

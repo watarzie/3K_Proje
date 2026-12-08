@@ -200,7 +200,10 @@ FROM (VALUES
                                                     AND EXISTS (SELECT 1 FROM kolon WHERE tablo = 'KaliteKontrolMaddeTanimlari' AND ad = 'AktifMi')
                                                     AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'sandik-kalite-maddeleri')),
     (50, '20261206_02_Sandik_Kalite_Sonucu_Gunluk_Takip', EXISTS (SELECT 1 FROM kolon WHERE tablo = 'SandikKaliteKontrolMaddeleri' AND ad = 'Sonuc')
-                                                    AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'gunluk-sandik-takibi'))
+                                                    AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'gunluk-sandik-takibi')),
+    (51, '20261208_01_Ambalaj_Sekme_Yetkisine_Gecis', EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'ambalaj-sekme-uretim')
+                                                    AND NOT EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'ambalaj-kayit-duzenle')),
+    (52, '20261208_02_Grid_Sandik_Kalite_Onayi_Yetkisi', EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'grid-sandik-kalite-onayi'))
 ) AS t(sira, betik, uygulandi)
 LEFT JOIN kayit k ON k.ad = t.betik
 ORDER BY t.sira;

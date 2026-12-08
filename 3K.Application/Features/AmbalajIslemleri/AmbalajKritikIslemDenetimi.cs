@@ -7,14 +7,12 @@ using _3K.Core.Models;
 namespace _3K.Application.Features.AmbalajIslemleri;
 
 /// <summary>
-/// Ambalaj komutlarının kayda bağlı kapılarını uygular: ek yazma izinleri, ilk form şartı ve
+/// Ambalaj komutlarının kayda bağlı kapılarını uygular: kritik işlem izni (sekme iznine ek), ilk form şartı ve
 /// kritik değişiklik gerekçesi. Onaylanan kritik işlemleri kayıt geçmişine yazar.
 /// Handler, değişikliği uygulamadan önce aynı transaction içinde çağırır.
 /// </summary>
 public sealed class AmbalajKritikIslemDenetimi(IUnitOfWork unitOfWork, IRolService roller, ICurrentUserService kullanici)
 {
-    private const string FinansKaynakTuru = "AMBALAJURETIM";
-
     /// <summary>Komutun gerekçe alanı boşsa açıklaması gerekçe sayılır.</summary>
     public static string? GerekceSec(params string?[] adaylar) =>
         adaylar.FirstOrDefault(aday => !string.IsNullOrWhiteSpace(aday));
@@ -31,18 +29,37 @@ public sealed class AmbalajKritikIslemDenetimi(IUnitOfWork unitOfWork, IRolServi
             .Where(x => ids.Contains(x.AmbalajUretimKaydiId))
             .Select(x => x.AmbalajUretimKaydiId)
             .ToHashSet();
-        var akisIdleri = kayitlar.Select(k => k.IsAkisKimligi.ToString("D")).ToList();
-        var finansaBagliAkislar = unitOfWork.GetRepository<FinansIsKaydi>().Queryable()
-            .Where(f => f.KaynakTuru.ToUpper() == FinansKaynakTuru && akisIdleri.Contains(f.KaynakKayitId!) &&
-                        f.SiparisKalemleri.Any(s => !s.FinansSiparis.IptalEdildi))
-            .Select(f => f.KaynakKayitId!)
-            .ToHashSet();
+        var poBaglari = PoBaglari(unitOfWork, kayitlar);
         return kayitlar
             .Select(k => tanimla(new AmbalajKayitDegisikligi(
                 k,
                 formluIds.Contains(k.Id),
-                finansaBagliAkislar.Contains(k.IsAkisKimligi.ToString("D")))))
+                poBaglari.GetValueOrDefault(k.IsAkisKimligi.ToString("D")))
+            {
+                PoGecmisiVar = poBaglari.ContainsKey(k.IsAkisKimligi.ToString("D"))
+            }))
             .ToList();
+    }
+
+    /// <summary>
+    /// Kayıtların Ambalaj finans kalemlerindeki PO bağları tek sorguda: anahtar PO geçmişi (iptal edilmiş PO dahil) olan
+    /// iş akışı kimliği, değer aktif (iptal edilmemiş) PO bağı var mı. NET/SARF bileşenlerinden biri yeterlidir. PO
+    /// geçmişini soran bütün Ambalaj kapıları (kritik işlem, kaynak tazeleme) bu tek tanımı kullanır.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, bool> PoBaglari(
+        IUnitOfWork unitOfWork,
+        IReadOnlyCollection<AmbalajUretimKaydi> kayitlar)
+    {
+        if (kayitlar.Count == 0)
+            return new Dictionary<string, bool>();
+        var akisIdleri = kayitlar.Select(k => k.IsAkisKimligi.ToString("D")).ToList();
+        return unitOfWork.GetRepository<FinansIsKaydi>().Queryable()
+            .Where(f => f.KaynakTuru.ToUpper() == FinansKaynakTurleri.AmbalajUretim && akisIdleri.Contains(f.KaynakKayitId!) &&
+                        f.SiparisKalemleri.Any())
+            .Select(f => new { KaynakKayitId = f.KaynakKayitId!, Aktif = f.SiparisKalemleri.Any(s => !s.FinansSiparis.IptalEdildi) })
+            .ToList()
+            .GroupBy(x => x.KaynakKayitId)
+            .ToDictionary(g => g.Key, g => g.Any(x => x.Aktif));
     }
 
     /// <summary>Projenin ambalaja dahil bütün aktif kayıtları tamamlanmışsa proje tamamlanmış sayılır.</summary>

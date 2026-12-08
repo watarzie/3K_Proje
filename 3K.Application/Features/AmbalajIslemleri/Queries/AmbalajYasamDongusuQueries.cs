@@ -1,41 +1,41 @@
-using MediatR;
-using _3K.Application.Common;
 using _3K.Application.Features.AmbalajIslemleri.DTOs;
 using _3K.Core.Models;
 using _3K.Core.Constants;
 
 namespace _3K.Application.Features.AmbalajIslemleri.Queries;
 
-public sealed class GetAmbalajFormSurumleriQuery : IRequest<Result<IReadOnlyList<AmbalajFormSurumuDto>>>, ISecuredRequest, IRequiresMenuPermissions
+/// <summary>Projenin veya kaydın üretim formu sürümleri (Üretim sekmesi R).</summary>
+public sealed class GetAmbalajFormSurumleriQuery : AmbalajQuery<IReadOnlyList<AmbalajFormSurumuDto>>
 {
+    public override IReadOnlyList<string> Sekmeler => [YetkiKodlari.Ambalaj.SekmeUretim];
     public int? ProjeId { get; set; }
     public int? KayitId { get; set; }
     public int? Id { get; set; }
-    public IReadOnlyCollection<MenuPermissionRequirement> RequiredMenuPermissions => [MenuPermissionRequirement.Read(YetkiKodlari.Ambalaj.FormGoruntule)];
 }
 
-public sealed class GetAmbalajFormSurumuDosyasiQuery : IRequest<Result<DosyaIcerigi>>, ISecuredRequest, IRequiresMenuPermissions
+/// <summary>Kayıtlı üretim formu sürümünün PDF veya Excel dosyası (Üretim sekmesi R).</summary>
+public sealed class GetAmbalajFormSurumuDosyasiQuery : AmbalajQuery<DosyaIcerigi>
 {
+    public override IReadOnlyList<string> Sekmeler => [YetkiKodlari.Ambalaj.SekmeUretim];
     public int Id { get; set; }
     public string Format { get; set; } = "pdf";
-    public IReadOnlyCollection<MenuPermissionRequirement> RequiredMenuPermissions =>
-        [MenuPermissionRequirement.Read(YetkiKodlari.Ambalaj.FormGoruntule), MenuPermissionRequirement.Read(Format == "xlsx" ? YetkiKodlari.Ambalaj.ExcelIndir : YetkiKodlari.Ambalaj.FormIndir)];
 }
 
-public sealed class GetAmbalajGerceklesenRaporQuery : IRequest<Result<AmbalajGerceklesenRaporDto>>, ISecuredRequest, IRequiresMenuPermissions
+/// <summary>Gerçekleşen üretim ve m³ raporu (Raporlar, Üretim ya da Özel Sandıklar sekmesi R).</summary>
+public sealed class GetAmbalajGerceklesenRaporQuery : AmbalajQuery<AmbalajGerceklesenRaporDto>
 {
+    public override IReadOnlyList<string> Sekmeler => AmbalajSekmeleri.GerceklesenRapor;
     public DateTime Baslangic { get; set; }
     public DateTime Bitis { get; set; }
     public int? ProjeId { get; set; }
-    public IReadOnlyCollection<MenuPermissionRequirement> RequiredMenuPermissions => [MenuPermissionRequirement.Read(YetkiKodlari.Ambalaj.RaporGoruntule)];
 }
 
-public sealed class GetAmbalajGerceklesenRaporDosyasiQuery : IRequest<Result<DosyaIcerigi>>, ISecuredRequest, IRequiresMenuPermissions
+/// <summary>Gerçekleşen üretim raporunun PDF veya Excel dosyası (Raporlar, Üretim ya da Özel Sandıklar sekmesi R).</summary>
+public sealed class GetAmbalajGerceklesenRaporDosyasiQuery : AmbalajQuery<DosyaIcerigi>
 {
+    public override IReadOnlyList<string> Sekmeler => AmbalajSekmeleri.GerceklesenRapor;
     public DateTime Baslangic { get; set; }
     public DateTime Bitis { get; set; }
     public int? ProjeId { get; set; }
     public string Format { get; set; } = "pdf";
-    public IReadOnlyCollection<MenuPermissionRequirement> RequiredMenuPermissions =>
-        [MenuPermissionRequirement.Read(YetkiKodlari.Ambalaj.RaporGoruntule), MenuPermissionRequirement.Read(Format == "xlsx" ? YetkiKodlari.Ambalaj.ExcelIndir : YetkiKodlari.Ambalaj.PdfIndir)];
 }

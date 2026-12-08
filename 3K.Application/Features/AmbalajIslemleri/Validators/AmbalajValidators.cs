@@ -13,6 +13,31 @@ namespace _3K.Application.Features.AmbalajIslemleri.Validators
         }
     }
 
+    public sealed class AmbalajProjeUretimiGeriAlCommandValidator : AbstractValidator<AmbalajProjeUretimiGeriAlCommand>
+    {
+        public AmbalajProjeUretimiGeriAlCommandValidator()
+        {
+            RuleFor(x => x.ProjeId).GreaterThan(0);
+            RuleFor(x => x.Aciklama).MaximumLength(1000);
+        }
+    }
+
+    public sealed class AmbalajTamamlananOlculeriGuncelleCommandValidator : AbstractValidator<AmbalajTamamlananOlculeriGuncelleCommand>
+    {
+        public AmbalajTamamlananOlculeriGuncelleCommandValidator()
+        {
+            RuleFor(x => x.ProjeId).GreaterThan(0);
+            // Seçim isteğe bağlıdır ama alan gönderilirse liste olmalıdır: açık null 500 yerine 400 alır (boş seçim = bütün
+            // tamamlanmış kaynaklı kayıtlar; ön yüz boş seçimde alanı hiç göndermez).
+            RuleFor(x => x.KayitIdleri).NotNull().WithMessage("Kayıt seçimi geçersiz; seçim yoksa boş liste gönderin.");
+            RuleFor(x => x.KayitIdleri).Must(ids => ids.Count <= AmbalajUretimFormuOlusturucu.EnFazlaKayit)
+                .WithMessage($"Tek seferde en fazla {AmbalajUretimFormuOlusturucu.EnFazlaKayit} kayıt seçilebilir.")
+                .When(x => x.KayitIdleri != null);
+            RuleForEach(x => x.KayitIdleri).GreaterThan(0);
+            RuleFor(x => x.Gerekce).MaximumLength(1000);
+        }
+    }
+
     public sealed class AmbalajOzelSandikFinansCommandValidator : AbstractValidator<AmbalajOzelSandikFinansCommand>
     {
         public AmbalajOzelSandikFinansCommandValidator()

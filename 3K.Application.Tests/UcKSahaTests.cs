@@ -36,49 +36,131 @@ public sealed class UcKSahaTests
         Assert.True(UcKSahaKurali.ListeDurumu((int)UcKDurum.GeriGonderildi));
         Assert.False(UcKSahaKurali.ListeDurumu((int)UcKDurum.Bekliyor));
         Assert.Equal((3m, 0m, 0m), (UcKSahaKurali.SandikDisiMiktar(5, 2), UcKSahaKurali.SandikDisiMiktar(2, 2), UcKSahaKurali.SandikDisiMiktar(1, 4)));
+        // 3K Sahası'ndaki: 3K'daki − Kapandı sandıktaki, en az 0; görünürlük pozitif miktar ve tahsissiz Kapandı eşleşmesi yok.
+        Assert.Equal((2m, 0m, 0m), (UcKSahaKurali.SahadakiMiktar(5, 3), UcKSahaKurali.SahadakiMiktar(3, 3), UcKSahaKurali.SahadakiMiktar(1, 4)));
+        Assert.Equal((true, false, false), (UcKSahaKurali.Gorunur(0.5m, false), UcKSahaKurali.Gorunur(0m, false), UcKSahaKurali.Gorunur(5m, true)));
     }
 
+    /// <summary>
+    /// SQL ifadeleri saf kuralla aynı: 3K'daki (K-001), Kapandı sandıktaki, 3K Sahası'ndaki (U-257), sandığa konan (açık ya da
+    /// düzeltmesi açık sandık; Kapandı ve sevkli sandık girmez), sandık dışı ve görünürlük (U-258; tahsissiz satırın sandık
+    /// numarası Kapandı sandığa eşleşirse görünmez). Sandık durumları, düzeltme bayrağı, fiili/çekideki numara ve tahsis
+    /// rastgeledir.
+    /// </summary>
     [Fact]
     public void SqlIfadeleri_RastgeleSatirlardaSafKuralaEsittir()
     {
         var mevcut = UcKSorgulari.UcKMevcutIfadesi.Compile();
+        var kapali = UcKSorgulari.KapaliSandiktakiIfadesi.Compile();
+        var sahadaki = UcKSorgulari.SahadakiIfadesi.Compile();
         var konan = UcKSorgulari.SandigaKonanIfadesi.Compile();
         var sandikDisi = UcKSorgulari.SandikDisiIfadesi.Compile();
-        var mevcutPozitif = UcKSorgulari.MevcutPozitifIfadesi.Compile();
+        var gorunur = UcKSorgulari.SahadaGorunurIfadesi.Compile();
         var sandikDisiPozitif = UcKSorgulari.SandikDisiPozitifIfadesi.Compile();
+        var projeksiyon = UcKSorgulari.MiktarlarIle((cs, m, k, d, kapaliSandikta) => new { m, k, d, kapaliSandikta }).Compile();
         var rastgele = new Random(20261204);
         var sandikDurumlari = Enum.GetValues<SandikDurum>();
         decimal Miktar() => rastgele.Next(0, 6) + (rastgele.Next(2) == 0 ? 0m : 0.5m);
+        string No() => rastgele.Next(1, 4).ToString();
+        Sandik RastgeleSandik() => new()
+        {
+            SandikNo = No(),
+            DurumId = (int)sandikDurumlari[rastgele.Next(sandikDurumlari.Length)],
+            SevkiyatDuzeltmeAcikMi = rastgele.Next(3) == 0
+        };
 
+        var gorunurSayisi = 0;
+        var tahsissizGizli = 0;
         for (var i = 0; i < 3000; i++)
         {
+            var proje = new Proje();
+            for (var j = rastgele.Next(0, 3); j > 0; j--)
+                proje.Sandiklar.Add(RastgeleSandik());
             var satir = new CekiSatiri
             {
                 GelenMiktar = Miktar(),
                 StokKarsilanan = Miktar(),
                 ProjeKarsilanan = Miktar(),
                 TedarikciKarsilanan = Miktar(),
-                ProjeGonderilen = Miktar() * 2
+                ProjeGonderilen = Miktar() * 2,
+                CekideGecenSandikNo = No(),
+                FiiliSandikNo = rastgele.Next(3) switch { 0 => null, 1 => " ", _ => No() },
+                Ceki = new Ceki { Proje = proje }
             };
             for (var j = rastgele.Next(0, 4); j > 0; j--)
-                satir.SandikIcerikleri.Add(new SandikIcerik
-                {
-                    KonulanAdet = Miktar(),
-                    Sandik = new Sandik { DurumId = (int)sandikDurumlari[rastgele.Next(sandikDurumlari.Length)], SevkiyatDuzeltmeAcikMi = rastgele.Next(3) == 0 }
-                });
-            // Sandığa konan: sevk edilmemiş ya da düzeltmesi açık sandıklar.
+                satir.SandikIcerikleri.Add(new SandikIcerik { KonulanAdet = Miktar(), Sandik = RastgeleSandik() });
+
+            // Saf tanımlar: Kapandı sandıktaki; sandığa konan = Kapandı dışındaki sevk edilmemiş ya da düzeltmesi açık sandıklar.
+            var beklenenKapali = satir.SandikIcerikleri.Where(si => si.Sandik.DurumId == (int)SandikDurum.Kapandi).Sum(si => si.KonulanAdet);
             var beklenenKonan = satir.SandikIcerikleri
-                .Where(si => si.Sandik.DurumId != (int)SandikDurum.Sevkedildi || si.Sandik.SevkiyatDuzeltmeAcikMi)
+                .Where(si => si.Sandik.DurumId != (int)SandikDurum.Kapandi &&
+                             (si.Sandik.DurumId != (int)SandikDurum.Sevkedildi || si.Sandik.SevkiyatDuzeltmeAcikMi))
                 .Sum(si => si.KonulanAdet);
+            var sandikNo = string.IsNullOrWhiteSpace(satir.FiiliSandikNo) ? satir.CekideGecenSandikNo : satir.FiiliSandikNo;
+            var tahsissizKapali = satir.SandikIcerikleri.Count == 0 &&
+                                  proje.Sandiklar.Any(s => s.SandikNo == sandikNo && s.DurumId == (int)SandikDurum.Kapandi);
+            var beklenenSahadaki = UcKSahaKurali.SahadakiMiktar(satir.KumulatifToplam, beklenenKapali);
+            var beklenenSandikDisi = UcKSahaKurali.SandikDisiMiktar(beklenenSahadaki, beklenenKonan);
             var aciklama = $"gelen {satir.GelenMiktar} stok {satir.StokKarsilanan} proje {satir.ProjeKarsilanan} ted {satir.TedarikciKarsilanan} " +
-                           $"gonderilen {satir.ProjeGonderilen} konan {beklenenKonan}";
+                           $"gonderilen {satir.ProjeGonderilen} kapali {beklenenKapali} konan {beklenenKonan} tahsissizKapali {tahsissizKapali}";
 
             Assert.True(satir.KumulatifToplam == mevcut(satir), "mevcut: " + aciklama);
+            Assert.True(beklenenKapali == kapali(satir), "kapalı: " + aciklama);
+            Assert.True(beklenenSahadaki == sahadaki(satir), "sahadaki: " + aciklama);
             Assert.True(beklenenKonan == konan(satir), "konan: " + aciklama);
-            Assert.True(UcKSahaKurali.SandikDisiMiktar(satir.KumulatifToplam, beklenenKonan) == sandikDisi(satir), "sandık dışı: " + aciklama);
-            Assert.True((satir.KumulatifToplam > 0) == mevcutPozitif(satir), "mevcut pozitif: " + aciklama);
-            Assert.True((UcKSahaKurali.SandikDisiMiktar(satir.KumulatifToplam, beklenenKonan) > 0) == sandikDisiPozitif(satir), "sandık dışı pozitif: " + aciklama);
+            Assert.True(beklenenSandikDisi == sandikDisi(satir), "sandık dışı: " + aciklama);
+            // Kapandı sandığa konan önce düşüldüğü için sandık dışı, 3K'daki − bütün sevk edilmemiş sandıklara konan ile aynıdır.
+            Assert.True(UcKSahaKurali.SandikDisiMiktar(satir.KumulatifToplam, beklenenKapali + beklenenKonan) == sandikDisi(satir), "sandık dışı (eski tanım): " + aciklama);
+            Assert.True(UcKSahaKurali.Gorunur(beklenenSahadaki, tahsissizKapali) == gorunur(satir), "görünür: " + aciklama);
+            Assert.True((beklenenSandikDisi > 0) == sandikDisiPozitif(satir), "sandık dışı pozitif: " + aciklama);
+            // Projeksiyon (ekrandaki dört miktar) aynı ifadeleri kullanır; Kapandı sandıktaki de saf tanıma eşittir.
+            Assert.True(new { m = beklenenSahadaki, k = beklenenKonan, d = beklenenSandikDisi, kapaliSandikta = beklenenKapali }.Equals(projeksiyon(satir)), "projeksiyon: " + aciklama);
+            gorunurSayisi += gorunur(satir) ? 1 : 0;
+            tahsissizGizli += tahsissizKapali && beklenenSahadaki > 0 ? 1 : 0;
         }
+        // Rastgele küme iki yönü de içerir (görünen ve tahsissiz Kapandı eşleşmesiyle gizlenen satırlar).
+        Assert.InRange(gorunurSayisi, 1, 2999);
+        Assert.True(tahsissizGizli > 0);
+    }
+
+    /// <summary>
+    /// Kapandı sandık (U-257, U-258): bölünmüş satırın Kapandı sandıktaki kısmı düşer, açık sandıktaki ve sandık dışındaki kısmı
+    /// görünür; bütün miktarı Kapandı sandıktaysa satır görünmez. Tahsissiz satır numarasıyla Kapandı sandığa eşleşirse
+    /// görünmez, Hazırlanıyor sandığa eşleşirse görünür. Sevk edilmiş sandığın düzeltmesi açıksa konan sayılır (bugünkü gibi).
+    /// </summary>
+    [Fact]
+    public void KapaliSandik_BolunmusSatirAcikKismiKalir_TahsissizKapaliEslesmeGizlenir()
+    {
+        var sahadaki = UcKSorgulari.SahadakiIfadesi.Compile();
+        var konan = UcKSorgulari.SandigaKonanIfadesi.Compile();
+        var sandikDisi = UcKSorgulari.SandikDisiIfadesi.Compile();
+        var gorunur = UcKSorgulari.SahadaGorunurIfadesi.Compile();
+        Sandik S(SandikDurum durum, string no = "9", bool duzeltme = false) => new() { SandikNo = no, DurumId = (int)durum, SevkiyatDuzeltmeAcikMi = duzeltme };
+        CekiSatiri Satir(decimal gelen, Proje? proje = null, string cekideki = "7", params (decimal Konulan, Sandik Sandik)[] icerikler)
+        {
+            var satir = new CekiSatiri { GelenMiktar = gelen, CekideGecenSandikNo = cekideki, Ceki = new Ceki { Proje = proje ?? new Proje() } };
+            foreach (var (k, s) in icerikler)
+                satir.SandikIcerikleri.Add(new SandikIcerik { KonulanAdet = k, Sandik = s });
+            return satir;
+        }
+
+        // 3K'da 10: Kapandı sandıkta 6, Hazırlanıyor sandıkta 3, 1 sandık dışı → sahada 4 (3 sandıkta + 1 dışarıda).
+        var bolunmus = Satir(10, icerikler: [(6, S(SandikDurum.Kapandi)), (3, S(SandikDurum.Hazirlaniyor))]);
+        Assert.Equal((4m, 3m, 1m, true), (sahadaki(bolunmus), konan(bolunmus), sandikDisi(bolunmus), gorunur(bolunmus)));
+        // Bütün miktar Kapandı sandıkta: görünmez.
+        var kapali = Satir(5, icerikler: [(5, S(SandikDurum.Kapandi))]);
+        Assert.Equal((0m, false), (sahadaki(kapali), gorunur(kapali)));
+        // Düzeltmesi açık sevkli sandık konan sayılır; Boş sandık da.
+        var duzeltme = Satir(5, icerikler: [(2, S(SandikDurum.Sevkedildi, duzeltme: true)), (1, S(SandikDurum.Bos))]);
+        Assert.Equal((5m, 3m, 2m, true), (sahadaki(duzeltme), konan(duzeltme), sandikDisi(duzeltme), gorunur(duzeltme)));
+        // Tahsissiz: çekideki numara Kapandı sandığa eşleşirse görünmez; fiili numara önce gelir.
+        var proje = new Proje { Sandiklar = [S(SandikDurum.Kapandi, "7"), S(SandikDurum.Hazirlaniyor, "8")] };
+        Assert.False(gorunur(Satir(3, proje, "7")));
+        Assert.True(gorunur(Satir(3, proje, "8")));
+        var fiili = Satir(3, proje, "7");
+        fiili.FiiliSandikNo = "8";
+        Assert.True(gorunur(fiili));
+        Assert.Equal(3m, sahadaki(Satir(3, proje, "7")));
     }
 
     [Fact]
@@ -87,23 +169,30 @@ public sealed class UcKSahaTests
         var satir = new CekiSatiri { Id = 42, GelenMiktar = 4, StokKarsilanan = 1, ProjeGonderilen = 0.5m };
         satir.SandikIcerikleri.Add(new SandikIcerik { KonulanAdet = 2, Sandik = new Sandik { DurumId = (int)SandikDurum.Hazirlaniyor } });
         satir.SandikIcerikleri.Add(new SandikIcerik { KonulanAdet = 9, Sandik = new Sandik { DurumId = (int)SandikDurum.Sevkedildi } });
-        var sonuc = UcKSorgulari.MiktarlarIle((cs, m, k, d) => new { cs.Id, m, k, d }).Compile()(satir);
-        Assert.Equal((42, 4.5m, 2m, 2.5m), (sonuc.Id, sonuc.m, sonuc.k, sonuc.d));
+        var sonuc = UcKSorgulari.MiktarlarIle((cs, m, k, d, kp) => new { cs.Id, m, k, d, kp }).Compile()(satir);
+        Assert.Equal((42, 4.5m, 2m, 2.5m, 0m), (sonuc.Id, sonuc.m, sonuc.k, sonuc.d, sonuc.kp));
+        // Kapandı sandığa konan 1: sahadaki 3,5, konan 2 (Kapandı girmez), sandık dışı 1,5, Kapandı sandıkta 1.
+        satir.SandikIcerikleri.Add(new SandikIcerik { KonulanAdet = 1, Sandik = new Sandik { DurumId = (int)SandikDurum.Kapandi } });
+        sonuc = UcKSorgulari.MiktarlarIle((cs, m, k, d, kp) => new { cs.Id, m, k, d, kp }).Compile()(satir);
+        Assert.Equal((42, 3.5m, 2m, 1.5m, 1m), (sonuc.Id, sonuc.m, sonuc.k, sonuc.d, sonuc.kp));
 
         var options = new DbContextOptionsBuilder<AppDbContext>()
             .UseNpgsql("Host=127.0.0.1;Database=uck_saha_ceviri;Username=kullanilmaz;Password=kullanilmaz")
             .Options;
         using var db = new AppDbContext(options);
         var urunSql = GridSorgulari.SevkKilidiDisinda(db.CekiSatirlari.AsNoTracking())
-            .Where(UcKSorgulari.MevcutPozitifIfadesi)
+            .Where(UcKSorgulari.SahadaGorunurIfadesi)
             .Where(UcKSorgulari.SandikDisiPozitifIfadesi)
-            .OrderBy(UcKSorgulari.UcKMevcutIfadesi)
-            .Select(UcKSorgulari.MiktarlarIle((cs, m, k, d) => new { cs.Id, m, k, d }))
+            .OrderBy(UcKSorgulari.SahadakiIfadesi)
+            .Select(UcKSorgulari.MiktarlarIle((cs, m, k, d, kp) => new { cs.Id, m, k, d, kp }))
             .ToQueryString();
         Assert.Contains("CASE", urunSql);
         Assert.Contains("\"KonulanAdet\"", urunSql);
         Assert.Contains("\"ProjeGonderilen\"", urunSql);
         Assert.Contains("\"SevkiyatDuzeltmeAcikMi\"", urunSql);
+        // Tahsissiz satırın Kapandı sandık eşlemesi numarayla (fiili, boşsa çekideki) SQL'e çevrilir.
+        Assert.Contains("\"FiiliSandikNo\"", urunSql);
+        Assert.Contains("\"CekideGecenSandikNo\"", urunSql);
 
         // Son karşılama tarihi: canlı ∪ arşiv, referans kimliğine göre gruplu; satıra metin kimlikle sol birleşir.
         var tarihSql = (
@@ -263,7 +352,7 @@ public sealed class UcKSahaTests
         Assert.Equal([1001, 1005, 1006, 1004], tumu.Liste.Items.Select(x => x.CekiSatiriId)); // proje, sandık, sıra
         Assert.Equal((4, 10m, 1, 3, 7), (tumu.Ozet.SatirSayisi, tumu.Ozet.ToplamMiktar, tumu.Ozet.ProjeSayisi, tumu.Ozet.SandikDisiSatir, tumu.Ozet.BugunKarsilama));
         var p = tumu.Liste.Items[0];
-        Assert.Equal((5m, 2m, 3m, 5m, 1m), (p.UcKMevcutMiktar, p.SandigaKonanMiktar, p.SandikDisiMiktar, p.KalanMiktar, p.StokKarsilanan));
+        Assert.Equal((5m, 2m, 3m, 5m, 1m, 0m), (p.UcKMevcutMiktar, p.SandigaKonanMiktar, p.SandikDisiMiktar, p.KalanMiktar, p.StokKarsilanan, p.KapaliSandiktakiMiktar));
         Assert.Equal(("Tam Geldi", (int?)2, "Tam Geldi", "Adet", "Tam Geldi"), (p.UcKDurumuMetni, p.UcKKarsilamaTipiId, p.UcKKarsilamaTipiMetni, p.Birim, p.GridDurumuMetni));
         Assert.Equal((Gun, "Ali 3K", true, "raf A", "1", "Güney Trafo"), (p.SonKarsilamaTarihi!.Value, p.SonKarsilamaPersoneli, p.SahayaAktarildiMi, p.UcKAciklama, p.SandikNo, p.Musteri));
         var iptalDto = tumu.Liste.Items[1];

@@ -36,7 +36,7 @@ namespace _3K.Infrastructure.Services
                 container.Page(page => ListeSayfasi(page, form, gruplar, raporTarihi));
                 foreach (var grup in gruplar)
                 {
-                    if (!grup.Temsilci.M3HesaplanabilirMi || !grup.Temsilci.OlcuGorunur || grup.Parcalar.Count == 0)
+                    if (!grup.Temsilci.M3HesaplanabilirMi || grup.Parcalar.Count == 0)
                         continue;
                     container.Page(page => DetaySayfasi(page, form, grup, raporTarihi));
                     container.Page(page => CizimSayfasi(page, form, grup, raporTarihi));

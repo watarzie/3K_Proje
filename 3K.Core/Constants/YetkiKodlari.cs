@@ -115,6 +115,13 @@ public static class YetkiKodlari
         /// </summary>
         public const string GridSandikKapat = "grid-sandik-kapat";
         /// <summary>
+        /// Grid'den sandık kalite onayı (W; C-23): Grid personeli Grid'in kapattığı sandığın kalite kontrol maddelerine sonuç
+        /// verir, onaylar ve onayı gerekçeyle kaldırır. Kurallar 3K kalite onayıyla (C-17, C-20, C-21) aynıdır; 3K'nın kapattığı
+        /// sandık Grid'den onaylanmaz. Proje tipinden bağımsız tek izin; sandığın gerçek proje tipinin Grid okuma izniyle
+        /// birlikte istenir (kenar menüde görünmeyen kök düğüm).
+        /// </summary>
+        public const string GridSandikKaliteOnayi = "grid-sandik-kalite-onayi";
+        /// <summary>
         /// Sandık malzeme kullanımı (C-19): R sandığa girilen malzemeleri (ad, miktar, birim) ve proje malzeme raporunu
         /// görür, W girer ve düzenler. Proje tipinden bağımsız tek izin; sandığın gerçek proje tipinin 3K/sandık okuma
         /// izniyle birlikte istenir (kenar menüde görünmeyen kök düğüm).
@@ -166,43 +173,40 @@ public static class YetkiKodlari
         public const string KurallariYonet = "onay-kurallari-yonet";
     }
 
+    /// <summary>
+    /// Ambalaj yetkisi Finans gibi sekme düzeyindedir (20261208_01 betiği): modül kökü (<see cref="Listele"/>) altında
+    /// rotasız dört sekme düğümü ve kritik işlem düğümü. Sekmenin R izni sekmedeki bütün verileri (ölçü, m³, sarf, kaynak
+    /// dahil) gösterir, W izni sekmedeki bütün işlemleri yapar; alan maskesi ve durum görünürlüğü izni yoktur. Birden çok
+    /// sekmede açılan ortak işlemler <see cref="AmbalajSekmeleri"/> kümeleriyle yetkilendirilir.
+    /// </summary>
     public static class Ambalaj
     {
+        /// <summary>Ambalaj Üretim Listesi modülü (kenar menü ve rota); sekme düğümlerinin tavanıdır.</summary>
         public const string Listele = "ambalaj-uretim-listesi";
-        public const string KayitDuzenle = "ambalaj-kayit-duzenle";
-        public const string RaporGoruntule = "ambalaj-rapor-goruntule";
-        public const string M3Goruntule = "ambalaj-m3-goruntule";
-        public const string SarfGoruntule = "ambalaj-sarf-goruntule";
-        public const string KaynakGoruntule = "ambalaj-kaynak-goruntule";
-        public const string DahilEt = "ambalaj-dahil-et";
-        public const string HaricTut = "ambalaj-haric-tut";
-        public const string DurumDuzenle = "ambalaj-durum-duzenle";
-        public const string Iptal = "ambalaj-iptal";
-        public const string KaynakMudahalesi = "ambalaj-kaynak-mudahalesi";
-        public const string FormGoruntule = "ambalaj-form-goruntule";
-        public const string FormIndir = "ambalaj-form-indir";
-        public const string ExcelIndir = "ambalaj-excel-indir";
-        public const string PdfIndir = "ambalaj-pdf-indir";
-        public const string FormOlustur = "ambalaj-form-olustur";
-        public const string FormYenidenOlustur = "ambalaj-form-yeniden-olustur";
-        public const string UretimiTamamla = "ambalaj-uretimi-tamamla";
-        public const string UretimiYenidenAc = "ambalaj-uretimi-yeniden-ac";
-        public const string DurumuGeriAl = "ambalaj-durumu-geri-al";
-        public const string KritikVeriDuzenle = "ambalaj-kritik-veri-duzenle";
-        public const string FormSonrasiSecimDegistir = "ambalaj-form-sonrasi-secim-degistir";
-        public const string TamamlananProjeyeEkle = "ambalaj-tamamlanan-projeye-ekle";
-        public const string OlcuGoruntule = "ambalaj-olcu-goruntule";
-        public const string PlanGoruntule = "ambalaj-plan-goruntule";
-        public const string PlanOlustur = "ambalaj-plan-olustur";
-        public const string BekleyenGoruntule = "ambalaj-bekleyen-goruntule";
-        public const string UretimdeGoruntule = "ambalaj-uretimde-goruntule";
-        public const string TamamlananGoruntule = "ambalaj-tamamlanan-goruntule";
-        public const string GerceklesmeDuzelt = "ambalaj-gerceklesme-duzelt";
-        public const string ProjeDetayGoruntule = "ambalaj-proje-detay-goruntule";
-        public const string SandikListesiGoruntule = "ambalaj-sandik-listesi-goruntule";
-        public const string M3RaporGoruntule = "ambalaj-m3-rapor-goruntule";
-        public const string KayitEkle = "ambalaj-kayit-ekle";
-        public const string KayitSil = "ambalaj-kayit-sil";
+
+        /// <summary>
+        /// Üretim planlama sekmesi: R proje listesini (bütün durumlar), planı, proje detayını, sandık listesini, kayıt
+        /// geçmişini ve üretim formlarını (görüntüleme/indirme) açar; W kayıt ekler/düzenler/siler, planı kaydeder, dahil
+        /// eder/hariç tutar, durumu ilerletir, üretimi tamamlar, form oluşturur/yeniden oluşturur, kaynaklı kayda müdahale
+        /// eder ve gerçekleşmeyi düzeltir.
+        /// </summary>
+        public const string SekmeUretim = "ambalaj-sekme-uretim";
+
+        /// <summary>Özel (bağımsız) sandıklar sekmesi: R listeler; W ekler, düzenler, siler, finansa aktarır/geri alır.</summary>
+        public const string SekmeOzelSandik = "ambalaj-sekme-ozel-sandik";
+
+        /// <summary>İç sandık tipleri sekmesi: R tipleri listeler; W ekler, günceller, pasife alır/aktif eder, siler.</summary>
+        public const string SekmeIcSandik = "ambalaj-sekme-ic-sandik";
+
+        /// <summary>Raporlar sekmesi (yalnız R): özel sandık üretim raporu, gerçekleşen üretim ve m³ raporu, PDF/Excel.</summary>
+        public const string SekmeRaporlar = "ambalaj-sekme-raporlar";
+
+        /// <summary>
+        /// Kritik işlemler (yalnız W anlamlı): iptal/silme, durumu geri alma, tamamlanan üretimi yeniden açma, form/tamamlama
+        /// /sipariş sonrası veri düzeltme, form sonrası seçim değiştirme ve tamamlanan projeye ekleme. İsteğin sekme W
+        /// iznine ek olarak kayda bağlı kapıda istenir; gerekçe ve kritik işlem kaydı ayrıca uygulanır.
+        /// </summary>
+        public const string KritikIslem = "ambalaj-kritik-islem";
     }
 
     public static class Finans

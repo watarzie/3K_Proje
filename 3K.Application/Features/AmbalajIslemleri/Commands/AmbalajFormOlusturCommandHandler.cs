@@ -13,7 +13,7 @@ using _3K.Core.Models;
 namespace _3K.Application.Features.AmbalajIslemleri.Commands;
 
 public sealed class AmbalajFormOlusturCommandHandler(IUnitOfWork uow, ICurrentUserService user,
-    IRolService roles, IFinansUretimAktarimService finans, IAmbalajKaynakSenkronizasyonService? sync = null,
+    IFinansUretimAktarimService finans, IAmbalajKaynakSenkronizasyonService? sync = null,
     IAmbalajFormIslemKilidi? islemKilidi = null)
     : IRequestHandler<AmbalajFormOlusturCommand, Result<AmbalajFormSurumuDto>>
 {
@@ -39,7 +39,7 @@ public sealed class AmbalajFormOlusturCommandHandler(IUnitOfWork uow, ICurrentUs
         if (tekrar != null)
             return tekrar.IstekHash != hash
                 ? Result<AmbalajFormSurumuDto>.Failure("İşlem kimliği farklı içerikle kullanıldı.", 409)
-                : Result<AmbalajFormSurumuDto>.Success(await AmbalajYasamDongusuYardimcisi.FormDtoAsync(tekrar, roles, user, ct));
+                : Result<AmbalajFormSurumuDto>.Success(AmbalajYasamDongusuYardimcisi.FormDto(tekrar));
 
         // Senkronizasyon veya snapshot başarısız olursa önceki bütün değişiklikler geri alınır.
         return await uow.ExecuteAtomicAsync(async token =>
@@ -49,7 +49,7 @@ public sealed class AmbalajFormOlusturCommandHandler(IUnitOfWork uow, ICurrentUs
             if (kilitSonrasiTekrar != null)
                 return kilitSonrasiTekrar.IstekHash != hash
                     ? Result<AmbalajFormSurumuDto>.Failure("İşlem kimliği farklı içerikle kullanıldı.", 409)
-                    : Result<AmbalajFormSurumuDto>.Success(await AmbalajYasamDongusuYardimcisi.FormDtoAsync(kilitSonrasiTekrar, roles, user, token));
+                    : Result<AmbalajFormSurumuDto>.Success(AmbalajYasamDongusuYardimcisi.FormDto(kilitSonrasiTekrar));
             var repo = uow.GetRepository<AmbalajUretimKaydi>();
             if (sources.Length > 0)
             {
@@ -96,7 +96,9 @@ public sealed class AmbalajFormOlusturCommandHandler(IUnitOfWork uow, ICurrentUs
             foreach (var kayit in kayitlar)
             {
                 var eski = AmbalajUretimYardimcilari.Snapshot(kayit);
-                if (!formKayitIds.Contains(kayit.Id) && kayit.UretimDurumu == AmbalajUretimDurumu.Planlandi)
+                // Form üretimi başlatır. Üretimi plana geri alınmış (A7) kaydın eski form sürümü durur; yeniden forma
+                // alındığında da üretime girer, üretim tarihi yeniden yazılır ve finans kalemi yeniden aktifleşir.
+                if (kayit.UretimDurumu == AmbalajUretimDurumu.Planlandi)
                 {
                     kayit.UretimeAlindi = true;
                     kayit.UretimDurumu = AmbalajUretimDurumu.Uretimde;
@@ -139,7 +141,7 @@ public sealed class AmbalajFormOlusturCommandHandler(IUnitOfWork uow, ICurrentUs
             // Form kayıtları özel kayıt içermediği için iç sandıklarla kesişmez; tek pakette aktarılır.
             await finans.UretimKayitlariniAktarAsync(kayitlar.Concat(icSandiklar)
                 .Select(k => AmbalajFinansSenkronizasyonu.ModelOlustur(k, proje)).ToList(), token);
-            return Result<AmbalajFormSurumuDto>.Success(await AmbalajYasamDongusuYardimcisi.FormDtoAsync(form, roles, user, token));
+            return Result<AmbalajFormSurumuDto>.Success(AmbalajYasamDongusuYardimcisi.FormDto(form));
         }, ct);
     }
 
@@ -185,73 +187,29 @@ public sealed class AmbalajFormOlusturCommandHandler(IUnitOfWork uow, ICurrentUs
     private async Task<Result> KaynaktanTazeleAsync(IReadOnlyList<AmbalajUretimKaydi> kayitlar, int kullaniciId,
         CancellationToken ct)
     {
-        var adaylar = kayitlar.Where(k => k.FormdaKaynaktanTazelenirMi() && k.ProjeId.HasValue).ToList();
-        if (adaylar.Count == 0) return Result.Success();
-        var sandikIdleri = adaylar.Select(k => k.KaynakKayitId!.Value).Distinct().ToList();
-        var sandiklar = uow.GetRepository<Sandik>().Queryable().Where(s => sandikIdleri.Contains(s.Id)).ToDictionary(s => s.Id);
-        var projeIdleri = adaylar.Select(k => k.ProjeId!.Value).Distinct().ToList();
-        var projeler = uow.GetRepository<Proje>().Queryable().Where(p => projeIdleri.Contains(p.Id)).ToDictionary(p => p.Id);
-        var eslesmeler = adaylar
-            .Where(k => projeler.ContainsKey(k.ProjeId!.Value) &&
-                        sandiklar.TryGetValue(k.KaynakKayitId!.Value, out var kaynakSandik) && kaynakSandik.ProjeId == k.ProjeId)
-            .Select(k => (Kayit: k, Sandik: sandiklar[k.KaynakKayitId!.Value], Proje: projeler[k.ProjeId!.Value]))
-            .ToList();
+        // Eşleme, ölçü ve PO geçmişi denetimi ile alan kuralı tamamlanan ölçü güncellemesiyle (A8) ortaktır.
+        var eslesmeler = AmbalajKaynakTazeleme.Eslestir(uow, kayitlar.Where(k => k.FormdaKaynaktanTazelenirMi()).ToList());
+        if (eslesmeler.Count == 0) return Result.Success();
 
-        var olcusuEksik = eslesmeler.Where(x =>
-            {
-                var kaynak = AmbalajUretimPolitikasi.KaynakDegerleri(x.Sandik);
-                return !AmbalajUretimYardimcilari.OlculerGecerli(true, kaynak.Cins,
-                    AmbalajUretimYardimcilari.SandikAdediHesapla(x.Sandik.SandikNo), kaynak.Boy, kaynak.En, kaynak.Yukseklik);
-            })
-            .Select(x => x.Sandik.SandikNo).ToList();
+        var olcusuEksik = AmbalajKaynakTazeleme.OlcusuEksikSandiklar(eslesmeler);
         if (olcusuEksik.Count > 0)
             return Result.Failure(
                 $"{string.Join(", ", olcusuEksik)} numaralı sandığın ölçüleri eksik olduğu için üretim formu oluşturulamadı.", 409);
 
         // Finans servisi PO geçmişi olan kalemde fiyat eşleşmesi değişikliğini reddeder; kullanıcıya sandık
         // numarasıyla, hiçbir kayıt değiştirilmeden burada söylenir.
-        var eslesmesiDegisenler = eslesmeler
-            .Where(x => AmbalajUretimPolitikasi.KaynakFiyatEslesmesiniDegistirirMi(x.Kayit, x.Sandik)).ToList();
-        if (eslesmesiDegisenler.Count > 0)
-        {
-            var akisIdleri = eslesmesiDegisenler.Select(x => x.Kayit.IsAkisKimligi.ToString("D")).ToList();
-            var poGecmisliAkislar = uow.GetRepository<FinansIsKaydi>().Queryable()
-                .Where(f => f.KaynakTuru.ToUpper() == FinansKaynakTurleri.AmbalajUretim &&
-                            akisIdleri.Contains(f.KaynakKayitId!) && f.SiparisKalemleri.Any())
-                .Select(f => f.KaynakKayitId!)
-                .ToHashSet();
-            var poluSandiklar = eslesmesiDegisenler
-                .Where(x => poGecmisliAkislar.Contains(x.Kayit.IsAkisKimligi.ToString("D")))
-                .Select(x => x.Kayit.SandikNo).ToList();
-            if (poluSandiklar.Count > 0)
-                return Result.Failure(
-                    $"{string.Join(", ", poluSandiklar)} numaralı sandığın ölçü, tip veya adı kaynak sandıkta değişti; " +
-                    "finans kaleminin PO geçmişi olduğu için fiyat eşleşmesi korunur ve üretim formu güncel değerlerle " +
-                    "oluşturulamadı. Önce Finans'ta ilgili PO/fatura kayıtlarını uzlaştırın.", 409);
-        }
+        var poluSandiklar = AmbalajKaynakTazeleme.PoGecmisliSandiklar(uow, eslesmeler
+            .Where(x => AmbalajUretimPolitikasi.KaynakFiyatEslesmesiniDegistirirMi(x.Kayit, x.Sandik))
+            .Select(x => x.Kayit).ToList());
+        if (poluSandiklar.Count > 0)
+            return Result.Failure(
+                $"{string.Join(", ", poluSandiklar)} numaralı sandığın ölçü, tip veya adı kaynak sandıkta değişti; " +
+                "finans kaleminin PO geçmişi olduğu için fiyat eşleşmesi korunur ve üretim formu güncel değerlerle " +
+                "oluşturulamadı. Önce Finans'ta ilgili PO/fatura kayıtlarını uzlaştırın.", 409);
 
-        var repo = uow.GetRepository<AmbalajUretimKaydi>();
-        var tazelenen = 0;
-        foreach (var (kayit, sandik, proje) in eslesmeler)
-        {
-            var eski = AmbalajUretimYardimcilari.Snapshot(kayit);
-            var eskiSenkronizasyonTarihi = kayit.KaynakSonSenkronizasyonTarihi;
-            AmbalajKaynakSenkronizasyonService.FormIcinKaynaktanTazele(kayit, proje, sandik);
-            var degismedi = AmbalajUretimYardimcilari.Snapshot(kayit)
-                .Where(x => x.Key != nameof(AmbalajUretimKaydi.KaynakSonSenkronizasyonTarihi))
-                .All(x => eski.TryGetValue(x.Key, out var eskiDeger) && eskiDeger == x.Value);
-            if (degismedi)
-            {
-                // Değişiklik yoksa kayıt ve geçmiş yazılmaz; son senkronizasyon tarihi de yerinde kalır.
-                kayit.KaynakSonSenkronizasyonTarihi = eskiSenkronizasyonTarihi;
-                continue;
-            }
-            repo.Update(kayit);
-            await AmbalajUretimYardimcilari.AlanHareketleriniEkleAsync(uow, kayit, eski,
-                "Kaynak sandık değişiklikleri üretim formuna alındı", kullaniciId);
-            tazelenen++;
-        }
-        if (tazelenen > 0) await uow.SaveChangesAsync(ct);
+        var tazelenenler = await AmbalajKaynakTazeleme.UygulaAsync(uow, eslesmeler,
+            "Kaynak sandık değişiklikleri üretim formuna alındı", kullaniciId);
+        if (tazelenenler.Count > 0) await uow.SaveChangesAsync(ct);
         return Result.Success();
     }
 }

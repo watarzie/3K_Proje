@@ -5,6 +5,7 @@ using _3K.Core.Entities;
 using _3K.Core.Enums;
 using _3K.Core.Helpers;
 using _3K.Core.Interfaces;
+using _3K.Core.Models;
 
 namespace _3K.Application.Features.AmbalajIslemleri.Commands
 {
@@ -64,7 +65,7 @@ namespace _3K.Application.Features.AmbalajIslemleri.Commands
             if (!await AmbalajYetkilendirmeYardimcisi.KaynakMudahalesineYetkiliMiAsync(
                     kayit, _rolService, _currentUserService, cancellationToken))
                 return Result<AmbalajUretimKaydiDto>.Failure(
-                    "Kaynak modülden gelen kayda müdahale için Ambalaj Üretim Listesi yazma yetkisi gereklidir.", 403);
+                    "Kaynak modülden gelen kayda müdahale için Ambalaj Üretim sekmesi yazma yetkisi gereklidir.", 403);
 
             if (request.Durum != AmbalajUretimDurumu.Planlandi)
             {
@@ -76,15 +77,25 @@ namespace _3K.Application.Features.AmbalajIslemleri.Commands
 
             var eski = AmbalajUretimYardimcilari.Snapshot(kayit);
             var ilkTamamlama = kayit.UretimDurumu != AmbalajUretimDurumu.Tamamlandi && request.Durum == AmbalajUretimDurumu.Tamamlandi;
-            kayit.UretimDurumu = request.Durum;
-            if (request.Durum == AmbalajUretimDurumu.Tamamlandi)
+            // A7: Üretimde → Planlandı, proje bazında toplu geri almayla aynı kuralla yapılır (finans kalemi pasifleşir,
+            // kaynak kilidi açılır). Tamamlanan kayıt ve PO geçmişli kalem yukarıdaki kapıda 409 aldı.
+            var geriAlma = AmbalajUretimGeriAlmaKurali.GeriAlmaMi(kayit, request.Durum);
+            if (geriAlma)
             {
-                kayit.UretimTarihi ??= TurkeyTime.Now;
-                kayit.TamamlanmaTarihi ??= TurkeyTime.Now;
+                kayit.UretimiPlanaGeriAl();
             }
             else
             {
-                kayit.TamamlanmaTarihi = null;
+                kayit.UretimDurumu = request.Durum;
+                // Üretime ilerleyen kaydın var olan üretim tarihi korunur; yoksa (ör. plana geri alınıp yeniden üretime
+                // giren kayıt) bugün atanır. Üretim tarihi olmayan kayıt finansa aktarıma hazır sayılmadığından tarih
+                // atanmasa A7'de pasifleşen finans kalemi yeniden aktifleşmezdi.
+                if (request.Durum != AmbalajUretimDurumu.Planlandi)
+                    kayit.UretimTarihi ??= TurkeyTime.Now;
+                if (request.Durum == AmbalajUretimDurumu.Tamamlandi)
+                    kayit.TamamlanmaTarihi ??= TurkeyTime.Now;
+                else
+                    kayit.TamamlanmaTarihi = null;
             }
 
             repo.Update(kayit);
@@ -94,7 +105,7 @@ namespace _3K.Application.Features.AmbalajIslemleri.Commands
                 _unitOfWork,
                 kayit,
                 eski,
-                "Ambalaj üretim durumu güncellendi",
+                geriAlma ? AmbalajProjeUretimDurumuCommandHandler.GeriAlmaIslemi : "Ambalaj üretim durumu güncellendi",
                 _currentUserService.IslemKullaniciId ?? 0,
                 request.Aciklama);
             var proje = kayit.ProjeId.HasValue
@@ -104,8 +115,6 @@ namespace _3K.Application.Features.AmbalajIslemleri.Commands
                 _unitOfWork, _finansService, kayit, proje, cancellationToken);
             var ust = kayit.UstKayitId.HasValue ? await repo.GetByIdAsync(kayit.UstKayitId.Value) : null;
             var dto = AmbalajUretimYardimcilari.DtoOlustur(kayit, proje?.ProjeNo, proje?.Musteri, ust?.SandikNo);
-            await AmbalajYetkilendirmeYardimcisi.DtoyuYetkiyeGoreMaskeleAsync(
-                dto, _rolService, _currentUserService, cancellationToken);
             return Result<AmbalajUretimKaydiDto>.Success(dto);
         }
     }

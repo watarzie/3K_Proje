@@ -102,12 +102,14 @@ public interface IGridIrsaliyeKayitService
 
     /// <summary>
     /// Kayıtları yazar: <paramref name="satirlar"/> (bu işlemde Grid sevki yapılmış satırlar) güncel değerleriyle uzlaştırılır
-    /// ve yeni sevkin kayıtları sefere yazılır; <paramref name="kayitIdler"/> (irsaliyesiz kayıtlar) sefere bağlanır. Kesimde
-    /// <paramref name="eklendigiRevizyonNo"/> 0'dır; ekte yeni revizyondur ve kayıtlar "sonradan eklendi" işaretlenir.
+    /// ve yeni sevkin kayıtları sefere yazılır; <paramref name="kayitIdler"/> (irsaliyesiz kayıtlar) sefere bağlanır. Kısmi
+    /// seçilen kaydın miktarı <paramref name="kismiMiktarlar"/>'daki miktara iner (GN-43; satırın sevki çağıranca aynı oranda
+    /// geri alınmıştır); diğer kayıtların miktarı değişmez. Kesimde <paramref name="eklendigiRevizyonNo"/> 0'dır; ekte yeni
+    /// revizyondur ve kayıtlar "sonradan eklendi" işaretlenir.
     /// </summary>
     Task KayitlariYazAsync(
-        int seferId, IReadOnlyCollection<GridIrsaliyeSatirYazimi> satirlar, IReadOnlyCollection<int> kayitIdler, int eklendigiRevizyonNo,
-        CancellationToken cancellationToken);
+        int seferId, IReadOnlyCollection<GridIrsaliyeSatirYazimi> satirlar, IReadOnlyCollection<int> kayitIdler,
+        IReadOnlyDictionary<int, decimal> kismiMiktarlar, int eklendigiRevizyonNo, CancellationToken cancellationToken);
 }
 
 /// <summary>Önceki irsaliye isteğinin (sefer ya da ek) tekrar bilgisi.</summary>

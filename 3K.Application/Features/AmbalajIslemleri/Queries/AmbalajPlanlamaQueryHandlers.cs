@@ -13,19 +13,14 @@ public sealed class GetAmbalajPlanlamaProjeleriQueryHandler
         Result<AmbalajPlanlamaProjeleriSayfasiDto>>
 {
     private readonly IUnitOfWork _unitOfWork;
-    private readonly IRolService _roller;
-    private readonly ICurrentUserService _kullanici;
     private readonly IReadQueryExecutor _readQueries;
 
+    /// <summary>Üretim sekmesini görebilen bütün durumlardaki projeleri ölçü ve m³ ile maskesiz görür.</summary>
     public GetAmbalajPlanlamaProjeleriQueryHandler(
         IUnitOfWork unitOfWork,
-        IRolService roller,
-        ICurrentUserService kullanici,
         IReadQueryExecutor? readQueries = null)
     {
         _unitOfWork = unitOfWork;
-        _roller = roller;
-        _kullanici = kullanici;
         _readQueries = readQueries ?? SynchronousReadQueryExecutor.Instance;
     }
 
@@ -38,15 +33,12 @@ public sealed class GetAmbalajPlanlamaProjeleriQueryHandler
         if (request.Grup is not (1 or 2 or 3))
             return Result<AmbalajPlanlamaProjeleriSayfasiDto>.Failure("Üretim grubu geçersiz.");
 
-        var izinliDurumlar = await AmbalajYetkilendirmeYardimcisi.IzinliDurumlariGetirAsync(_roller, _kullanici, cancellationToken);
         var pageSize = Math.Clamp(request.PageSize, 1, 100);
         var projeTipiId = request.ProjeTipiId ?? (int)ProjeTipi.Normal;
         var filtrelenmisProjeler = _readQueries
             .AsNoTracking(_unitOfWork.GetRepository<Proje>().Queryable())
             .Where(p => p.ProjeTipiId == projeTipiId);
         filtrelenmisProjeler = AmbalajProjeAramaFiltresi.Uygula(filtrelenmisProjeler, request.Arama);
-        filtrelenmisProjeler = AmbalajDurumErisimi.ProjeleriFiltrele(filtrelenmisProjeler,
-            _unitOfWork.GetRepository<AmbalajUretimKaydi>().Queryable(), izinliDurumlar);
         filtrelenmisProjeler = AmbalajProjeTamamlanmaFiltresi.Uygula(filtrelenmisProjeler,
             _unitOfWork.GetRepository<AmbalajUretimKaydi>().Queryable(), request.Tamamlanan);
         filtrelenmisProjeler = AmbalajProjeTamamlanmaFiltresi.DurumaGore(filtrelenmisProjeler,
@@ -55,7 +47,7 @@ public sealed class GetAmbalajPlanlamaProjeleriQueryHandler
         var totalCount = await _readQueries.CountAsync(filtrelenmisProjeler, cancellationToken);
         var sayfa = AmbalajSayfalamaYardimcisi.Olustur(request.PageNumber, pageSize, totalCount);
         var filteredSummary = request.IncludeSummary
-            ? await FiltreOzetiniOlusturAsync(filtrelenmisProjeler, projeTipiId, request.Grup, totalCount, izinliDurumlar, cancellationToken)
+            ? await FiltreOzetiniOlusturAsync(filtrelenmisProjeler, projeTipiId, request.Grup, totalCount, cancellationToken)
             : null;
         var projeler = await _readQueries.ToListAsync(filtrelenmisProjeler
             .OrderByDescending(p => p.Id)
@@ -95,19 +87,17 @@ public sealed class GetAmbalajPlanlamaProjeleriQueryHandler
                 tipler.GetValueOrDefault(proje.ProjeTipiId, "-"),
                 sandiklar.GetValueOrDefault(proje.Id, []),
                 kayitlar.GetValueOrDefault(proje.Id, []),
-                cekiSandikNolari.GetValueOrDefault(proje.Id, cekisizProje), izinliDurumlar))
+                cekiSandikNolari.GetValueOrDefault(proje.Id, cekisizProje)))
             .ToList();
-        var izin = await AmbalajYetkilendirmeYardimcisi.GorunumYetkileriniGetirAsync(_roller, _kullanici, cancellationToken);
-        return Result<AmbalajPlanlamaProjeleriSayfasiDto>.Success(AmbalajAlanMaskesi.Maskele(
-            new AmbalajPlanlamaProjeleriSayfasiDto
-            {
-                Items = sonuc,
-                PageNumber = sayfa.PageNumber,
-                PageSize = pageSize,
-                TotalCount = totalCount,
-                TotalPages = sayfa.TotalPages,
-                FilteredSummary = filteredSummary
-            }, izin));
+        return Result<AmbalajPlanlamaProjeleriSayfasiDto>.Success(new AmbalajPlanlamaProjeleriSayfasiDto
+        {
+            Items = sonuc,
+            PageNumber = sayfa.PageNumber,
+            PageSize = pageSize,
+            TotalCount = totalCount,
+            TotalPages = sayfa.TotalPages,
+            FilteredSummary = filteredSummary
+        });
     }
 
     private async Task<AmbalajPlanlamaProjeFiltreOzetiDto> FiltreOzetiniOlusturAsync(
@@ -115,7 +105,6 @@ public sealed class GetAmbalajPlanlamaProjeleriQueryHandler
         int projeTipiId,
         int grup,
         int projeSayisi,
-        int[]? izinliDurumlar,
         CancellationToken cancellationToken)
     {
         var filtrelenmisProjeIds = filtrelenmisProjeler.Select(p => p.Id);
@@ -182,9 +171,6 @@ public sealed class GetAmbalajPlanlamaProjeleriQueryHandler
                 Yukseklik = s.Yukseklik
             }), cancellationToken);
 
-        var izinliKaynakIds = (await _readQueries.ToListAsync(AmbalajDurumErisimi.Filtrele(aktifKayitlar, izinliDurumlar)
-            .Where(k => k.KaynakKayitId.HasValue).Select(k => k.KaynakKayitId!.Value), cancellationToken)).ToHashSet();
-
         var kaynakSandikAdedi = 0;
         var kaynakHacmi = 0m;
         var eksikOlculuProjeler = new HashSet<int>();
@@ -192,8 +178,6 @@ public sealed class GetAmbalajPlanlamaProjeleriQueryHandler
         {
             kaynakKayitMap.TryGetValue(kaynak.Id, out var kayit);
             if (kayit?.IptalMi == true || ozelSandigaBaglananlar.Contains(kaynak.Id))
-                continue;
-            if (izinliDurumlar != null && (kayit == null ? !izinliDurumlar.Contains(1) : !izinliKaynakIds.Contains(kaynak.Id)))
                 continue;
             // Grup ve varsayılan karar senkronla aynı kuralla okunur: çeki dışından eklenen (ilave) kaydı olmayan
             // sandık da "Yapılmaz" başlar ve öngörüye girmez.
@@ -226,7 +210,7 @@ public sealed class GetAmbalajPlanlamaProjeleriQueryHandler
                 eksikOlculuProjeler.Add(kaynak.ProjeId);
         }
 
-        var manuelKayitlar = AmbalajDurumErisimi.Filtrele(aktifKayitlar, izinliDurumlar)
+        var manuelKayitlar = aktifKayitlar
             .Where(k => !k.KaynakKayitId.HasValue && k.AmbalajaDahil);
         manuelKayitlar = grup switch
         {
@@ -299,14 +283,10 @@ public sealed class GetAmbalajPlanlamaPlanQueryHandler
     : IRequestHandler<GetAmbalajPlanlamaPlanQuery, Result<AmbalajPlanlamaPlanDto>>
 {
     private readonly IUnitOfWork _unitOfWork;
-    private readonly IRolService _roller;
-    private readonly ICurrentUserService _kullanici;
 
-    public GetAmbalajPlanlamaPlanQueryHandler(IUnitOfWork unitOfWork, IRolService roller, ICurrentUserService kullanici)
+    public GetAmbalajPlanlamaPlanQueryHandler(IUnitOfWork unitOfWork)
     {
         _unitOfWork = unitOfWork;
-        _roller = roller;
-        _kullanici = kullanici;
     }
 
     public async Task<Result<AmbalajPlanlamaPlanDto>> Handle(
@@ -328,11 +308,9 @@ public sealed class GetAmbalajPlanlamaPlanQueryHandler
             .Where(k => k.ProjeId == proje.Id).ToList();
         var tipMetni = _unitOfWork.GetRepository<LookupProjeTipi>().Queryable()
             .Where(x => x.Id == proje.ProjeTipiId).Select(x => x.Deger).FirstOrDefault() ?? "-";
-        var izinliDurumlar = await AmbalajYetkilendirmeYardimcisi.IzinliDurumlariGetirAsync(_roller, _kullanici, cancellationToken);
         var plan = AmbalajPlanlamaYardimcisi.PlanDtoOlustur(proje, tipMetni, sandiklar, kayitlar,
-            AmbalajCekiSandiklari.ProjeIcinGetir(_unitOfWork, proje.Id), request.Grup, izinliDurumlar);
-        var izin = await AmbalajYetkilendirmeYardimcisi.GorunumYetkileriniGetirAsync(_roller, _kullanici, cancellationToken);
-        return Result<AmbalajPlanlamaPlanDto>.Success(AmbalajAlanMaskesi.Maskele(plan, izin));
+            AmbalajCekiSandiklari.ProjeIcinGetir(_unitOfWork, proje.Id), request.Grup);
+        return Result<AmbalajPlanlamaPlanDto>.Success(plan);
     }
 }
 
@@ -341,30 +319,24 @@ public sealed class GetAmbalajIcSandikSablonlariQueryHandler
         Result<IReadOnlyList<AmbalajIcSandikSablonDto>>>
 {
     private readonly IUnitOfWork _unitOfWork;
-    private readonly IRolService _roller;
-    private readonly ICurrentUserService _kullanici;
 
-    public GetAmbalajIcSandikSablonlariQueryHandler(IUnitOfWork unitOfWork, IRolService roller, ICurrentUserService kullanici)
+    public GetAmbalajIcSandikSablonlariQueryHandler(IUnitOfWork unitOfWork)
     {
         _unitOfWork = unitOfWork;
-        _roller = roller;
-        _kullanici = kullanici;
     }
 
-    public async Task<Result<IReadOnlyList<AmbalajIcSandikSablonDto>>> Handle(
+    public Task<Result<IReadOnlyList<AmbalajIcSandikSablonDto>>> Handle(
         GetAmbalajIcSandikSablonlariQuery request,
         CancellationToken cancellationToken)
     {
-        var izin = await AmbalajYetkilendirmeYardimcisi.GorunumYetkileriniGetirAsync(_roller, _kullanici, cancellationToken);
         // Pasif tipler de döner: yönetim listesi ve eski kayıtların seçimi için; ön yüz yeni seçimde aktifleri sunar.
         var kullanim = AmbalajIcSandikSablonKullanimi.Sayilar(_unitOfWork);
         var sonuc = _unitOfWork.GetRepository<AmbalajIcSandikSablonu>().Queryable()
             .OrderBy(x => x.Ad)
             .ToList()
-            .Select(x => AmbalajAlanMaskesi.Maskele(
-                AmbalajIcSandikSablonKullanimi.Dto(x, kullanim.GetValueOrDefault(x.Id)), izin))
+            .Select(x => AmbalajIcSandikSablonKullanimi.Dto(x, kullanim.GetValueOrDefault(x.Id)))
             .ToList();
-        return Result<IReadOnlyList<AmbalajIcSandikSablonDto>>.Success(sonuc);
+        return Task.FromResult(Result<IReadOnlyList<AmbalajIcSandikSablonDto>>.Success(sonuc));
     }
 }
 
@@ -414,19 +386,14 @@ public sealed class GetAmbalajBagimsizSandiklarQueryHandler
         Result<AmbalajBagimsizSandiklarSayfasiDto>>
 {
     private readonly IUnitOfWork _unitOfWork;
-    private readonly IRolService _roller;
-    private readonly ICurrentUserService _kullanici;
     private readonly IReadQueryExecutor _readQueries;
 
+    /// <summary>Özel Sandıklar sekmesini görebilen bütün durumlardaki kayıtları ölçü ve m³ ile maskesiz görür.</summary>
     public GetAmbalajBagimsizSandiklarQueryHandler(
         IUnitOfWork unitOfWork,
-        IRolService roller,
-        ICurrentUserService kullanici,
         IReadQueryExecutor? readQueries = null)
     {
         _unitOfWork = unitOfWork;
-        _roller = roller;
-        _kullanici = kullanici;
         _readQueries = readQueries ?? SynchronousReadQueryExecutor.Instance;
     }
 
@@ -453,8 +420,6 @@ public sealed class GetAmbalajBagimsizSandiklarQueryHandler
                          k.Tur == AmbalajSandikTuru.Ic ||
                          k.Tur == AmbalajSandikTuru.Saha ||
                          k.Tur == AmbalajSandikTuru.Yedek));
-        aktifBagimsizQuery = AmbalajDurumErisimi.Filtrele(aktifBagimsizQuery,
-            await AmbalajYetkilendirmeYardimcisi.IzinliDurumlariGetirAsync(_roller, _kullanici, cancellationToken));
 
         var query = AmbalajBagimsizSandikAramaFiltresi.Uygula(
             aktifBagimsizQuery, projelerQuery, kaynakSandiklarQuery, tumKayitlar, request.Arama);
@@ -554,17 +519,15 @@ public sealed class GetAmbalajBagimsizSandiklarQueryHandler
                 k.KaynakKayitId.HasValue ? kaynaklar.GetValueOrDefault(k.KaynakKayitId.Value) : null))
             .ToList();
         sonuc = await DenetimBilgileriniEkleAsync(kayitlar, sonuc, cancellationToken);
-        var izin = await AmbalajYetkilendirmeYardimcisi.GorunumYetkileriniGetirAsync(_roller, _kullanici, cancellationToken);
-        return Result<AmbalajBagimsizSandiklarSayfasiDto>.Success(AmbalajAlanMaskesi.Maskele(
-            new AmbalajBagimsizSandiklarSayfasiDto
-            {
-                Items = sonuc,
-                PageNumber = sayfa.PageNumber,
-                PageSize = pageSize,
-                TotalCount = totalCount,
-                TotalPages = sayfa.TotalPages,
-                FilteredSummary = filteredSummary
-            }, izin));
+        return Result<AmbalajBagimsizSandiklarSayfasiDto>.Success(new AmbalajBagimsizSandiklarSayfasiDto
+        {
+            Items = sonuc,
+            PageNumber = sayfa.PageNumber,
+            PageSize = pageSize,
+            TotalCount = totalCount,
+            TotalPages = sayfa.TotalPages,
+            FilteredSummary = filteredSummary
+        });
     }
 
     /// <summary>
@@ -648,17 +611,13 @@ public sealed class GetAmbalajIlaveSandikAdaylariQueryHandler
         Result<IReadOnlyList<AmbalajIlaveSandikAdayDto>>>
 {
     private readonly IUnitOfWork _unitOfWork;
-    private readonly IRolService _roller;
-    private readonly ICurrentUserService _kullanici;
 
-    public GetAmbalajIlaveSandikAdaylariQueryHandler(IUnitOfWork unitOfWork, IRolService roller, ICurrentUserService kullanici)
+    public GetAmbalajIlaveSandikAdaylariQueryHandler(IUnitOfWork unitOfWork)
     {
         _unitOfWork = unitOfWork;
-        _roller = roller;
-        _kullanici = kullanici;
     }
 
-    public async Task<Result<IReadOnlyList<AmbalajIlaveSandikAdayDto>>> Handle(
+    public Task<Result<IReadOnlyList<AmbalajIlaveSandikAdayDto>>> Handle(
         GetAmbalajIlaveSandikAdaylariQuery request,
         CancellationToken cancellationToken)
     {
@@ -700,9 +659,7 @@ public sealed class GetAmbalajIlaveSandikAdaylariQueryHandler
             .Select(s => new AmbalajIlaveSandikAdayDto(s.Id, s.SandikNo, s.Ad, s.Boy, s.En, s.Yukseklik,
                 AmbalajUretimYardimcilari.CinsMetni(AmbalajUretimPolitikasi.KaynakCinsi(s.TipId), null)))
             .ToList();
-        var izin = await AmbalajYetkilendirmeYardimcisi.GorunumYetkileriniGetirAsync(_roller, _kullanici, cancellationToken);
-        return Result<IReadOnlyList<AmbalajIlaveSandikAdayDto>>.Success(
-            sonuc.Select(aday => AmbalajAlanMaskesi.Maskele(aday, izin)).ToList());
+        return Task.FromResult(Result<IReadOnlyList<AmbalajIlaveSandikAdayDto>>.Success(sonuc));
     }
 }
 
@@ -711,19 +668,13 @@ public sealed class GetAmbalajProjeSandikSecenekleriQueryHandler
         Result<IReadOnlyList<AmbalajSandikSecenegiDto>>>
 {
     private readonly IUnitOfWork _unitOfWork;
-    private readonly IRolService _roller;
-    private readonly ICurrentUserService _kullanici;
     private readonly IReadQueryExecutor _readQueries;
 
     public GetAmbalajProjeSandikSecenekleriQueryHandler(
         IUnitOfWork unitOfWork,
-        IRolService roller,
-        ICurrentUserService kullanici,
         IReadQueryExecutor? readQueries = null)
     {
         _unitOfWork = unitOfWork;
-        _roller = roller;
-        _kullanici = kullanici;
         _readQueries = readQueries ?? SynchronousReadQueryExecutor.Instance;
     }
 
@@ -743,13 +694,12 @@ public sealed class GetAmbalajProjeSandikSecenekleriQueryHandler
                 sandik.Yukseklik,
                 sandik.TipId));
 
-        var izin = await AmbalajYetkilendirmeYardimcisi.GorunumYetkileriniGetirAsync(_roller, _kullanici, cancellationToken);
         var sonuc = (await _readQueries.ToListAsync(query, cancellationToken))
             .OrderBy(sandik => AmbalajPlanlamaYardimcisi.SandikSiraAnahtari(sandik.SandikNo))
             .ThenBy(sandik => sandik.SandikNo, StringComparer.OrdinalIgnoreCase)
-            .Select(sandik => AmbalajAlanMaskesi.Maskele(new AmbalajSandikSecenegiDto(
+            .Select(sandik => new AmbalajSandikSecenegiDto(
                 sandik.Id, sandik.SandikNo, sandik.Ad, sandik.Boy, sandik.En, sandik.Yukseklik,
-                AmbalajUretimYardimcilari.CinsMetni(AmbalajUretimPolitikasi.KaynakCinsi(sandik.TipId), null)), izin))
+                AmbalajUretimYardimcilari.CinsMetni(AmbalajUretimPolitikasi.KaynakCinsi(sandik.TipId), null)))
             .ToList();
         return Result<IReadOnlyList<AmbalajSandikSecenegiDto>>.Success(sonuc);
     }

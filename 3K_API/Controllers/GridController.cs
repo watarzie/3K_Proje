@@ -116,6 +116,74 @@ namespace _3K_API.Controllers
         }
 
         /// <summary>
+        /// Grid kalite penceresinin verisi (C-23): sandığın aktif kontrol maddeleri, geçerli sonuçları, geçerli onay ve kalite
+        /// durumu; 3K'daki <c>GET api/sandik/{sandikId}/kalite-kontrol</c> ile aynı yanıt.
+        /// </summary>
+        [HttpGet("{projeId}/sandiklar/{sandikId}/kalite-kontrol")]
+        public async Task<ActionResult> GetSandikKaliteKontrol(int projeId, int sandikId, CancellationToken cancellationToken)
+        {
+            var result = await _mediator.Send(new GetGridSandikKaliteKontrolQuery
+            {
+                ProjeId = projeId,
+                SandikId = sandikId
+            }, cancellationToken);
+            return result.ToActionResult();
+        }
+
+        /// <summary>Grid kalite penceresindeki onay geçmişi (C-23); 3K'daki <c>kalite-onay-gecmisi</c> ile aynı yanıt.</summary>
+        [HttpGet("{projeId}/sandiklar/{sandikId}/kalite-onay-gecmisi")]
+        public async Task<ActionResult> GetSandikKaliteOnayGecmisi(int projeId, int sandikId, CancellationToken cancellationToken)
+        {
+            var result = await _mediator.Send(new GetGridSandikKaliteOnayGecmisiQuery
+            {
+                ProjeId = projeId,
+                SandikId = sandikId
+            }, cancellationToken);
+            return result.ToActionResult();
+        }
+
+        /// <summary>
+        /// Grid'in kapattığı sandıkta kalite kontrol maddesine sonuç verir ya da sonucu kaldırır (C-23; 3K'daki
+        /// <c>POST api/sandik/kalite-maddesi</c> kuralları). Gövde <c>{ maddeTanimId, sonuc?, uygunsuzlukAciklamasi?, gerekce? }</c>;
+        /// proje ve sandık rotadan alınır. Yanıt güncel kontrol listesidir.
+        /// </summary>
+        [HttpPost("{projeId}/sandiklar/{sandikId}/kalite-maddesi")]
+        public async Task<ActionResult> SandikKaliteMaddesiIsaretle(int projeId, int sandikId,
+            [FromBody] GridSandikKaliteMaddesiIsaretleCommand command, CancellationToken cancellationToken)
+        {
+            command.ProjeId = projeId;
+            command.SandikId = sandikId;
+            var result = await _mediator.Send(command, cancellationToken);
+            return result.ToActionResult();
+        }
+
+        /// <summary>Grid'in kapattığı Kapandı sandığa kalite onayı verir (C-23; eksik aktif maddeler işaretlenir).</summary>
+        [HttpPost("{projeId}/sandiklar/{sandikId}/kalite-onayla")]
+        public async Task<ActionResult> SandikKaliteOnayla(int projeId, int sandikId, CancellationToken cancellationToken)
+        {
+            var result = await _mediator.Send(new GridSandikKaliteOnaylaCommand
+            {
+                ProjeId = projeId,
+                SandikId = sandikId
+            }, cancellationToken);
+            return result.ToActionResult();
+        }
+
+        /// <summary>
+        /// Grid'in kapattığı sandığın geçerli kalite onayını gerekçeyle kaldırır (C-23). Gövde <c>{ gerekce }</c>; proje ve
+        /// sandık rotadan alınır.
+        /// </summary>
+        [HttpPost("{projeId}/sandiklar/{sandikId}/kalite-onayi-kaldir")]
+        public async Task<ActionResult> SandikKaliteOnayiKaldir(int projeId, int sandikId,
+            [FromBody] GridSandikKaliteOnayiKaldirCommand command, CancellationToken cancellationToken)
+        {
+            command.ProjeId = projeId;
+            command.SandikId = sandikId;
+            var result = await _mediator.Send(command, cancellationToken);
+            return result.ToActionResult();
+        }
+
+        /// <summary>
         /// Grid personeli ürün durumunu günceller.
         /// </summary>
         [HttpPut("durum-guncelle")]

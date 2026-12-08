@@ -9,7 +9,7 @@ using _3K.Core.Models;
 
 namespace _3K.Application.Features.AmbalajIslemleri.Commands;
 
-public sealed class AmbalajGerceklesmeDuzeltCommandHandler(IUnitOfWork uow, ICurrentUserService user, IRolService roles)
+public sealed class AmbalajGerceklesmeDuzeltCommandHandler(IUnitOfWork uow, ICurrentUserService user)
     : IRequestHandler<AmbalajGerceklesmeDuzeltCommand, Result<AmbalajGerceklesmeDto>>
 {
     public async Task<Result<AmbalajGerceklesmeDto>> Handle(AmbalajGerceklesmeDuzeltCommand r, CancellationToken ct)
@@ -47,8 +47,7 @@ public sealed class AmbalajGerceklesmeDuzeltCommandHandler(IUnitOfWork uow, ICur
                 Aciklama = r.Gerekce.Trim()
             });
             await uow.SaveChangesAsync(token);
-            var izin = await AmbalajYetkilendirmeYardimcisi.GorunumYetkileriniGetirAsync(roles, user, token);
-            return Result<AmbalajGerceklesmeDto>.Success(AmbalajGerceklesenRaporQueryHandler.Dto(yeni, izin.M3Gorunur, izin.SarfGorunur));
+            return Result<AmbalajGerceklesmeDto>.Success(AmbalajGerceklesenRaporQueryHandler.Dto(yeni));
         }, ct);
     }
 }

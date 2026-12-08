@@ -87,6 +87,12 @@ public static class GridIrsaliyeKurali
     public const string KilitMesgulMesaji = "Başka bir irsaliye işlemi sürüyor; birkaç saniye sonra tekrar deneyin. Hiçbir şey kaydedilmedi.";
     public const string KayitBaglanmisMesaji =
         "Sevk kaydı irsaliyeye eklenemez: başka bir irsaliyede, 3K'da (kısmen de olsa) teslim alınmış, kapanmış ya da geri alınmış; listeyi yenileyin.";
+    public static readonly string KayitMiktarMesaji =
+        $"Sevk kaydından seçilen miktar 0'dan büyük olmalı ve en çok {MiktarOndalikBasamak} ondalık basamak içermelidir.";
+    public const string KismiUcKIslemMesaji =
+        "Ürün için 3K tarafında işlem yapılmış; sevk kaydının bir kısmı geri alınamaz. Kaydın tamamını seçin.";
+    public const string KismiPartiUyusmuyorMesaji =
+        "Sevk kaydı ürünün yoldaki sevkiyle uyuşmuyor; kaydın bir kısmı geri alınamaz. Listeyi yenileyin.";
     public const string GizliKalemExcelMesaji =
         "Bu irsaliyede görüntüleme yetkiniz olmayan proje tiplerinden kalem var; irsaliye Excel'i alınamaz.";
     public const string RevizyonEkiYokMesaji = "Bu revizyonda eklenen kalem yok.";
@@ -114,6 +120,17 @@ public static class GridIrsaliyeKurali
 
     /// <summary>Kayıt irsaliyesiz mi (<see cref="IrsaliyesizKayitIfadesi"/> ile aynı tanım, bellekteki kayıt için).</summary>
     public static bool IrsaliyesizMi(Entities.GridSevkKaydi kayit) => IrsaliyesizDerlenmis(kayit);
+
+    /// <summary>Seçilen miktar kaydın miktarını aşıyor (kayıt bazında engel, 409).</summary>
+    public static string KayitMiktarFazlaMesaji(decimal kayitMiktari) =>
+        $"Seçilen miktar, sevk kaydının miktarını ({GridSeferBelgeKurali.Sayi(kayitMiktari)}) aşıyor.";
+
+    /// <summary>
+    /// İsteğin bağlayacağı bütün kayıt kimlikleri: miktarsız seçim (<paramref name="kayitIdler"/>, kaydın tamamı) ve
+    /// miktarlı seçim (<paramref name="kayitlar"/>). Sınır, tekrarsızlık, kilit ve yetki bu birleşik listeyle denetlenir.
+    /// </summary>
+    public static IReadOnlyList<int> KayitIdleri(IReadOnlyCollection<int>? kayitIdler, IReadOnlyCollection<GridIrsaliyeKayitSecimi?>? kayitlar) =>
+        [.. kayitIdler ?? [], .. (kayitlar ?? []).Where(k => k is not null).Select(k => k!.KayitId)];
 
     public static string RaporSiniriMesaji(int seferSayisi) =>
         $"Süzgece uyan {seferSayisi} sefer var; bir raporda en çok {RaporEnFazlaSefer} sefer olabilir. Süzgeci daraltın.";

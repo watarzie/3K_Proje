@@ -58,7 +58,9 @@ public sealed class GridSeferIrsaliyeQueryValidator : AbstractValidator<GridSefe
 
 /// <summary>
 /// İrsaliye oluşturma: işlem anahtarı, araç, şoför, açıklama sınırı ve seçim (en az bir kalem ya da kayıt; en çok 200 + 200;
-/// tekrarsız; miktar &gt; 0 ve en çok 4 ondalık). Kurallar Core'dadır; handler aynı denetimi doğrulayıcı atlansa da yapar.
+/// tekrarsız; kalem ve kayıt miktarı &gt; 0 ve en çok 4 ondalık). Kayıt sınırı ve tekrarsızlık miktarsız ve miktarlı kayıt
+/// seçiminin birleşimine uygulanır; seçilen miktarın kaydı aşmaması kayda bağlıdır ve komutta denetlenir (409). Kurallar
+/// Core'dadır; handler aynı denetimi doğrulayıcı atlansa da yapar.
 /// </summary>
 public sealed class GridIrsaliyeOlusturCommandValidator : AbstractValidator<GridIrsaliyeOlusturCommand>
 {
@@ -69,7 +71,7 @@ public sealed class GridIrsaliyeOlusturCommandValidator : AbstractValidator<Grid
         RuleFor(x => x.Aciklama).Must(GridSeferKurali.AciklamaGecerli).WithMessage(NakliyeTanimKurali.AciklamaMesaji);
         RuleFor(x => x).Custom((x, ctx) =>
         {
-            if (GridIrsaliyeCommandHandlers.SecimHatasi(x.IslemAnahtari, x.Kalemler, x.KayitIdler) is { } hata)
+            if (GridIrsaliyeCommandHandlers.SecimHatasi(x.IslemAnahtari, x.Kalemler, x.KayitIdler, x.Kayitlar) is { } hata)
                 ctx.AddFailure(hata);
         });
     }
@@ -84,7 +86,7 @@ public sealed class GridIrsaliyeyeEkleCommandValidator : AbstractValidator<GridI
         RuleFor(x => x.Version).GreaterThan(0u).WithMessage(NakliyeTanimKurali.SurumEksikMesaji);
         RuleFor(x => x).Custom((x, ctx) =>
         {
-            if (GridIrsaliyeCommandHandlers.SecimHatasi(x.IslemAnahtari, x.Kalemler, x.KayitIdler) is { } hata)
+            if (GridIrsaliyeCommandHandlers.SecimHatasi(x.IslemAnahtari, x.Kalemler, x.KayitIdler, x.Kayitlar) is { } hata)
                 ctx.AddFailure(hata);
         });
     }

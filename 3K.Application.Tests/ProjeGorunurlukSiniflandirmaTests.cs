@@ -144,15 +144,17 @@ public sealed class ProjeGorunurlukSiniflandirmaTests
     };
 
     /// <summary>
-    /// Kapsam dışı modüllerin proje kaydı kimliği taşıyan istekleri (kullanıcı kararı 05.12.2026): Ambalaj kendi alan
-    /// maskesi ve kayda bağlı izinleriyle, Finans sekme izniyle, Yükleme planlaması kendi modül izniyle yönetilir.
+    /// Kapsam dışı modüllerin proje kaydı kimliği taşıyan istekleri (kullanıcı kararı 05.12.2026): Ambalaj sekme izni ve
+    /// kayda bağlı kapılarıyla (kritik işlem izni, sekmeye göre satır süzgeci), Finans sekme izniyle, Yükleme planlaması
+    /// kendi modül izniyle yönetilir.
     /// </summary>
     private static readonly string[] KapsamDisiKimlikli =
     [
         // Ambalaj
         "AmbalajBagimsizSandikKaydetCommand", "AmbalajBagimsizSandikSilCommand", "AmbalajFormOlusturCommand",
         "AmbalajKarariKaydetCommand", "AmbalajOzelSandikFinansCommand", "AmbalajPlanKalemKaydetCommand",
-        "AmbalajPlanKaydetCommand", "AmbalajProjeUretimDurumuCommand", "GetAmbalajFormSurumleriQuery",
+        "AmbalajPlanKaydetCommand", "AmbalajProjeUretimDurumuCommand", "AmbalajProjeUretimiGeriAlCommand",
+        "AmbalajTamamlananOlculeriGuncelleCommand", "GetAmbalajFormSurumleriQuery",
         "GetAmbalajGerceklesenRaporDosyasiQuery", "GetAmbalajGerceklesenRaporQuery", "GetAmbalajIlaveSandikAdaylariQuery",
         "GetAmbalajPlanlamaPlanQuery", "GetAmbalajProjeSandikSecenekleriQuery", "GetAmbalajUretimFormuDosyasiQuery",
         // Finans (proje süzgeçli raporlar/listeler ve proje bağlı kayıt formları)
@@ -257,13 +259,15 @@ public sealed class ProjeGorunurlukSiniflandirmaTests
         // tanım listesi, ad düzenleme ve kullanıcı eşleme kalktı, atama adayları eklendi; irsaliye PDF'i kapsamla 404 verir;
         // G-116: Grid sandık görünümünün toplu kapanış uygunluğu ProjeId taşır, kapıdadır; C-20: kontrol maddesi işaretleme
         // ve listesi SandikId taşır, kapıdadır; madde tanımı uçları ortak listedir, bağımsızdır; C-22: Günlük Sandık Takibi'nin
-        // üç isteği seçili proje kapılı listedir, salt okunur kalite detayı SandikId taşır, kapıdadır).
+        // üç isteği seçili proje kapılı listedir, salt okunur kalite detayı SandikId taşır, kapıdadır; A7/A8: Ambalaj
+        // üretimi geri alma ve tamamlanan ölçü güncellemesi bağımsız modül isteğidir; C-23: Grid'den kalite onayının iki sorgusu
+        // ve üç komutu ProjeId + SandikId taşır, kapıdadır).
         var sayilar = KorumaliIstekler().GroupBy(Siniflandir).ToDictionary(g => g.Key, g => g.Count());
-        Assert.Equal(101, sayilar[Sinif.Kapi]);
+        Assert.Equal(106, sayilar[Sinif.Kapi]);
         Assert.Equal(4, sayilar[Sinif.DosyaKapisi]);
         Assert.Equal(46, sayilar[Sinif.ListeSuzulen]);
         Assert.Equal(16, sayilar[Sinif.Bagimsiz]);
-        Assert.Equal(168, sayilar[Sinif.BagimsizModul]);
+        Assert.Equal(170, sayilar[Sinif.BagimsizModul]);
     }
 
     [Fact]

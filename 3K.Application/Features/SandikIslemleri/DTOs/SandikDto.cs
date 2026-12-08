@@ -59,6 +59,12 @@ namespace _3K.Application.Features.SandikIslemleri.DTOs
         /// yüzünden N'den az işaretle de onaylı kalır (<see cref="KaliteOnayliMi"/>). Yalnız proje sandık listesinde dolar.
         /// </summary>
         public int KaliteMaddeToplam { get; set; }
+        /// <summary>
+        /// Sandığı şimdiki kapanışında Grid mi kapattı (C-23; <c>SandikGridKapanisKurali</c>): Grid sandık kartındaki Kalite
+        /// Kontrol düğmesi ve Grid kalite işlemleri yalnız bunda açılır. 3K açıp yeniden kapatınca düşer, sevkte korunur.
+        /// Yalnız proje sandık listesinde dolar.
+        /// </summary>
+        public bool GridKapattiMi { get; set; }
 
         // Fiziksel Özellikler
         public decimal? En { get; set; }

@@ -171,14 +171,35 @@ internal sealed class GridIrsaliyeKayitService(
     }
 
     public async Task KayitlariYazAsync(
-        int seferId, IReadOnlyCollection<GridIrsaliyeSatirYazimi> satirlar, IReadOnlyCollection<int> kayitIdler, int eklendigiRevizyonNo,
-        CancellationToken cancellationToken)
+        int seferId, IReadOnlyCollection<GridIrsaliyeSatirYazimi> satirlar, IReadOnlyCollection<int> kayitIdler,
+        IReadOnlyDictionary<int, decimal> kismiMiktarlar, int eklendigiRevizyonNo, CancellationToken cancellationToken)
     {
         var simdi = TurkeyTime.Now;
         var kullaniciId = currentUser.IslemKullaniciId;
         var sonradanEk = eklendigiRevizyonNo > 0;
         var satirIdler = satirlar.Select(s => s.CekiSatiriId).Distinct().ToArray();
         var acikPartiler = satirlar.ToDictionary(s => s.CekiSatiriId, s => s.AcikPartiMiktari);
+
+        // Bağlanacak irsaliyesiz kayıtlar izlenerek baştan okunur: kısmi seçilen kaydın miktarı yeni sevklerin uzlaştırmasından
+        // ÖNCE seçilen miktara iner (GN-43). Satırın sevki aynı miktarda geri alındığı için etkin kayıtların toplamı yine
+        // parti miktarıdır; aynı satırın yeni kalemi varsa uzlaştırma onun farkını doğru hesaplar ve başka kaydı azaltmaz.
+        var baglananlar = new List<GridSevkKaydi>();
+        if (kayitIdler.Count > 0)
+        {
+            var idler = kayitIdler.Distinct().ToArray();
+            baglananlar = await context.GridSevkKayitlari.Where(k => idler.Contains(k.Id)).ToListAsync(cancellationToken);
+            if (baglananlar.Count != idler.Length || !baglananlar.All(GridIrsaliyeKurali.IrsaliyesizMi))
+                throw IsKuraliException.Cakisma(GridIrsaliyeKurali.KayitBaglanmisMesaji);
+            foreach (var kayit in baglananlar)
+            {
+                if (!kismiMiktarlar.TryGetValue(kayit.Id, out var yeniMiktar))
+                    continue;
+                // Ön denetimden sonra kayıt değiştiyse (aynı transaction'da beklenmez) eksik irsaliye kesilmez.
+                if (yeniMiktar <= 0m || yeniMiktar >= kayit.Miktar)
+                    throw IsKuraliException.Cakisma(GridIrsaliyeKurali.EsZamanliMesaji);
+                kayit.Miktar = yeniMiktar;
+            }
+        }
 
         // Yeni sevkler: Grid sevki bu transaction'da kaydedildi; güncel değerler (kendi yazdıklarımız dahil) ve aktif parti
         // kayıtları okunur, uzlaştırmayla aynı kural uygulanır. İpucu interceptor'ın bu satırlar için sakladığı gerçek
@@ -216,12 +237,11 @@ internal sealed class GridIrsaliyeKayitService(
                 throw new InvalidOperationException("İrsaliye satırının sevk kaydı üretilemedi; kayıtlar satırla tutarsız.");
         }
 
-        // İrsaliyesiz kayıtlar: yalnız sefer bağı ve ek izi yazılır; miktar, durum, teslim ve parti değişmez.
-        if (kayitIdler.Count > 0)
+        // İrsaliyesiz kayıtlar: yalnız sefer bağı ve ek izi yazılır; durum, teslim ve parti değişmez (miktar yalnız kısmi
+        // seçimde, yukarıda). Yeni sevklerin uzlaştırması bir kaydın partisini kapattıysa kayıt artık irsaliyesiz değildir.
+        if (baglananlar.Count > 0)
         {
-            var idler = kayitIdler.Distinct().ToArray();
-            var baglananlar = await context.GridSevkKayitlari.Where(k => idler.Contains(k.Id)).ToListAsync(cancellationToken);
-            if (baglananlar.Count != idler.Length || !baglananlar.All(GridIrsaliyeKurali.IrsaliyesizMi))
+            if (!baglananlar.All(GridIrsaliyeKurali.IrsaliyesizMi))
                 throw IsKuraliException.Cakisma(GridIrsaliyeKurali.KayitBaglanmisMesaji);
             foreach (var kayit in baglananlar)
             {

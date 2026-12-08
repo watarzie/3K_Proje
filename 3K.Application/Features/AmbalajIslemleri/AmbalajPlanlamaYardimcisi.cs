@@ -18,8 +18,7 @@ internal static partial class AmbalajPlanlamaYardimcisi
         IReadOnlyList<Sandik> sandiklar,
         IReadOnlyList<AmbalajUretimKaydi> kayitlar,
         IReadOnlySet<string> cekiSandikNolari,
-        int? grup = null,
-        int[]? izinliDurumlar = null)
+        int? grup = null)
     {
         var genelDurum = AmbalajUretimPolitikasi.ProjeDurumu(kayitlar);
         var gerekenler = kayitlar.Where(k => !k.IptalMi && k.AmbalajaDahil).ToList();
@@ -76,16 +75,13 @@ internal static partial class AmbalajPlanlamaYardimcisi
                 .Where(x => x.Karar.AmbalajaDahil)
                 .Select(x => new GerekliSandik(false, x.Karar.Grup, SandikAdediHesapla(x.Sandik.SandikNo), false)))
             .ToList();
-        var tumKalemler = kaynaklar.Concat(manueller)
-            .Where(k => izinliDurumlar == null || izinliDurumlar.Contains(k.UretimDurumu)).ToList();
-        aktifKayitlar = aktifKayitlar.Where(k => izinliDurumlar == null || izinliDurumlar.Contains((int)k.UretimDurumu)).ToList();
+        var tumKalemler = kaynaklar.Concat(manueller).ToList();
 
         // Üretim planı penceresi üst sandığın altında Özel Sandıklar'daki iç sandıkları gösterir; plan kalemi
-        // değildir, sayaçlara ve form seçimine girmez. Kalemlerle aynı durum görünürlüğü uygulanır.
+        // değildir, sayaçlara ve form seçimine girmez.
         var kayitMap = kayitlar.ToLookup(k => k.Id);
         var icSandiklar = kayitlar
-            .Where(k => k.BagimsizKayitMi && k.Tur == AmbalajSandikTuru.Ic && !k.IptalMi &&
-                        (izinliDurumlar == null || izinliDurumlar.Contains((int)k.UretimDurumu)))
+            .Where(k => k.BagimsizKayitMi && k.Tur == AmbalajSandikTuru.Ic && !k.IptalMi)
             .OrderBy(k => SandikSiraAnahtari(k.SandikNo))
             .ThenBy(k => k.Id)
             .Select(k => BagimsizDtoOlustur(k, proje,
@@ -150,10 +146,9 @@ internal static partial class AmbalajPlanlamaYardimcisi
         string projeTipiMetni,
         IReadOnlyList<Sandik> sandiklar,
         IReadOnlyList<AmbalajUretimKaydi> kayitlar,
-        IReadOnlySet<string> cekiSandikNolari,
-        int[]? izinliDurumlar = null)
+        IReadOnlySet<string> cekiSandikNolari)
     {
-        var plan = PlanDtoOlustur(proje, projeTipiMetni, sandiklar, kayitlar, cekiSandikNolari, izinliDurumlar: izinliDurumlar);
+        var plan = PlanDtoOlustur(proje, projeTipiMetni, sandiklar, kayitlar, cekiSandikNolari);
         var ambalajKaynaklari = plan.Kalemler.Where(k => k.KaynakSandikId.HasValue && k.AmbalajaDahilMi != false).ToList();
         var seciliKaynaklar = ambalajKaynaklari.Where(k => k.UretimeAlindi).ToList();
         var olculu = ambalajKaynaklari.Where(k => k.OlcuHazir).ToList();

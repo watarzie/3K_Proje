@@ -310,6 +310,7 @@ namespace _3K.Application.Features.GridIslemleri.Queries
                 IrsaliyeEngeli = girebilir?.Engel,
                 IrsaliyesizYoldaMiktar = irsaliyesizler.Sum(k => k.Miktar),
                 IrsaliyesizKayitIdler = irsaliyesizler.Select(k => k.KayitId).ToList(),
+                IrsaliyesizKayitlar = irsaliyesizler.ToList(),
                 AktifSevkSeferleri = irsaliye.Seferler.GetValueOrDefault(x.Id) ?? []
             };
         }

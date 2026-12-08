@@ -18,19 +18,21 @@ namespace _3K.Application.Tests;
 public sealed class AmbalajUretimAkisRegresyonTests
 {
     [Fact]
-    public void RaporDosyasi_PdfYetkisiniRaporIzniyleBirlikteIster()
+    public void RaporDosyasi_RaporlarYaDaOzelSandiklarSekmesiOkumaIzniIster()
     {
         var query = new GetAmbalajRaporDosyasiQuery { Tur = AmbalajSandikTuru.Ilave };
-        var kodlar = query.RequiredMenuPermissions.Select(x => x.MenuKod).ToArray();
 
-        Assert.Equal(new[] { YetkiKodlari.Ambalaj.RaporGoruntule, YetkiKodlari.Ambalaj.PdfIndir }, kodlar);
-        // Alan izinleri rapora giriş şartı değildir; izin verilmeyen kolonlar null kalır.
-        Assert.DoesNotContain(YetkiKodlari.Ambalaj.M3Goruntule, kodlar);
-        Assert.All(query.RequiredMenuPermissions, x => Assert.Equal(YetkiTipi.R, x.YetkiTipi));
+        // Ayrı PDF/Excel indirme izni yoktur; Raporlar sekmesinin ya da rapor düğmesinin bulunduğu Özel Sandıklar
+        // sekmesinin R izni raporu ve dosyasını açar (herhangi biri yeter).
+        Assert.Equal(new[]
+        {
+            MenuPermissionRequirement.Read(YetkiKodlari.Ambalaj.SekmeRaporlar),
+            MenuPermissionRequirement.Read(YetkiKodlari.Ambalaj.SekmeOzelSandik)
+        }, query.RequiredMenuPermissions);
     }
 
     [Fact]
-    public async Task OzelSandikRaporu_KokOkumaYetkisiM3SarfVeKaynakAlanlariniAcmaz()
+    public async Task OzelSandikRaporu_M3SarfVeKaynakAlanlariMaskesizYazilir()
     {
         var kayit = GecerliFormKaydi();
         kayit.Tur = AmbalajSandikTuru.Ilave;
@@ -41,9 +43,8 @@ public sealed class AmbalajUretimAkisRegresyonTests
         var handler = new GetAmbalajRaporDosyasiQueryHandler(
             new FakeUnitOfWork().AddRepository(kayit),
             dosyaService,
-            // Durum görünürlüğü alan izinlerinden ayrıdır; kayıt üretimde olduğu için yalnız o durum açılır.
-            FakeRolService.Yalniz(YetkiKodlari.Ambalaj.RaporGoruntule, YetkiKodlari.Ambalaj.PdfIndir, YetkiKodlari.Ambalaj.UretimdeGoruntule),
-            new FakeCurrentUserService());
+            OrtakRoller.TumIzinler(),
+            new OrtakUser());
 
         var sonuc = await handler.Handle(
             new GetAmbalajRaporDosyasiQuery { Tur = AmbalajSandikTuru.Ilave }, CancellationToken.None);
@@ -51,12 +52,12 @@ public sealed class AmbalajUretimAkisRegresyonTests
         Assert.True(sonuc.IsSuccess);
         Assert.Equal("application/pdf", sonuc.Value!.IcerikTuru);
         var satir = Assert.Single(dosyaService.SonRaporSatirlari!);
-        Assert.Null(satir.NetM3);
-        Assert.Null(satir.SarfOrani);
-        Assert.Null(satir.SarfM3);
-        Assert.Null(satir.ToplamM3);
-        Assert.Equal(AmbalajKaynakModulu.Manuel, satir.KaynakModul);
-        Assert.Null(dosyaService.SonRaporOzeti!.NetM3);
+        // Alan maskesi yoktur: Raporlar sekmesini gören m³, sarf ve kaynak bilgisini olduğu gibi alır.
+        Assert.Equal(9.5m, satir.NetM3);
+        Assert.Equal(kayit.SarfOrani, satir.SarfOrani);
+        Assert.Equal(kayit.SarfM3, satir.SarfM3);
+        Assert.Equal(AmbalajKaynakModulu.Sandik, satir.KaynakModul);
+        Assert.Equal(9.5m, dosyaService.SonRaporOzeti!.NetM3);
     }
 
     [Fact]
@@ -81,8 +82,7 @@ public sealed class AmbalajUretimAkisRegresyonTests
         var unitOfWork = new FakeUnitOfWork().AddRepository(proje).AddRepository(kayit);
         await FormuKaydetAsync(unitOfWork, kayit.Id);
         var dosyaService = new FakeAmbalajDosyaService();
-        var handler = new GetAmbalajUretimFormuDosyasiQueryHandler(unitOfWork, dosyaService,
-            FakeRolService.TumYetkiler(), new FakeCurrentUserService());
+        var handler = new GetAmbalajUretimFormuDosyasiQueryHandler(unitOfWork, dosyaService);
         kayit.HesaplananToplamM3 = 999;
 
         var sonuc = await handler.Handle(
@@ -474,7 +474,6 @@ public sealed class AmbalajUretimAkisRegresyonTests
         var handler = new AmbalajBagimsizSandikKaydetCommandHandler(
             unitOfWork,
             new FakeCurrentUserService(),
-            roller,
             new BeklenmeyenAmbalajKaynakSenkronizasyonService(),
             new FakeFinansAktarimService(),
             new AmbalajKritikIslemDenetimi(unitOfWork, roller, new FakeCurrentUserService()));
@@ -523,7 +522,7 @@ public sealed class AmbalajUretimAkisRegresyonTests
         var unitOfWork = new FakeUnitOfWork().AddRepository(proje).AddRepository(kayit);
         await FormuKaydetAsync(unitOfWork, kayit.Id);
         var handler = new GetAmbalajUretimFormuDosyasiQueryHandler(
-            unitOfWork, new FakeAmbalajDosyaService(), FakeRolService.TumYetkiler(), new FakeCurrentUserService());
+            unitOfWork, new FakeAmbalajDosyaService());
 
         var sonuc = await handler.Handle(
             new GetAmbalajUretimFormuDosyasiQuery { ProjeId = proje.Id }, CancellationToken.None);
@@ -799,8 +798,7 @@ public sealed class AmbalajUretimAkisRegresyonTests
         var before = JsonSerializer.Serialize(kayit);
         var dosyaService = new FakeAmbalajDosyaService();
 
-        var result = await new GetAmbalajUretimFormuDosyasiQueryHandler(uow, dosyaService,
-            FakeRolService.TumYetkiler(), new FakeCurrentUserService()).Handle(new() { ProjeId = 5 }, default);
+        var result = await new GetAmbalajUretimFormuDosyasiQueryHandler(uow, dosyaService).Handle(new() { ProjeId = 5 }, default);
 
         Assert.Equal(404, result.StatusCode);
         Assert.Equal(before, JsonSerializer.Serialize(kayit));
