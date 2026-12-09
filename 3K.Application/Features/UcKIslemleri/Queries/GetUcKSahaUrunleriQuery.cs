@@ -7,11 +7,11 @@ using _3K.Core.Models;
 namespace _3K.Application.Features.UcKIslemleri.Queries
 {
     /// <summary>
-    /// 3K Sahası görünümü, ürünler: 3K Sahası'nda bulunan (Kapandı sandığa konan düşüldükten sonra miktarı pozitif,
-    /// <see cref="UcKSorgulari.SahadaGorunurIfadesi"/>; tahsissiz satırın sandığı Kapandı ise görünmez) ve sevk edilmemiş
-    /// çeki satırları, proje tipinden bağımsız tek listede. Sevk kilidi Grid Sahası ile ortaktır
+    /// 3K Sahası görünümü, ürünler: 3K Sahası'nda bulunan (açık ve Kapandı sandıklara konan düşüldükten sonra, yani sandık
+    /// dışında miktarı pozitif, <see cref="UcKSorgulari.SahadaGorunurIfadesi"/>; tahsissiz satırın sandığı Kapandı ise
+    /// görünmez) ve sevk edilmemiş çeki satırları, proje tipinden bağımsız tek listede. Sevk kilidi Grid Sahası ile ortaktır
     /// (<see cref="GridSorgulari.SevkKilidiDisinda"/>; satır bazlıdır, bölünmüş satırın bir parçası sevkliyse satır düşer).
-    /// "sandik-disi" kapsamı sandık dışında miktarı kalanları gösterir. Salt okunurdur; ekran kodu
+    /// "sandik-disi" kapsamı eski istemci için kabul edilir ve "tumu" ile aynı sonucu verir. Salt okunurdur; ekran kodu
     /// <c>uck-saha-gorunumu</c> R, proje bağlamı yoktur.
     /// </summary>
     public sealed class GetUcKSahaUrunleriQuery
@@ -48,13 +48,14 @@ namespace _3K.Application.Features.UcKIslemleri.Queries
     {
         /// <summary>3K'da bulunan bütün satırlar.</summary>
         public const string Tumu = "tumu";
-        /// <summary>Sandık dışında miktarı kalan satırlar (3K'daki − sevk edilmemiş sandıklara konan &gt; 0).</summary>
+        /// <summary>
+        /// Eski kapsam (10.12.2026'dan beri <see cref="Tumu"/> ile aynı sonuç): 3K Sahası listesi zaten yalnız sandık dışında
+        /// miktarı kalan satırlardır. Eski istemci kırılmasın diye doğrulamada kabul edilir.
+        /// </summary>
         public const string SandikDisi = "sandik-disi";
 
         public static bool Gecerli(string? deger) =>
             string.IsNullOrWhiteSpace(deger) || deger.Trim().ToLowerInvariant() is Tumu or SandikDisi;
-
-        public static bool SandikDisiMi(string? deger) => string.Equals(deger?.Trim(), SandikDisi, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>3K Sahası ürün listesinin sıralama alanları (istemciden gelen değer bu kümeyle sınırlıdır).</summary>
@@ -62,7 +63,7 @@ namespace _3K.Application.Features.UcKIslemleri.Queries
     {
         public const string Proje = "proje";
         public const string Sandik = "sandik";
-        /// <summary>3K'daki miktar.</summary>
+        /// <summary>3K Sahası'ndaki (sandığa konmamış) miktar.</summary>
         public const string Miktar = "miktar";
         /// <summary>Son karşılama tarihi (canlı ∪ arşiv); karşılama kaydı olmayan satırlar iki yönde de sondadır.</summary>
         public const string SonKarsilama = "son-karsilama";

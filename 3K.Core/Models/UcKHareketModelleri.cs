@@ -29,8 +29,8 @@ public static class UcKHareketSabitleri
 }
 
 /// <summary>
-/// 3K Sahası'nın saf kuralları: hangi 3K durum hareketinin karşılama sayıldığı, ürün listesinin durum süzgeci ve sandık
-/// dışındaki miktar. "3K'daki miktar" <see cref="Entities.CekiSatiri.KumulatifToplam"/>'dır (K-001); SQL ikizleri
+/// 3K Sahası'nın saf kuralları: hangi 3K durum hareketinin karşılama sayıldığı, ürün listesinin durum süzgeci ve sahadaki
+/// (sandık dışındaki) miktar. "3K'daki miktar" <see cref="Entities.CekiSatiri.KumulatifToplam"/>'dır (K-001); SQL ikizleri
 /// Application katmanındaki <c>UcKSorgulari</c>'dır ve eşdeğerliği <c>UcKSahaTests</c> ile sabitlenir.
 /// </summary>
 public static class UcKSahaKurali
@@ -56,20 +56,16 @@ public static class UcKSahaKurali
     public static bool ListeDurumu(int ucKDurumuId) => ListeDurumlari.Contains(ucKDurumuId);
 
     /// <summary>
-    /// 3K Sahası'ndaki miktar (U-257): 3K'daki miktar − Kapandı sandıklara konan, en az 0. Kapandı sandıktaki ürün sahada
-    /// açıkta değildir; bölünmüş satırın açık sandıktaki ve sandık dışındaki kısmı kalır.
+    /// 3K Sahası'ndaki miktar (U-257, 10.12.2026 kullanıcı kararı): sandığa konmamış miktar = 3K'daki miktar − Kapandı
+    /// sandıklara konan − açık (Boş, Hazırlanıyor) ya da sevkiyat düzeltmesi açık sandıklara konan, en az 0. Sandığa konan
+    /// ürün, sandığı açık olsa da sahada açıkta sayılmaz; bölünmüş satırın yalnız sandık dışındaki kısmı kalır.
     /// </summary>
-    public static decimal SahadakiMiktar(decimal ucKMevcut, decimal kapaliSandiktaki) => Math.Max(ucKMevcut - kapaliSandiktaki, 0m);
+    public static decimal SahadakiMiktar(decimal ucKMevcut, decimal kapaliSandiktaki, decimal acikSandiktaki) =>
+        Math.Max(ucKMevcut - kapaliSandiktaki - acikSandiktaki, 0m);
 
     /// <summary>
-    /// Sandık dışında kalan miktar: 3K Sahası'ndaki miktar − açık (ya da sevkiyat düzeltmesi açık) sandıklara konan, en az 0.
-    /// Kapandı sandığa konan önce <see cref="SahadakiMiktar"/>'da düşüldüğü için sonuç 3K'daki − bütün sevk edilmemiş
-    /// sandıklara konan ile aynıdır.
-    /// </summary>
-    public static decimal SandikDisiMiktar(decimal sahadaki, decimal sandigaKonan) => Math.Max(sahadaki - sandigaKonan, 0m);
-
-    /// <summary>
-    /// Satır 3K Sahası listesinde görünür mü (U-258): sahadaki miktarı pozitif ve tahsissiz satırın sandık numarası
+    /// Satır 3K Sahası listesinde görünür mü (U-258): sahadaki miktarı (<see cref="SahadakiMiktar"/>) pozitif ve tahsissiz
+    /// satırın sandık numarası
     /// Kapandı bir sandığa eşleşmiyor (<paramref name="tahsissizKapaliSandikta"/> false).
     /// </summary>
     public static bool Gorunur(decimal sahadaki, bool tahsissizKapaliSandikta) => sahadaki > 0m && !tahsissizKapaliSandikta;

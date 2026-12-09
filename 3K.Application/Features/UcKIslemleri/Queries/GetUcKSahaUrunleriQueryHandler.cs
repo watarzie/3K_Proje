@@ -10,10 +10,10 @@ using _3K.Core.Models;
 namespace _3K.Application.Features.UcKIslemleri.Queries
 {
     /// <summary>
-    /// 3K'da bulunan ürünleri veritabanında süzer, sıralar ve sayfalar (3K Sahası'ndaki, sandığa konan ve sandık dışındaki
-    /// miktar <see cref="UcKSorgulari"/> ile SQL'de hesaplanır; Kapandı sandığa konan düşülür, tahsissiz satırın sandığı
-    /// Kapandı ise satır görünmez). Sevk kilidi dışlaması Grid iş listesi ve Grid Sahası ile ortaktır;
-    /// aktif saha aktarımlı normal kök satır düşmez, rozetle işaretlenir. Son karşılamanın tarihi ve personeli yalnız
+    /// 3K Sahası'ndaki ürünleri veritabanında süzer, sıralar ve sayfalar (3K Sahası'ndaki, açık sandıklara ve Kapandı
+    /// sandıklara konan miktar <see cref="UcKSorgulari"/> ile SQL'de hesaplanır; sahadaki miktar sandığa konmamış miktardır,
+    /// tamamı sandıkta olan ya da tahsissiz sandığı Kapandı olan satır görünmez). Sevk kilidi dışlaması Grid iş listesi ve
+    /// Grid Sahası ile ortaktır; aktif saha aktarımlı normal kök satır düşmez, rozetle işaretlenir. Son karşılamanın tarihi ve personeli yalnız
     /// sayfadaki satırlar için hareket geçmişinden okunur (karşılama tarihi saklanmaz); son karşılamaya göre sıralama ve
     /// tarih süzgeci ise gruplanmış son tarih sol birleştirilerek SQL'de yapılır. Özet arama ve süzgeçlerden bağımsızdır.
     /// Durum değiştirmez.
@@ -44,28 +44,24 @@ namespace _3K.Application.Features.UcKIslemleri.Queries
             // boş kümede grup oluşmaz, özet sıfırdır.
             var ozet = (await queryExecutor.ToListAsync(
                 mevcut
-                    .Select(UcKSorgulari.MiktarlarIle((cs, sahadaki, konan, sandikDisi, kapali) => new OzetSatiri
+                    .Select(UcKSorgulari.MiktarlarIle((cs, sahadaki, konan, kapali) => new OzetSatiri
                     {
                         ProjeId = cs.Ceki.ProjeId,
-                        UcKMevcut = sahadaki,
-                        SandikDisi = sandikDisi
+                        UcKMevcut = sahadaki
                     }))
                     .GroupBy(_ => 1)
                     .Select(g => new OzetToplami
                     {
                         SatirSayisi = g.Count(),
                         ToplamMiktar = g.Sum(x => x.UcKMevcut),
-                        ProjeSayisi = g.Select(x => x.ProjeId).Distinct().Count(),
-                        SandikDisiSatir = g.Count(x => x.SandikDisi > 0m)
+                        ProjeSayisi = g.Select(x => x.ProjeId).Distinct().Count()
                     })
                     .Take(1),
                 cancellationToken)).FirstOrDefault() ?? new OzetToplami();
             var bugunKarsilama = await hareketOkuyucu.KarsilamaSayisiAsync(bugun, bugun.AddDays(1), gorunurKapsam, cancellationToken);
 
-            var kapsam = UcKSahaKapsami.SandikDisiMi(request.Kapsam)
-                ? mevcut.Where(UcKSorgulari.SandikDisiPozitifIfadesi)
-                : mevcut;
-            var filtreli = Suz(kapsam, request);
+            // "sandik-disi" kapsamı eski istemci için kabul edilir; sahadaki miktar zaten sandık dışı olduğundan "tumu" ile aynıdır.
+            var filtreli = Suz(mevcut, request);
             var tariheGoreSirala = UcKSahaSiralama.Normalize(request.Siralama) == UcKSahaSiralama.SonKarsilama;
             int toplam;
             IQueryable<CekiSatiri> sayfaSorgusu;
@@ -92,7 +88,7 @@ namespace _3K.Application.Features.UcKIslemleri.Queries
             }
             var satirlar = await queryExecutor.ToListAsync(
                 sayfaSorgusu
-                    .Select(UcKSorgulari.MiktarlarIle((cs, sahadaki, konan, sandikDisi, kapali) => new UrunSatiri
+                    .Select(UcKSorgulari.MiktarlarIle((cs, sahadaki, konan, kapali) => new UrunSatiri
                     {
                         Id = cs.Id,
                         ProjeId = cs.Ceki.ProjeId,
@@ -122,7 +118,6 @@ namespace _3K.Application.Features.UcKIslemleri.Queries
                         UcKAciklama = cs.UcKAciklama,
                         UcKMevcut = sahadaki,
                         SandigaKonan = konan,
-                        SandikDisi = sandikDisi,
                         KapaliSandikta = kapali
                     })),
                 cancellationToken);
@@ -137,7 +132,8 @@ namespace _3K.Application.Features.UcKIslemleri.Queries
                     SatirSayisi = ozet.SatirSayisi,
                     ToplamMiktar = ozet.ToplamMiktar,
                     ProjeSayisi = ozet.ProjeSayisi,
-                    SandikDisiSatir = ozet.SandikDisiSatir,
+                    // Eski alan: görünen her satırın sahadaki (sandık dışı) miktarı pozitiftir.
+                    SandikDisiSatir = ozet.SatirSayisi,
                     BugunKarsilama = bugunKarsilama
                 },
                 Liste = new PaginatedList<UcKSahaUrunDto>(
@@ -292,7 +288,7 @@ namespace _3K.Application.Features.UcKIslemleri.Queries
                 ProjeGonderilen = x.ProjeGonderilen,
                 UcKMevcutMiktar = x.UcKMevcut,
                 SandigaKonanMiktar = x.SandigaKonan,
-                SandikDisiMiktar = x.SandikDisi,
+                SandikDisiMiktar = x.UcKMevcut,
                 KapaliSandiktakiMiktar = x.KapaliSandikta,
                 KalanMiktar = kalan,
                 GridDurumuId = x.GridDurumuId,
@@ -318,7 +314,6 @@ namespace _3K.Application.Features.UcKIslemleri.Queries
         {
             public int ProjeId { get; init; }
             public decimal UcKMevcut { get; init; }
-            public decimal SandikDisi { get; init; }
         }
 
         private sealed class OzetToplami
@@ -326,7 +321,6 @@ namespace _3K.Application.Features.UcKIslemleri.Queries
             public int SatirSayisi { get; init; }
             public decimal ToplamMiktar { get; init; }
             public int ProjeSayisi { get; init; }
-            public int SandikDisiSatir { get; init; }
         }
 
         private sealed class UrunSatiri
@@ -359,7 +353,6 @@ namespace _3K.Application.Features.UcKIslemleri.Queries
             public string? UcKAciklama { get; init; }
             public decimal UcKMevcut { get; init; }
             public decimal SandigaKonan { get; init; }
-            public decimal SandikDisi { get; init; }
             public decimal KapaliSandikta { get; init; }
         }
     }

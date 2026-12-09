@@ -8,6 +8,25 @@ koşum sayıları tarihsel kayıttır; depo dışında yönetilen 02–04 SQL'le
 bugünkü halini veya canlıda elle uygulanmasını doğrulamaz. Bu geçiş için
 ayrı staging provası ve DBA doğrulaması gerekir.
 
+## 3K Sahası yalnız sandık dışı miktar (U-257, U-258) — 10 Aralık 2026
+
+Değişiklik henüz commit edilmedi; ön yüz ayrı işte güncelleniyor. Sözleşmenin şekli değişmedi, şema betiği yok.
+
+**Davranış.** Kullanıcı kararı: 3K Sahası yalnız sahada olan, yani sandığa konmamış miktarı gösterir. `ucKMevcutMiktar` artık 3K'daki − Kapandı sandıklara konan − açık (ya da sevkiyat düzeltmesi açık) sandıklara konan, en az 0'dır (`UcKSahaKurali.SahadakiMiktar`, SQL ikizi `UcKSorgulari.SahadakiIfadesi`). Tamamı açık ya da Kapandı sandıklarda olan satır listede ve özette yer almaz. `sandigaKonanMiktar` ve `kapaliSandiktakiMiktar` aynı anlamda kalır. Eski `sandikDisiMiktar` `ucKMevcutMiktar` ile, eski `Ozet.SandikDisiSatir` `SatirSayisi` ile aynıdır. "sandik-disi" kapsamı kabul edilir ve "tumu" ile aynı sonucu verir. Miktar sıralaması yeni değerle yapılır. Önceden açık sandığa konan ürün sahada ve "sandığa konan" sütununda aynı adetle görünüyordu. Kural yalnız 3K Sahası ekranındadır; sayaç ve kalıcı veri değişmez.
+
+**Testler.** Şunlar güncellendi:
+- `UcKSahaTests.SqlIfadeleri_RastgeleSatirlardaSafKuralaEsittir`: 3000 rastgele satırda yeni sahadaki, eski sandık dışı değerine de eşittir. Küme, sandıkta olduğu için gizlenen satırı da içerir.
+- `UcKSahaTests.SandigaKonan_YalnizSandikDisiKismiKalir_TahsissizKapaliEslesmeGizlenir` (önceki adı `KapaliSandik_BolunmusSatirAcikKismiKalir_...`): 5 gelen/3 açık sandıkta → sahada 2, sandığa konan 3. Tamamı açık, tamamı Kapandı ve karışık sandıktaki satır görünmez.
+- `UcKSahaTests.UrunlerHandler_KapsamSuzgecSiralamaVeEsleme_SevkKilidiDisinda_VeriDegismez`: tamamı açık sandıkta olan satır listede ve özette yoktur; "sandik-disi" = "tumu".
+- PostgreSQL: `UcKSahaPostgresTests.Postgres_UrunlerSorgusu_YalnizSandikDisiMiktarGorunur_KapaliVeAcikSandiktakiDuser_TahsissizKapaliEslesmeGizlenir_VeriDegismez` (önceki adı `..._KapandiSandiktakiAdetDuser_BolunmusAcikKisimKalir_...`), `Postgres_UrunlerSorgusu_KapsamSevkKilidiAramaSiralamaSayfalamaVeSonKarsilama_VeriDegismez` ve `Postgres_UrunlerSorgusu_BosKapsamdaOzetSifir_FazlaGeldiSuzgeciKarsilamaTipiniEsler`.
+
+**Koşum** (Release):
+- `FullyQualifiedName~UcKSaha` (PostgreSQL'siz): 16 başarılı, 0 başarısız, 4 atlandı (PostgreSQL testleri).
+- `FullyQualifiedName~UcKSaha` (izole PostgreSQL, `postgres-test` betiği): 20 başarılı, 0 başarısız, 0 atlandı.
+- `dotnet build 3K_Proje.slnx -c Release`: 0 uyarı, 0 hata.
+
+Koşulmayan: tam paket, ön yüz spec'leri.
+
 ## GN-43 ikinci irsaliye: Eksik Geldi ve Trafo Sevk'te parçalı devam (G-042) — 9 Aralık 2026
 
 **Davranış.** 3K gönderilen kısmı işledikten sonra Grid'de bekleyen kalan, Grid durumu Tam Geldi, Eksik Geldi ya da Trafo Sevk olsun, parçalı devam partisiyle gider (üst sınır `min(KalanMiktar, GridGelenAdet − GelenMiktar)`); Grid durumu, Grid'e gelen, istenen ve tahsis değişmez. Parçalı devam eksik tamamlamadan (G-041) önce değerlendirilir; eksik tamamlama yalnız Grid'de bekleyen kalmayınca gelir. Kural ortak devam kararında (`GridUcKSevkPartisiKurali.DevamSevkiniDegerlendir`) olduğu için tekil sevk, toplu sevk, Grid iş listesi, Grid ürün listesi ve irsaliye birlikte değişti. Önceden Eksik Geldi satırı eksik tamamlamaya düşüp irsaliyede engelleniyor, Trafo Sevk satırı devamsız 3K kilidine düşüyordu.

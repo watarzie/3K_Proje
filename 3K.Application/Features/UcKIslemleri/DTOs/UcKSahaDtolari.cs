@@ -12,12 +12,12 @@ namespace _3K.Application.Features.UcKIslemleri.DTOs
     /// <summary>Arama ve süzgeçlerden bağımsız özet: 3K'da bulunan bütün ürünler ve bugünkü karşılama sayısı.</summary>
     public sealed class UcKSahaOzetDto
     {
-        /// <summary>3K Sahası'nda bulunan (Kapandı sandığa konan düşüldükten sonra miktarı pozitif, sevk edilmemiş) satır sayısı.</summary>
+        /// <summary>3K Sahası'nda bulunan (sandık dışında miktarı pozitif, sevk edilmemiş) satır sayısı.</summary>
         public int SatirSayisi { get; init; }
         /// <summary>Bu satırların 3K Sahası'ndaki miktar toplamı (<see cref="UcKSahaUrunDto.UcKMevcutMiktar"/>).</summary>
         public decimal ToplamMiktar { get; init; }
         public int ProjeSayisi { get; init; }
-        /// <summary>Sandık dışında miktarı kalan satır sayısı.</summary>
+        /// <summary>Eski alan, <see cref="SatirSayisi"/> ile aynı: listedeki her satırın sandık dışında miktarı vardır.</summary>
         public int SandikDisiSatir { get; init; }
         /// <summary>Bugün yapılan karşılama kaydı sayısı (canlı ve arşiv hareketleri; eski toplu kayıt sayılmaz).</summary>
         public int BugunKarsilama { get; init; }
@@ -47,19 +47,23 @@ namespace _3K.Application.Features.UcKIslemleri.DTOs
         /// <summary>Başka projeye verilen miktar; 3K'daki miktardan düşer.</summary>
         public decimal ProjeGonderilen { get; init; }
         /// <summary>
-        /// 3K Sahası'ndaki miktar, yani Kapandı sandıklara konan düşülmüş 3K miktarı: 3K'daki miktar
-        /// (<c>CekiSatiri.KumulatifToplam</c>, K-001) − Kapandı sandıklara konan, en az 0 (<c>UcKSahaKurali.SahadakiMiktar</c>,
-        /// U-257). Adına rağmen ham 3K'daki miktar (<c>KumulatifToplam</c>) değildir; ad ön yüz sözleşmesi için korunur.
+        /// 3K Sahası'ndaki miktar, yani sandığa konmamış miktar: 3K'daki miktar (<c>CekiSatiri.KumulatifToplam</c>, K-001)
+        /// − <see cref="KapaliSandiktakiMiktar"/> − <see cref="SandigaKonanMiktar"/>, en az 0
+        /// (<c>UcKSahaKurali.SahadakiMiktar</c>, U-257). Adına rağmen ham 3K'daki miktar (<c>KumulatifToplam</c>) değildir;
+        /// ad ön yüz sözleşmesi için korunur.
         /// </summary>
         public decimal UcKMevcutMiktar { get; init; }
-        /// <summary>Açık (Boş, Hazırlanıyor) ya da sevkiyat düzeltmesi açık sandıklara konan miktar; Kapandı sandık girmez.</summary>
+        /// <summary>
+        /// Açık (Boş, Hazırlanıyor) ya da sevkiyat düzeltmesi açık sandıklara konan miktar; Kapandı sandık girmez.
+        /// <see cref="UcKMevcutMiktar"/>'dan düşülmüştür.
+        /// </summary>
         public decimal SandigaKonanMiktar { get; init; }
-        /// <summary>3K Sahası'ndaki − sandığa konan, en az 0.</summary>
+        /// <summary>Eski alan, <see cref="UcKMevcutMiktar"/> ile aynı (sandık dışında kalan miktar).</summary>
         public decimal SandikDisiMiktar { get; init; }
         /// <summary>
         /// Satırın Kapandı sandıklara konan miktarı (<c>KonulanAdet</c> toplamı, U-257); bölünmüş satırda yalnız Kapandı
-        /// sandıktaki kısım. Ön yüz kaynak dökümünü (gelen + stok + proje + tedarikçi − gönderilen) bununla
-        /// <see cref="UcKMevcutMiktar"/>'a bağlar. Tahsissiz satır numarasıyla Kapandı sandığa eşleşirse zaten listelenmez.
+        /// sandıktaki kısım. Ön yüz kaynak dökümünü (gelen + stok + proje + tedarikçi − gönderilen) bununla ve
+        /// <see cref="SandigaKonanMiktar"/> ile <see cref="UcKMevcutMiktar"/>'a bağlar. Tahsissiz satır numarasıyla Kapandı sandığa eşleşirse zaten listelenmez.
         /// </summary>
         public decimal KapaliSandiktakiMiktar { get; init; }
         /// <summary>Çekinin henüz karşılanmamış miktarı (<c>CekiSatiri.KalanMiktar</c>).</summary>
