@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using _3K.Application.Features.YuklemePlanlamaIslemleri.Commands;
+using _3K.Application.Features.YuklemePlanlamaIslemleri.DTOs;
+using _3K.Application.Features.YuklemePlanlamaIslemleri.Validators;
 using _3K.Application.Features.YuklemePlanlamaIslemleri.Queries;
 using Microsoft.Extensions.Logging.Abstractions;
 using _3K.Core.Entities;
@@ -629,6 +631,132 @@ public sealed class YuklemePlanlamaPostgresTests
                     y.ElleDegisenIzinler, string.Join("|", y.VeriSorunlari));
                 Assert.Equal(onizleme.Yukler.Select(Ozet), hesap.Yukler.Select(Ozet));
                 Assert.Equal(onizleme.FarkliLokasyonSayisi, hesap.FarkliLokasyonSayisi);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Projesiz simülasyon ve Excel ile toplu yük girişi (saha isteği, 4 Aralık 2026): Excel okuması yük türünü lookup'tan
+    /// eşler ve hiçbir şey yazmaz; önizleme yükleri projesiz hesaba gider. Plan verilmeyen her projesiz hesap "Projesiz
+    /// yükler" adlı yeni plan açar (boş küme eski projesiz planla eşleşmez); plan kimliğiyle yeniden hesap aynı plana
+    /// revizyon yazar, eski revizyonla 409. Projeli hesap projesiz planla eşleşmez. Reddedilen projesiz hesap plan açmaz.
+    /// Projesiz plan raporlarda, plan listesinde ve araç yüklemede çalışır.
+    /// </summary>
+    [PostgresRaporFact, Trait("Category", "Postgres")]
+    public async Task Postgres_PlanHesapla_ProjesizYuklerVeExcel()
+    {
+        await FinansPostgresTests.InDatabase(async options =>
+        {
+            int projeA;
+            await using (var db = new AppDbContext(options))
+            {
+                db.EkipmanKonfigurasyonlari.Add(K40Konfigurasyonu());
+                var a = new Proje { ProjeNo = "PA960-01", Musteri = "M", ProjeTipiId = (int)ProjeTipi.Normal };
+                db.Sandiklar.Add(Sandik(a, "1", 1400, 500));
+                await db.SaveChangesAsync();
+                projeA = a.Id;
+            }
+
+            // (1) Excel: şablon servisten; satırlar Türkçe sayı ve büyük harf yük türüyle. Okuma durum değiştirmez.
+            PlanYukExcelOnizlemesiDto onizleme;
+            await using (var db = new AppDbContext(options))
+            {
+                var servis = PlanServisi(db);
+                using var wb = new ClosedXML.Excel.XLWorkbook(new MemoryStream(await servis.YukSablonuAsync(Ct)));
+                var ws = wb.Worksheet(PlanYukExcelDosyasi.YukSayfasi);
+                object[][] satirlar =
+                [
+                    ["K-1", "Pano", 1200, 800, 600, 300, 2, "", "", "", ""],
+                    ["K-2", "", 1000, 800, 600, "1.250,5", 1, "SANDIK", "", "H", ""]
+                ];
+                for (var r = 0; r < satirlar.Length; r++)
+                    for (var c = 0; c < satirlar[r].Length; c++)
+                        ws.Cell(3 + r, c + 1).Value = satirlar[r][c] switch { int i => i, var o => (string)o };
+                var akis = new MemoryStream();
+                wb.SaveAs(akis);
+                akis.Position = 0;
+                var sonuc = await new PlanYukExcelQueryHandlers(servis, new PlanManuelYukDtoValidator())
+                    .Handle(new PlanYukExcelOnizleQuery { Dosya = akis, DosyaAdi = "yukler.xlsx", DosyaBoyutu = akis.Length }, Ct);
+                Assert.True(sonuc.IsSuccess);
+                onizleme = sonuc.Value!;
+                Assert.False(db.ChangeTracker.HasChanges());
+                Assert.Equal(0, await db.YuklemePlanlari.CountAsync());
+            }
+            Assert.Empty(onizleme.Sorunlar);
+            Assert.Equal([("K-1", 2, 300m), ("K-2", 1, 1250.5m)], onizleme.Yukler.Select(y => (y.Kod, y.Adet, y.BrutKg!.Value)));
+            Assert.All(onizleme.Yukler, y => Assert.Equal(((int?)null, (int)YukTuru.Sandik), (y.ProjeId, y.YukTuruId)));
+
+            var excelYukleri = onizleme.Yukler.Select(y => y.Model()).ToList();
+            YuklemePlaniHesaplaModel Hesap(int? planId = null, int? revizyon = null, IReadOnlyList<PlanManuelYukKaydi>? yukler = null,
+                IReadOnlyList<int>? projeler = null) =>
+                new(planId, revizyon, projeler ?? [], 1, new YuklemePlanAyarlari(), null, null, yukler ?? excelYukleri);
+
+            // (2) İki projesiz hesap iki ayrı plan açar; plan kimliğiyle yeniden hesap aynı plana R2 yazar.
+            YuklemePlaniDetayi ilk, ikinci, r2;
+            await using (var db = new AppDbContext(options))
+            {
+                var servis = PlanServisi(db);
+                ilk = await servis.PlanHesaplaAsync(Hesap(), null, Ct);
+                ikinci = await servis.PlanHesaplaAsync(Hesap(), null, Ct);
+                Assert.NotEqual(ilk.Id, ikinci.Id);
+                Assert.NotEqual(ilk.PlanNo, ikinci.PlanNo);
+                Assert.All(new[] { ilk, ikinci }, p => Assert.Equal((YuklemePlaniKurali.ProjesizPlanAdi, 1, 0), (p.Ad, p.RevizyonNo, p.Projeler.Count)));
+                Assert.Equal(["K-1", "K-1", "K-2"], ilk.Yukler.Select(y => y.Kod));
+                Assert.All(ilk.Yukler, y => Assert.Equal((PlanYukKaynagi.Manuel, (int?)null, PlanYukDurumu.Yerlesti), (y.Kaynak, y.ProjeId, y.Durum)));
+                // Excel'de "Üstüne yük konabilir = H" bayrakla korunur, hesapta varsayılana dönmez.
+                var k2 = ilk.Yukler.Single(y => y.Kod == "K-2");
+                Assert.Equal((false, true, PlanYukIzni.AltaKalma), (k2.AltaKalabilirMi, k2.UsteKonabilirMi, k2.ElleDegisenIzinler));
+
+                r2 = await servis.PlanHesaplaAsync(Hesap(ilk.Id, 1, [excelYukleri[0]]), null, Ct);
+                Assert.Equal((ilk.Id, 2, YuklemePlaniKurali.ProjesizPlanAdi, 2), (r2.Id, r2.RevizyonNo, r2.Ad, r2.Yukler.Count));
+                var eski = await Assert.ThrowsAsync<IsKuraliException>(() => servis.PlanHesaplaAsync(Hesap(ilk.Id, 1), null, Ct));
+                Assert.Equal(409, eski.StatusCode);
+                Assert.Equal(2, await db.YuklemePlanlari.CountAsync());
+
+                // Projeli hesap projesiz planlarla eşleşmez: yeni plan, adı proje numarası.
+                var projeli = await servis.PlanHesaplaAsync(Hesap(yukler: [], projeler: [projeA]), null, Ct);
+                Assert.DoesNotContain(projeli.Id, new[] { ilk.Id, ikinci.Id });
+                Assert.Equal(("PA960-01", 1), (projeli.Ad, projeli.RevizyonNo));
+                Assert.Equal(3, await db.YuklemePlanlari.CountAsync());
+            }
+
+            // (3) Ret durumunda plan, revizyon ve yük yazılmaz: proje de yük de yok; elle yükün projesi seçili değil; hesaplanacak yük yok.
+            await using (var db = new AppDbContext(options))
+            {
+                var servis = PlanServisi(db);
+                var once = (await db.YuklemePlanlari.CountAsync(), await db.YuklemePlanRevizyonlari.CountAsync(), await db.YuklemePlanYukleri.CountAsync());
+                var yuksuz = await Assert.ThrowsAsync<IsKuraliException>(() => servis.PlanHesaplaAsync(Hesap(yukler: []), null, Ct));
+                Assert.Equal((400, YuklemePlaniKurali.ProjeYaDaYukGerekliMesaji), (yuksuz.StatusCode, yuksuz.Message));
+                var projeliYuk = await Assert.ThrowsAsync<IsKuraliException>(() =>
+                    servis.PlanHesaplaAsync(Hesap(yukler: [excelYukleri[0] with { ProjeId = projeA }]), null, Ct));
+                Assert.Equal((400, "Elle eklenen yükün projesi planın projelerinden biri olmalıdır."), (projeliYuk.StatusCode, projeliYuk.Message));
+                var eksik = new PlanManuelYukKaydi("E-1", null, (int)YukTuru.Sandik, null, null, null, null, 1, null, null, null, []);
+                var veriYok = await Assert.ThrowsAsync<IsKuraliException>(() => servis.PlanHesaplaAsync(Hesap(yukler: [eksik]), null, Ct));
+                Assert.Equal(400, veriYok.StatusCode);
+                Assert.DoesNotContain(db.ChangeTracker.Entries<YuklemePlani>(), e => e.State == EntityState.Added);
+                Assert.Equal(once, (await db.YuklemePlanlari.CountAsync(), await db.YuklemePlanRevizyonlari.CountAsync(), await db.YuklemePlanYukleri.CountAsync()));
+            }
+            await using (var db = new AppDbContext(options))
+                Assert.Equal((3, 4, 1 + 3 + 3 + 2), (await db.YuklemePlanlari.CountAsync(), await db.YuklemePlanRevizyonlari.CountAsync(),
+                    await db.YuklemePlanYukleri.CountAsync()));
+
+            // (4) Projesiz plan: raporlar (proje "-"), plan listesi ve araç yükleme oturumu çalışır.
+            await using (var db = new AppDbContext(options))
+            {
+                var servis = PlanServisi(db);
+                var raporlar = new YuklemePlaniRaporQueryHandlers(servis, new YuklemePlaniPdfOlusturucu());
+                var yukleme = await raporlar.Handle(new YuklemePlaniYuklemeRaporuQuery { PlanId = ilk.Id }, Ct);
+                var talep = await raporlar.Handle(new YuklemePlaniAracTalepRaporuQuery { PlanId = ilk.Id }, Ct);
+                Assert.True(yukleme.IsSuccess && talep.IsSuccess);
+                Assert.NotEmpty(yukleme.Value!.Icerik);
+                var liste = await servis.PlanlarAsync("Projesiz", null, null, Ct);
+                Assert.Equal(2, liste.TotalCount);
+                Assert.All(liste.Items, p => Assert.Equal(string.Empty, p.Projeler));
+
+                var durum = await servis.BaslatAsync(ilk.Id, 2, null, Ct);
+                Assert.Equal((YuklemeOturumDurumu.Acik, 2), (durum.Oturum!.Durum, durum.Oturum.ToplamYuk));
+                var arac = (await servis.AracAsync(durum.Oturum.Id, durum.Araclar[0].AracNo, Ct))!;
+                Assert.Equal(YuklemePlaniKurali.ProjesizPlanAdi, arac.PlanAdi);
             }
         });
     }

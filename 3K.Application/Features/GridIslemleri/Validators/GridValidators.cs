@@ -1,5 +1,6 @@
 using FluentValidation;
 using _3K.Application.Features.GridIslemleri.Commands;
+using _3K.Application.Features.GridIslemleri.Queries;
 using _3K.Core.Enums;
 
 namespace _3K.Application.Features.GridIslemleri.Validators
@@ -56,6 +57,35 @@ namespace _3K.Application.Features.GridIslemleri.Validators
             RuleFor(x => x.SurecDurumId)
                 .Must(id => Enum.IsDefined(typeof(SurecDurum), id))
                 .WithMessage("Geçerli bir süreç durumu seçilmelidir.");
+        }
+    }
+
+    /// <summary>Grid'den sandık kapatma (C-18): proje ve sandık seçilmiş olmalı; uygunluk handler'da denetlenir.</summary>
+    public class GridSandikKapatCommandValidator : AbstractValidator<GridSandikKapatCommand>
+    {
+        public GridSandikKapatCommandValidator()
+        {
+            RuleFor(x => x.ProjeId).GreaterThan(0).WithMessage("Geçerli bir proje ID belirtilmeli.");
+            RuleFor(x => x.SandikId).GreaterThan(0).WithMessage("Sandık seçilmelidir.");
+        }
+    }
+
+    /// <summary>Grid'den sandık kapatma uygunluk sorgusu: proje ve sandık seçilmiş olmalı.</summary>
+    public class GetGridSandikKapanisDurumuQueryValidator : AbstractValidator<GetGridSandikKapanisDurumuQuery>
+    {
+        public GetGridSandikKapanisDurumuQueryValidator()
+        {
+            RuleFor(x => x.ProjeId).GreaterThan(0).WithMessage("Geçerli bir proje ID belirtilmeli.");
+            RuleFor(x => x.SandikId).GreaterThan(0).WithMessage("Sandık seçilmelidir.");
+        }
+    }
+
+    /// <summary>Sandık görünümünün toplu kapanış uygunluğu sorgusu: proje seçilmiş olmalı.</summary>
+    public class GetGridSandikKapanisDurumlariQueryValidator : AbstractValidator<GetGridSandikKapanisDurumlariQuery>
+    {
+        public GetGridSandikKapanisDurumlariQueryValidator()
+        {
+            RuleFor(x => x.ProjeId).GreaterThan(0).WithMessage("Geçerli bir proje ID belirtilmeli.");
         }
     }
 }

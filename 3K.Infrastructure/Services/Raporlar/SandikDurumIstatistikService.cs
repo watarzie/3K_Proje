@@ -24,25 +24,26 @@ internal sealed class SandikDurumIstatistikService(AppDbContext context) : ISand
     public async Task<IReadOnlyList<SandikDurumOlayModeli>> SandikGecmisiAsync(int sandikId, CancellationToken cancellationToken) =>
         await ModellerAsync(context.SandikDurumOlaylari.AsNoTracking().Where(o => o.SandikId == sandikId), 0, null, cancellationToken);
 
-    public async Task<SandikDurumIstatistigi> IstatistikAsync(SandikDurumIstatistikKriteri kriter, CancellationToken cancellationToken) =>
-        await IstatistikAsync(kriter, await SuzAsync(kriter, cancellationToken), cancellationToken);
+    public async Task<SandikDurumIstatistigi> IstatistikAsync(
+        SandikDurumIstatistikKriteri kriter, ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken) =>
+        await IstatistikAsync(kriter, await SuzAsync(kriter, kapsam, cancellationToken), cancellationToken);
 
     public async Task<SayfaliSonuc<SandikDurumProjeSatiri>> ProjelerAsync(
-        SandikDurumIstatistikKriteri kriter, int? sayfa, int? boyut, CancellationToken cancellationToken) =>
-        await ProjelerAsync(await SuzAsync(kriter, cancellationToken), new SayfaIstegi(sayfa, boyut), cancellationToken);
+        SandikDurumIstatistikKriteri kriter, ProjeGorunurlukKapsami kapsam, int? sayfa, int? boyut, CancellationToken cancellationToken) =>
+        await ProjelerAsync(await SuzAsync(kriter, kapsam, cancellationToken), new SayfaIstegi(sayfa, boyut), cancellationToken);
 
     public async Task<SayfaliSonuc<SandikDurumMusteriSatiri>> MusterilerAsync(
-        SandikDurumIstatistikKriteri kriter, int? sayfa, int? boyut, CancellationToken cancellationToken) =>
-        await MusterilerAsync(await SuzAsync(kriter, cancellationToken), new SayfaIstegi(sayfa, boyut), cancellationToken);
+        SandikDurumIstatistikKriteri kriter, ProjeGorunurlukKapsami kapsam, int? sayfa, int? boyut, CancellationToken cancellationToken) =>
+        await MusterilerAsync(await SuzAsync(kriter, kapsam, cancellationToken), new SayfaIstegi(sayfa, boyut), cancellationToken);
 
     public async Task<SayfaliSonuc<SandikDurumKisiSatiri>> KisilerAsync(
-        SandikDurumIstatistikKriteri kriter, int? sayfa, int? boyut, CancellationToken cancellationToken) =>
-        await KisilerAsync(await SuzAsync(kriter, cancellationToken), new SayfaIstegi(sayfa, boyut), cancellationToken);
+        SandikDurumIstatistikKriteri kriter, ProjeGorunurlukKapsami kapsam, int? sayfa, int? boyut, CancellationToken cancellationToken) =>
+        await KisilerAsync(await SuzAsync(kriter, kapsam, cancellationToken), new SayfaIstegi(sayfa, boyut), cancellationToken);
 
     public async Task<SayfaliSonuc<SandikDurumOlayModeli>> OlaylarAsync(
-        SandikDurumIstatistikKriteri kriter, int? sayfa, int? boyut, CancellationToken cancellationToken)
+        SandikDurumIstatistikKriteri kriter, ProjeGorunurlukKapsami kapsam, int? sayfa, int? boyut, CancellationToken cancellationToken)
     {
-        var sorgu = await SuzAsync(kriter, cancellationToken);
+        var sorgu = await SuzAsync(kriter, kapsam, cancellationToken);
         var toplam = await sorgu.CountAsync(cancellationToken);
         var (gecerliSayfa, sayfaBoyutu) = new SayfaIstegi(sayfa, boyut).Coz(toplam);
         return new SayfaliSonuc<SandikDurumOlayModeli>
@@ -71,6 +72,7 @@ internal sealed class SandikDurumIstatistikService(AppDbContext context) : ISand
             KapanmaSayisi = Say(SandikDurumOlayTuru.Kapandi),
             TopluKapanmaSayisi = Say(SandikDurumOlayTuru.Kapandi, SandikDurumOlayKaynagi.Toplu),
             OtomatikKapanmaSayisi = Say(SandikDurumOlayTuru.Kapandi, SandikDurumOlayKaynagi.Otomatik),
+            GridKapanmaSayisi = Say(SandikDurumOlayTuru.Kapandi, SandikDurumOlayKaynagi.Grid),
             AcilmaSayisi = Say(SandikDurumOlayTuru.Acildi),
             ElleAcilmaSayisi = Say(SandikDurumOlayTuru.Acildi, SandikDurumOlayKaynagi.Elle),
             OtomatikAcilmaSayisi = Say(SandikDurumOlayTuru.Acildi, SandikDurumOlayKaynagi.Otomatik),
@@ -92,9 +94,10 @@ internal sealed class SandikDurumIstatistikService(AppDbContext context) : ISand
         };
     }
 
-    public async Task<byte[]> ExcelOlusturAsync(SandikDurumIstatistikKriteri kriter, CancellationToken cancellationToken)
+    public async Task<byte[]> ExcelOlusturAsync(
+        SandikDurumIstatistikKriteri kriter, ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken)
     {
-        var sorgu = await SuzAsync(kriter, cancellationToken);
+        var sorgu = await SuzAsync(kriter, kapsam, cancellationToken);
         var istatistik = await IstatistikAsync(kriter, sorgu, cancellationToken);
         var hepsi = SayfaIstegi.Hepsi;
         var projeler = (await ProjelerAsync(sorgu, hepsi, cancellationToken)).Items;
@@ -104,9 +107,14 @@ internal sealed class SandikDurumIstatistikService(AppDbContext context) : ISand
         return ExcelOlustur(istatistik, projeler, musteriler, kisiler, olaylar);
     }
 
-    private async Task<IQueryable<SandikDurumOlayi>> SuzAsync(SandikDurumIstatistikKriteri kriter, CancellationToken cancellationToken)
+    /// <summary>
+    /// Bütün sayımların ortak süzgeci: tarih, proje/müşteri araması ve Y-21 proje görünürlüğü (özet, kırılımlar, olaylar
+    /// ve Excel aynı kümeden sayılır).
+    /// </summary>
+    private async Task<IQueryable<SandikDurumOlayi>> SuzAsync(
+        SandikDurumIstatistikKriteri kriter, ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken)
     {
-        var sorgu = context.SandikDurumOlaylari.AsNoTracking();
+        var sorgu = context.SandikDurumOlaylari.AsNoTracking().ProjesiGorunenler(kapsam, o => o.Proje);
         if (kriter.Baslangic is { } baslangic)
         {
             var ilk = baslangic.Date;
@@ -124,6 +132,7 @@ internal sealed class SandikDurumIstatistikService(AppDbContext context) : ISand
 
         // Türkçe harf duyarsız eşleme bellekte (yalnız kimlik, no ve müşteri okunur); olaylar eşleşen proje kimlikleriyle süzülür.
         var projeler = await context.Projeler.AsNoTracking()
+            .Gorunenler(kapsam)
             .Select(p => new { p.Id, p.ProjeNo, p.Musteri })
             .ToListAsync(cancellationToken);
         var projeIdleri = projeler
@@ -420,6 +429,7 @@ internal sealed class SandikDurumIstatistikService(AppDbContext context) : ISand
             ["Kapanma", o.KapanmaSayisi],
             ["– toplu işlemle", o.TopluKapanmaSayisi],
             ["– otomatik", o.OtomatikKapanmaSayisi],
+            ["– Grid'den", o.GridKapanmaSayisi],
             ["Geri açılma", o.AcilmaSayisi],
             ["– elle (sebepli)", o.ElleAcilmaSayisi],
             ["– otomatik", o.OtomatikAcilmaSayisi],

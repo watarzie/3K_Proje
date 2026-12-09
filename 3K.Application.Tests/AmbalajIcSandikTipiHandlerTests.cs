@@ -152,10 +152,10 @@ public sealed class AmbalajIcSandikTipiHandlerTests
         public List<AmbalajUretimKaydi> Kayitlar => Uow.Repo<AmbalajUretimKaydi>().Rows;
         public AmbalajIcSandikSablonu Tip(int id) => Uow.Repo<AmbalajIcSandikSablonu>().Rows.Single(x => x.Id == id);
 
-        public AmbalajPlanKalemKaydetCommandHandler KalemHandler() => new(Uow, User, Roller, Finans, Denetim);
-        public AmbalajBagimsizSandikKaydetCommandHandler BagimsizHandler() => new(Uow, User, Roller, new SenkronYok(), Finans, Denetim);
-        public AmbalajIcSandikSablonuGuncelleCommandHandler GuncelleHandler() => new(Uow, User, Roller);
-        public AmbalajIcSandikSablonuDurumCommandHandler DurumHandler() => new(Uow, User, Roller);
+        public AmbalajPlanKalemKaydetCommandHandler KalemHandler() => new(Uow, User, Finans, Denetim);
+        public AmbalajBagimsizSandikKaydetCommandHandler BagimsizHandler() => new(Uow, User, new SenkronYok(), Finans, Denetim);
+        public AmbalajIcSandikSablonuGuncelleCommandHandler GuncelleHandler() => new(Uow, User);
+        public AmbalajIcSandikSablonuDurumCommandHandler DurumHandler() => new(Uow, User);
 
         public AmbalajUretimKaydi IcKalem(int tipId, AmbalajSandikCinsi cinsi)
         {

@@ -32,8 +32,8 @@ Kullanıcıyla Türkçe konuşulur. Kod içindeki Türkçe alan adları (`Proje`
 
 - Bağımlılık yönü içe doğrudur: API → Application/Infrastructure → Core. `3K.YuklemeMotoru`'nu yalnız Infrastructure ve testler kullanır; motora EF/HTTP/Core bağımlılığı eklenmez. Core'a EF/HTTP eklenmez; Application `AppDbContext`'e veya Infrastructure'a referans vermez.
 - DI kayıtları: `3K.Application/DependencyInjection.cs` (`AddApplication`), `3K.Infrastructure/DependencyInjection.cs` (`AddInfrastructure`, finans için `AddFinansServices`), `3K_API/Extensions/ApiServiceCollectionExtensions.cs` (`AddApi`).
-- Özellik akışı: **Controller → Command/Query → (Authorization → Validation → Approval) → Handler → Servis/Repository → Core modeli/kuralı** (ayrıntı `.claude/rules/ozellik-yazimi.md`).
-- MediatR pipeline sırası (dıştan içe): `IsHatasiLoglamaBehavior` → `UnhandledExceptionBehavior` → `AuthorizationBehavior` → `ValidationBehavior` → `DisaAktarimHizSiniriBehavior` → `ApprovalBehavior` → handler.
+- Özellik akışı: **Controller → Command/Query → (Authorization → Proje görünürlüğü → Validation → Approval) → Handler → Servis/Repository → Core modeli/kuralı** (ayrıntı `.claude/rules/ozellik-yazimi.md`).
+- MediatR pipeline sırası (dıştan içe): `IsHatasiLoglamaBehavior` → `UnhandledExceptionBehavior` → `AuthorizationBehavior` → `ProjeGorunurlukBehavior` → `ValidationBehavior` → `DisaAktarimHizSiniriBehavior` → `ApprovalBehavior` → handler.
 - **202 = onay kuyruğuna alındı, uygulanmadı.** Hata gövdesi her yerde `{ message, issues? }`; tek takip kodu yanıtın `X-Correlation-ID` başlığıdır.
 - Yerel API: `http://localhost:50447` (`3K_API/Properties/launchSettings.json`); ön yüz bu adrese bağlanır.
 
@@ -44,7 +44,7 @@ dosyayı açıkça oku.
 
 | Dosya | Konu | Yüklendiği yer |
 |---|---|---|
-| `yetki-modeli.md` | `YetkiKodlari`, `MenuTanimlari` N/R/W, rol atama, Ambalaj maskesi | Her zaman |
+| `yetki-modeli.md` | `YetkiKodlari`, `MenuTanimlari` N/R/W, rol atama, Ambalaj sekme izni | Her zaman |
 | `on-yuz-sozlesmesi.md` | Sözleşme değişince `3k_onyuz` aynası (endpoint, DTO, enum, izin, çeviri, 202, sayfalama) | Her zaman |
 | `ozellik-yazimi.md` | Command/Query, Handler, Validator, Controller, DTO; dışa aktarım sınırı ve hata loglama | `3K.Application/**`, `3K_API/**`, `3K.Core/Models/**`, `3K.Core/Interfaces/**` |
 | `finans.md` | `FinansQuery/Command` + `Sekmeler`, `FinansHandlerHelper`, `FinansIslemYurutucu`, sekme izni, para birimi | `**/*Finans*`, `FinansIslemleri/**`, `Services/Finans/**` |
@@ -98,7 +98,7 @@ Yapı: `CLAUDE.md` (bu dosya) · `.mcp.json` · `.claude/settings.json` (izinler
 - **Ajanlar** (`.claude/agents`). Ön yüz ajanları kuralları `3k_onyuz/CLAUDE.md` ve `3k_onyuz-AGENTS.md`'den okur.
   - Planlama: `ozellik-planlayici` (yeni özellik/belirsiz istek; şartname + iki depo planı, salt okunur).
   - Geliştirme: `arka-uc-gelistirici` (.NET kodu, şema betiği, hata düzeltme), `on-yuz-gelistirici` (Angular kodu), `test-yazici` (yalnız xUnit testleri ve spec'ler), `refactor-uzmani` (davranış değiştirmeyen yeniden düzenleme).
-  - Denetim (salt okunur): `kod-gozden-gecirici` (arka uç, commit önermeden önce), `on-yuz-gozden-gecirici` (ön yüz), `sozlesme-denetcisi` (arka uç ↔ ön yüz sözleşmesi), `guvenlik-denetcisi` (yetki, giriş/2FA, girdi, dosya, gizli değer, bağımlılık), `performans-analisti` (sorgu, sayfalama, paket boyutu), `sema-betik-denetcisi` (EF modeli/betik/izin kodu değişince ve canlıya alımdan önce), `finans-maske-denetcisi` (Ambalaj DTO'su veya Finans isteği değişince).
+  - Denetim (salt okunur): `kod-gozden-gecirici` (arka uç, commit önermeden önce), `on-yuz-gozden-gecirici` (ön yüz), `sozlesme-denetcisi` (arka uç ↔ ön yüz sözleşmesi), `guvenlik-denetcisi` (yetki, giriş/2FA, girdi, dosya, gizli değer, bağımlılık), `performans-analisti` (sorgu, sayfalama, paket boyutu), `sema-betik-denetcisi` (EF modeli/betik/izin kodu değişince ve canlıya alımdan önce), `finans-maske-denetcisi` (Ambalaj veya Finans isteğinin sekme izni değişince).
   - Destek: `canli-hata-teshisci` (canlı/yerel hata ve kırık test teşhisi, düzeltmeden önce, salt okunur), `is-kurali-dokumantasyon` (davranış değişince iş kuralı ve güvenlik dokümanlarını hizalama).
 - Beceriler: `postgres-test` (izole PostgreSQL ile test), `yeni-yetki-kodu` (uçtan uca izin kodu).
 - MCP (`.mcp.json`): `context7` (kütüphane dokümanı), `postgres-salt-okunur` (`THREEK_READONLY_PG_URL`, yerel geliştirme `3K_Db` salt okunur), `postgres-canli-kopya` (`THREEK_CANLI_KOPYA_PG_URL`, canlı yedeğinin kullanıcı tarafından geri yüklendiği yerel `3K_Db_Canli`, salt okunur). Canlı hata bildiriminde veri `3K_Db_Canli`'den okunur; `3K_Db` geliştirme veritabanıdır, canlı yedeğiyle ezilmez. Canlı kopyadaki kişisel veri rapora/çıktıya yazılmaz.

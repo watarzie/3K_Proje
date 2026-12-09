@@ -95,7 +95,7 @@ public sealed class BarkodUrunAramaTests
     public async Task Rapor_BicimiDosyaAdiniVeIcerigiSecer_GecersizBicimReddedilir()
     {
         var servis = new SahteServis();
-        var handler = new BarkodUrunAramaQueryHandlers(servis);
+        var handler = new BarkodUrunAramaQueryHandlers(servis, SabitGorunurluk.Tumu);
 
         var pdf = await handler.Handle(new BarkodUrunAramaRaporuQuery { Barkod = " fc1/2 ", Format = "pdf" }, default);
         Assert.Matches(@"^BarkodArama_FC1_2_\d{8}_\d{6}\.pdf$", pdf.Value!.DosyaAdi);
@@ -121,7 +121,7 @@ public sealed class BarkodUrunAramaTests
                 EksikSatir = 7, EksikProjeSayisi = 7, ToplamEksik = 7
             }
         };
-        var handler = new BarkodUrunAramaQueryHandlers(servis);
+        var handler = new BarkodUrunAramaQueryHandlers(servis, SabitGorunurluk.Tumu);
 
         var sayfa = (await handler.Handle(new BarkodUrunAraQuery { Barkod = "FC1", Sayfa = 2, Boyut = 3, ProjeArama = "PA" }, default)).Value!;
         Assert.Equal(["PA-04", "PA-05", "PA-06"], sayfa.Satirlar.Select(x => x.ProjeNo));
@@ -183,7 +183,7 @@ public sealed class BarkodUrunAramaTests
             await using var okuma = new AppDbContext(options);
             IBarkodUrunAramaService servis = new BarkodUrunAramaService(okuma);
 
-            var eksikler = await servis.AraAsync(new("  fc1", YalnizEksikler: true, ProjeTipiId: null), default);
+            var eksikler = await servis.AraAsync(new("  fc1", YalnizEksikler: true, ProjeTipiId: null), ProjeGorunurlukKapsami.Tumu, default);
             Assert.Equal("FC1", eksikler.Barkod);
             Assert.Equal([("PA-A", "3, 10", 2, 6m, 4m), ("PA-A", "-", 1, 3m, 0m), ("PA-Y", "Y-1", (int?)null, 2m, 1m)],
                 eksikler.Satirlar.Select(s => (s.ProjeNo, s.SandikNo, s.SiraNo, s.Eksik, s.UcKGelen)));
@@ -194,23 +194,23 @@ public sealed class BarkodUrunAramaTests
                 eksikler.EksikProjeSayisi, eksikler.ToplamEksik, eksikler.Sinirli));
             Assert.StartsWith("Kablo Bağı", eksikler.Aciklama);
 
-            var tumu = await servis.AraAsync(new("FC1", YalnizEksikler: false, ProjeTipiId: null), default);
+            var tumu = await servis.AraAsync(new("FC1", YalnizEksikler: false, ProjeTipiId: null), ProjeGorunurlukKapsami.Tumu, default);
             Assert.Equal(["PA-A", "PA-A", "PA-Y", "PA-A-SAHA", "PA-B"], tumu.Satirlar.Select(s => s.ProjeNo));
             Assert.Equal(("7", 0m, "Sevk Edildi"), (tumu.Satirlar[4].SandikNo, tumu.Satirlar[4].Eksik, tumu.Satirlar[4].SevkDurumu));
             Assert.Equal("Sevk Edilmedi", tumu.Satirlar[0].SevkDurumu);
             // Proje tipi veritabanında süzülür; özet o tipin satırlarıdır.
-            var sahaSonucu = await servis.AraAsync(new("FC1", false, (int)ProjeTipi.Saha), default);
+            var sahaSonucu = await servis.AraAsync(new("FC1", false, (int)ProjeTipi.Saha), ProjeGorunurlukKapsami.Tumu, default);
             Assert.Equal(["PA-A-SAHA"], sahaSonucu.Satirlar.Select(s => s.ProjeNo));
             Assert.Equal((1, 1), (sahaSonucu.ToplamSatir, sahaSonucu.ProjeSayisi));
-            Assert.Empty((await servis.AraAsync(new("YOK-1", false, null), default)).Satirlar);
+            Assert.Empty((await servis.AraAsync(new("YOK-1", false, null), ProjeGorunurlukKapsami.Tumu, default)).Satirlar);
 
             // Proje no / müşteri süzgeci veritabanında; özet de süzülen projelerindir. Müşteri adında da aranır.
-            var projeSuzgeci = await servis.AraAsync(new("FC1", false, null, " pa-a "), default);
+            var projeSuzgeci = await servis.AraAsync(new("FC1", false, null, " pa-a "), ProjeGorunurlukKapsami.Tumu, default);
             Assert.Equal(["PA-A", "PA-A", "PA-A-SAHA"], projeSuzgeci.Satirlar.Select(s => s.ProjeNo));
             Assert.Equal((3, 2, " pa-a ".Trim()), (projeSuzgeci.ToplamSatir, projeSuzgeci.ProjeSayisi, projeSuzgeci.ProjeArama));
-            Assert.Equal(["PA-B", "PA-Y"], (await servis.AraAsync(new("FC1", false, null, "ge"), default)).Satirlar
+            Assert.Equal(["PA-B", "PA-Y"], (await servis.AraAsync(new("FC1", false, null, "ge"), ProjeGorunurlukKapsami.Tumu, default)).Satirlar
                 .Select(s => s.ProjeNo).Order());
-            var projeVeEksik = await servis.AraAsync(new("FC1", true, null, "PA-A"), default);
+            var projeVeEksik = await servis.AraAsync(new("FC1", true, null, "PA-A"), ProjeGorunurlukKapsami.Tumu, default);
             Assert.Equal((2, 3), (projeVeEksik.FiltreliSatir, projeVeEksik.ToplamSatir));
 
             // Ekran sayfası: satırlar kesilir, özet ve süzülen satır sayısı bütün sonucundur.
@@ -242,9 +242,12 @@ public sealed class BarkodUrunAramaTests
         public int? SonTip { get; private set; }
         public string? SonProjeArama { get; private set; }
         public BarkodUrunAramaSonucu? Sonuc { get; init; }
+        public ProjeGorunurlukKapsami? SonKapsam { get; private set; }
 
-        public Task<BarkodUrunAramaSonucu> AraAsync(BarkodUrunAramaKriteri kriter, CancellationToken cancellationToken)
+        public Task<BarkodUrunAramaSonucu> AraAsync(
+            BarkodUrunAramaKriteri kriter, ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken)
         {
+            SonKapsam = kapsam;
             (SonBarkod, SonYalnizEksik, SonTip, SonProjeArama) = (kriter.Barkod, kriter.YalnizEksikler, kriter.ProjeTipiId, kriter.ProjeArama);
             return Task.FromResult(Sonuc ?? new BarkodUrunAramaSonucu { Barkod = BarkodUrunAramaKurali.Normalize(kriter.Barkod)! });
         }

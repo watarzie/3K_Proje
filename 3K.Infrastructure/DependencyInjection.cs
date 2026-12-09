@@ -9,6 +9,7 @@ using _3K.Infrastructure.Services;
 using _3K.Infrastructure.Services.Cekiler;
 using _3K.Infrastructure.Services.Etiketler;
 using _3K.Infrastructure.Services.Finans;
+using _3K.Infrastructure.Services.GridNakliye;
 using _3K.Infrastructure.Services.Raporlar;
 using _3K.Infrastructure.Services.YuklemePlanlama;
 
@@ -24,6 +25,7 @@ public static class DependencyInjection
         services.AddFinansServices();
         services.AddRaporServices();
         services.AddYuklemePlanlamaServices();
+        services.AddGridNakliyeServices();
         services.AddCekiServices();
         services.AddBackgroundJobs();
 
@@ -41,6 +43,8 @@ public static class DependencyInjection
     private static void AddPersistence(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddScoped<SandikDurumOlayInterceptor>();
+        services.AddScoped<SandikKaliteOnayInterceptor>();
+        services.AddScoped<GridSevkKaydiInterceptor>();
         services.AddScoped<AuditInterceptor>();
         services.AddScoped<ProjectLockInterceptor>();
         services.AddDbContext<AppDbContext>((sp, options) =>
@@ -49,6 +53,10 @@ public static class DependencyInjection
                    .AddInterceptors(
                        // Olay interceptor'ı önce çalışır: eklediği olay kaydı denetim alanlarını da alır.
                        sp.GetRequiredService<SandikDurumOlayInterceptor>(),
+                       // İçeriği değişen sandıkları yakalar; onaylarını commit sonrası ayrı bağlantıda kapatır (iş transaction'ı onay tablosuna dokunmaz).
+                       sp.GetRequiredService<SandikKaliteOnayInterceptor>(),
+                       // Sevk kaydı ipuçlarını yakalar; kayıtlar commit sonrası ayrı bağlantıda uzlaştırılır.
+                       sp.GetRequiredService<GridSevkKaydiInterceptor>(),
                        sp.GetRequiredService<AuditInterceptor>(),
                        sp.GetRequiredService<ProjectLockInterceptor>()));
 
@@ -72,6 +80,7 @@ public static class DependencyInjection
         services.AddScoped<IStokService, StokService>();
         services.AddScoped<IHareketService, HareketService>();
         services.AddScoped<IGridHareketOkuyucu, GridHareketOkuyucu>();
+        services.AddScoped<IUcKHareketOkuyucu, UcKHareketOkuyucu>();
         services.AddScoped<IArsivService, ArsivService>();
         services.AddScoped<IMailService, MailService>();
         services.AddScoped<IAuthService, AuthService>();
@@ -80,6 +89,8 @@ public static class DependencyInjection
         services.AddScoped<ILookupService, LookupService>();
         services.AddScoped<IRolService, RolService>();
         services.AddScoped<IAmbalajFormIslemKilidi, AmbalajFormIslemKilidi>();
+        services.AddScoped<ISandikKaliteOnayKilidi, SandikKaliteOnayKilidi>();
+        services.AddScoped<IGridSandikKapanisKilidi, GridSandikKapanisKilidi>();
         services.AddScoped<IRolAtamaService, RolAtamaService>();
         services.AddScoped<IOnayYetkiService, OnayYetkiService>();
         services.AddScoped<IProjectLockService, ProjectLockService>();
@@ -129,6 +140,13 @@ public static class DependencyInjection
         services.AddScoped<CekiRevizyonSorgulari>();
         services.AddScoped<CekiRevizyonOnizleyici>();
         services.AddScoped<CekiRevizyonUygulayici>();
+        // Proje müdürü = kullanıcı (Madde 2): çeki yüklemesi adı kullanıcıyla eşler, elle atama yazılışı hatırlar;
+        // görünürlük kapsamı istek içinde bir kez okunur (scoped önbellek).
+        services.AddScoped<IProjeMuduruService, ProjeMuduruService>();
+        // Süreç genelinde tek tarama/uygulama (Y-20): kilit tekil olmalıdır.
+        services.AddSingleton<ProjeMuduruGecmisDoldurmaKilidi>();
+        services.AddScoped<IProjeMuduruGecmisDoldurmaService, ProjeMuduruGecmisDoldurmaService>();
+        services.AddScoped<IProjeGorunurlukService, ProjeGorunurlukService>();
         services.AddScoped<ICekiYuklemeService, CekiYuklemeService>();
         services.AddScoped<ICekiRevizyonService, CekiRevizyonService>();
         services.AddScoped<ICekiSorguService, CekiSorguService>();
@@ -141,6 +159,7 @@ public static class DependencyInjection
         services.AddScoped<IBarkodUrunAramaService, BarkodUrunAramaService>();
         services.AddScoped<IBarkodEtiketService, BarkodEtiketService>();
         services.AddScoped<ISandikDurumIstatistikService, SandikDurumIstatistikService>();
+        services.AddScoped<IGunlukSandikTakibiService, GunlukSandikTakibiService>();
         services.AddScoped<IDepoSandikRaporService, DepoSandikRaporService>();
         services.AddScoped<IEksikUrunlerRaporService, EksikUrunlerRaporService>();
         services.AddScoped<IGerceklesenCekiListesiRaporService, GerceklesenCekiListesiRaporService>();
@@ -149,6 +168,7 @@ public static class DependencyInjection
         services.AddScoped<IStokRaporService, StokRaporService>();
         services.AddScoped<ITalepFormuRaporService, TalepFormuRaporService>();
         services.AddScoped<IUcKSandikDurumRaporService, UcKSandikDurumRaporService>();
+        services.AddScoped<ISandikMalzemeRaporService, SandikMalzemeRaporService>();
     }
 
     /// <summary>Yükleme Simülasyonu ve Araç Planlama: plan ve ekipman kitaplığı.</summary>
@@ -158,6 +178,26 @@ public static class DependencyInjection
         services.AddScoped<IYuklemeOturumuService, YuklemePlaniService>();
         services.AddScoped<IEkipmanKitapligiService, EkipmanKitapligiService>();
         services.AddSingleton<IYuklemePlaniRaporOlusturucu, YuklemePlaniPdfOlusturucu>();
+    }
+
+    /// <summary>
+    /// Grid Nakliye: araç ve şoför tanımları. Kimlik koruyucu durumsuzdur ve Data Protection sağlayıcısı gibi tek örnektir;
+    /// sağlayıcıyı (anahtar halkasını) API katmanı kaydeder.
+    /// </summary>
+    private static void AddGridNakliyeServices(this IServiceCollection services)
+    {
+        services.AddSingleton<ISoforKimlikKoruyucu, SoforKimlikKoruyucu>();
+        services.AddScoped<IAracService, AracService>();
+        services.AddScoped<ISoforService, SoforService>();
+        services.AddScoped<IGridSeferService, GridSeferService>();
+        services.AddScoped<IGridIrsaliyeKayitService, GridIrsaliyeKayitService>();
+        services.AddScoped<IGridSeferRaporService, GridSeferRaporService>();
+        services.AddScoped<IGridSeferRaporDosyaService, GridSeferRaporDosyaService>();
+        services.AddScoped<IGridSatirSeferOkuyucu, GridSatirSeferOkuyucu>();
+        services.AddScoped<IGridSevkKaydiKapatici, GridSevkKaydiKapatici>();
+        // Sevk bağlamının durumu ayrı kayıttır: kayıt interceptor'ı DbContext'e bağımlı servisleri almadan okur.
+        services.AddScoped<GridSevkBaglamDurumu>();
+        services.AddScoped<IGridSevkBaglami, GridSevkBaglami>();
     }
 
     private static void AddBackgroundJobs(this IServiceCollection services)

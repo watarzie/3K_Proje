@@ -284,6 +284,134 @@ internal static class SandikModelBuilderExtensions
                 .OnDelete(DeleteBehavior.Restrict);
         });
 
+        modelBuilder.Entity<SandikKaliteOnayi>(e =>
+        {
+            e.ToTable("SandikKaliteOnaylari", table =>
+            {
+                table.HasCheckConstraint("CK_SandikKaliteOnaylari_KaldirmaTuruId", "\"KaldirmaTuruId\" IN (1, 2, 3, 4)");
+                // Kapalı kayıt türünü, açık kayıt hiçbir kaldırma bilgisini taşımaz.
+                table.HasCheckConstraint("CK_SandikKaliteOnaylari_Kaldirma_Birlikte",
+                    "(\"KaldirmaTarihi\" IS NULL) = (\"KaldirmaTuruId\" IS NULL)");
+            });
+            e.Property(p => p.SandikNo).IsRequired();
+            e.Property(p => p.KaldirmaGerekcesi).HasMaxLength(SandikKaliteOnayKurali.GerekceEnFazlaUzunluk);
+            e.HasIndex(p => p.ProjeId);
+            // Bir sandıkta aynı anda tek açık onay olur; eşzamanlı ikinci onay benzersiz indekse takılır. Aynı kolonda iki
+            // indeks olduğu için ikisi de adla tanımlanır.
+            e.HasIndex(p => p.SandikId, "IX_SandikKaliteOnaylari_SandikId_Aktif")
+                .IsUnique()
+                .HasFilter("\"KaldirmaTarihi\" IS NULL");
+            // Filtresiz: sandık silinince SET NULL bütün (kapalı dahil) kayıtları bu indeksle bulur.
+            e.HasIndex(p => p.SandikId, "IX_SandikKaliteOnaylari_SandikId");
+            // Günlük Sandık Takibi (C-22) "onay alan" listesi ve sayacı onay tarihine göre gün aralığında arar.
+            e.HasIndex(p => p.OnayTarihi, "IX_SandikKaliteOnaylari_OnayTarihi");
+
+            e.HasOne(p => p.Proje)
+                .WithMany()
+                .HasForeignKey(p => p.ProjeId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            e.HasOne(p => p.Sandik)
+                .WithMany()
+                .HasForeignKey(p => p.SandikId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            e.HasOne(p => p.OnaylayanKullanici)
+                .WithMany()
+                .HasForeignKey(p => p.OnaylayanKullaniciId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<KaliteKontrolMaddeTanimi>(e =>
+        {
+            e.ToTable("KaliteKontrolMaddeTanimlari", table =>
+            {
+                table.HasCheckConstraint("CK_KaliteKontrolMaddeTanimlari_Sira", "\"Sira\" >= 1");
+                table.HasCheckConstraint("CK_KaliteKontrolMaddeTanimlari_Baslik", "btrim(\"Baslik\") <> ''");
+            });
+            e.Property(p => p.Baslik).IsRequired().HasMaxLength(KaliteMaddeTanimKurali.BaslikEnFazlaUzunluk);
+            e.Property(p => p.Aciklama).HasMaxLength(KaliteMaddeTanimKurali.AciklamaEnFazlaUzunluk);
+            // Npgsql, uint + IsRowVersion eşleşmesini PostgreSQL xmin sistem kolonuna map eder (fiziksel kolon yok).
+            e.Property(p => p.Version).IsRowVersion();
+        });
+
+        modelBuilder.Entity<SandikKaliteKontrolMaddesi>(e =>
+        {
+            e.ToTable("SandikKaliteKontrolMaddeleri", table =>
+            {
+                // 5 = sonuç değişti (C-21): yalnız madde kayıtlarında; onay kaydı 1–4 kalır.
+                table.HasCheckConstraint("CK_SandikKaliteKontrolMaddeleri_KaldirmaTuruId", "\"KaldirmaTuruId\" IN (1, 2, 3, 4, 5)");
+                table.HasCheckConstraint("CK_SandikKaliteKontrolMaddeleri_Sonuc", "\"Sonuc\" IN (1, 2)");
+                // Uygunsuzluk açıklaması yalnız ve her zaman Uygun değil (2) sonucunda vardır.
+                table.HasCheckConstraint("CK_SandikKaliteKontrolMaddeleri_Uygunsuzluk_Aciklama",
+                    "(\"Sonuc\" = 2) = (\"UygunsuzlukAciklamasi\" IS NOT NULL)");
+                // Kapalı kayıt türünü, açık kayıt hiçbir kaldırma bilgisini taşımaz (kalite onayıyla aynı).
+                table.HasCheckConstraint("CK_SandikKaliteKontrolMaddeleri_Kaldirma_Birlikte",
+                    "(\"KaldirmaTarihi\" IS NULL) = (\"KaldirmaTuruId\" IS NULL)");
+            });
+            e.Property(p => p.MaddeBasligi).IsRequired().HasMaxLength(KaliteMaddeTanimKurali.BaslikEnFazlaUzunluk);
+            // Betik 50 kolonu "DEFAULT 1" ile ekler; eski kayıtlar (yalnız işaret vardı) Uygun sayılır.
+            e.Property(p => p.Sonuc).HasConversion<short>().HasDefaultValue(SandikKaliteMaddeSonucu.Uygun);
+            e.Property(p => p.UygunsuzlukAciklamasi).HasMaxLength(SandikKaliteMaddeKurali.UygunsuzlukAciklamasiEnFazla);
+            e.Property(p => p.KaldirmaGerekcesi).HasMaxLength(SandikKaliteOnayKurali.GerekceEnFazlaUzunluk);
+            // Bir sandıkta her maddenin aynı anda tek açık kaydı olur; eşzamanlı ikinci işaret benzersiz indekse takılır.
+            // Aynı kolonlarda filtresiz indeks de olduğu için ikisi de adla tanımlanır.
+            e.HasIndex(p => new { p.SandikId, p.MaddeTanimId }, "IX_SandikKaliteKontrolMaddeleri_SandikId_MaddeTanimId_Aktif")
+                .IsUnique()
+                .HasFilter("\"KaldirmaTarihi\" IS NULL");
+            // Filtresiz: sandık silinince CASCADE kapalı kayıtları da bu indeksle bulur.
+            e.HasIndex(p => p.SandikId, "IX_SandikKaliteKontrolMaddeleri_SandikId");
+            e.HasIndex(p => p.IsaretleyenKullaniciId);
+            // Npgsql, uint + IsRowVersion eşleşmesini PostgreSQL xmin sistem kolonuna map eder (fiziksel kolon yok).
+            e.Property(p => p.Version).IsRowVersion();
+
+            // Sandığın kendi alt kayıtlarıdır (malzeme satırları gibi): sandık silinince kayıtları da silinir.
+            e.HasOne(p => p.Sandik)
+                .WithMany()
+                .HasForeignKey(p => p.SandikId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            e.HasOne(p => p.IsaretleyenKullanici)
+                .WithMany()
+                .HasForeignKey(p => p.IsaretleyenKullaniciId)
+                // Varsayılan ad PostgreSQL'in 63 karakter sınırını aşar (kırpılınca betikle eşleşmez); kısa ad açıkça verilir.
+                .HasConstraintName("FK_SandikKaliteKontrolMaddeleri_Kullanicilar_Isaretleyen")
+                .OnDelete(DeleteBehavior.Restrict);
+
+            // Tanım silinmez (pasifleşir); işaret geçmişi tanıma bağlı kalır. Varsayılan ad 63 karakteri aşar.
+            e.HasOne(p => p.MaddeTanimi)
+                .WithMany()
+                .HasForeignKey(p => p.MaddeTanimId)
+                .HasConstraintName("FK_SandikKaliteKontrolMaddeleri_MaddeTanimlari")
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<SandikMalzemeKullanimi>(e =>
+        {
+            e.ToTable("SandikMalzemeKullanimlari", table =>
+            {
+                table.HasCheckConstraint("CK_SandikMalzemeKullanimlari_Miktar", "\"Miktar\" > 0");
+                table.HasCheckConstraint("CK_SandikMalzemeKullanimlari_MalzemeAdi", "btrim(\"MalzemeAdi\") <> ''");
+            });
+            e.Property(p => p.MalzemeAdi).HasMaxLength(SandikMalzemeKurali.AdEnFazlaUzunluk).IsRequired();
+            e.Property(p => p.Aciklama).HasMaxLength(SandikMalzemeKurali.AciklamaEnFazlaUzunluk);
+            e.Property(p => p.Miktar).HasPrecision(18, 4);
+            // Sandığın listesi bu indeksle okunur ve kalite onayı da sandığın satırlarını bu indeksle okur.
+            e.HasIndex(p => p.SandikId);
+            e.HasIndex(p => p.BirimId);
+
+            // Sandığın kendi alt satırlarıdır (SandikIcerik gibi): sandık silinince satırları da silinir.
+            e.HasOne(p => p.Sandik)
+                .WithMany()
+                .HasForeignKey(p => p.SandikId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            e.HasOne(p => p.BirimLookup)
+                .WithMany()
+                .HasForeignKey(p => p.BirimId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
         // Sandik (1) - SandikIcerik (1..*)
         modelBuilder.Entity<Sandik>()
             .HasMany(s => s.SandikIcerikleri)

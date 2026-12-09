@@ -117,7 +117,7 @@ public sealed class AmbalajKaynakTazelemeTests
     /// değerlerini göremez.
     /// </summary>
     [Fact]
-    public async Task TazelemeGecmisi_OlcuVeM3IzniOlmayandaDegerGizlenir()
+    public async Task TazelemeGecmisi_OlcuVeM3DegisiklikleriMaskesizGorunur()
     {
         var o = await Ortam.UretimdeAsync();
         o.Uow.Repo<Kullanici>().Rows.Add(new Kullanici { Id = 7, AdSoyad = "Planlama" });
@@ -126,17 +126,11 @@ public sealed class AmbalajKaynakTazelemeTests
         static IEnumerable<string> TazelemeAlanlari(IReadOnlyList<AmbalajKayitGecmisiDto> gecmis) =>
             gecmis.Single(x => x.Islem == TazelemeIslemi).Degisiklikler.Select(d => d.Alan);
 
-        var tum = (await new GetAmbalajKayitGecmisiQueryHandler(o.Uow, o.Roller, o.User)
+        // Alan maskesi yoktur: geçmişi gören, ölçü ve m³ değişikliklerini de görür.
+        var tum = (await new GetAmbalajKayitGecmisiQueryHandler(o.Uow, OrtakRoller.TumIzinler(), new OrtakUser())
             .Handle(new() { KayitId = o.Kayit.Id }, default)).Value!;
         Assert.Contains("En (mm)", TazelemeAlanlari(tum));
         Assert.Contains(TazelemeAlanlari(tum), alan => alan.Contains("m³", StringComparison.Ordinal));
-
-        var olcusuz = OrtakRoller.Haric(YetkiKodlari.Ambalaj.OlcuGoruntule, YetkiKodlari.Ambalaj.M3Goruntule);
-        var kisitli = (await new GetAmbalajKayitGecmisiQueryHandler(o.Uow, olcusuz, o.User)
-            .Handle(new() { KayitId = o.Kayit.Id }, default)).Value!;
-        var kisitliAlanlar = kisitli.Where(x => x.Islem == TazelemeIslemi).SelectMany(x => x.Degisiklikler).Select(d => d.Alan).ToList();
-        Assert.DoesNotContain("En (mm)", kisitliAlanlar);
-        Assert.DoesNotContain(kisitliAlanlar, alan => alan.Contains("m³", StringComparison.Ordinal));
     }
 
     /// <summary>Kuyruk henüz işlemediyse ilk form da sandıktaki son ölçüyle oluşur.</summary>
@@ -274,7 +268,7 @@ public sealed class AmbalajKaynakTazelemeTests
             }, default);
 
         public Task<Result<AmbalajFormSurumuDto>> FormAsync(bool yenidenOlustur) =>
-            new AmbalajFormOlusturCommandHandler(Uow, User, Roller, Finans).Handle(new AmbalajFormOlusturCommand
+            new AmbalajFormOlusturCommandHandler(Uow, User, Finans).Handle(new AmbalajFormOlusturCommand
             {
                 ProjeId = 10, KayitIdleri = [Kayit.Id], YenidenOlustur = yenidenOlustur, IdempotencyAnahtari = Guid.NewGuid()
             }, default);

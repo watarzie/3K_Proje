@@ -12,15 +12,18 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
     public class DashboardOzetQueryHandler : IRequestHandler<DashboardOzetQuery, Result<DashboardOzetDto>>
     {
         private readonly IDashboardStatsProvider _statsProvider;
+        private readonly IProjeGorunurlukService _gorunurluk;
 
-        public DashboardOzetQueryHandler(IDashboardStatsProvider statsProvider)
+        public DashboardOzetQueryHandler(IDashboardStatsProvider statsProvider, IProjeGorunurlukService gorunurluk)
         {
             _statsProvider = statsProvider;
+            _gorunurluk = gorunurluk;
         }
 
         public async Task<Result<DashboardOzetDto>> Handle(DashboardOzetQuery request, CancellationToken cancellationToken)
         {
-            var stats = await _statsProvider.GetOzetStatsAsync(cancellationToken);
+            // Y-21: özet sayıların hepsi görünen projelerden.
+            var stats = await _statsProvider.GetOzetStatsAsync(await _gorunurluk.KapsamAsync(cancellationToken), cancellationToken);
 
             var ozet = new DashboardOzetDto
             {
@@ -101,15 +104,18 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
         private readonly IProjeRepository _projeRepository;
         private readonly ILookupCacheService _lookupCache;
         private readonly ISahaTamamlamaService _sahaTamamlamaService;
+        private readonly IProjeGorunurlukService _gorunurluk;
 
         public DashboardProjelerQueryHandler(
             IProjeRepository projeRepository,
             ILookupCacheService lookupCache,
-            ISahaTamamlamaService sahaTamamlamaService)
+            ISahaTamamlamaService sahaTamamlamaService,
+            IProjeGorunurlukService gorunurluk)
         {
             _projeRepository = projeRepository;
             _lookupCache = lookupCache;
             _sahaTamamlamaService = sahaTamamlamaService;
+            _gorunurluk = gorunurluk;
         }
 
         public async Task<Result<DashboardPagedResultDto<DashboardProjeItemDto>>> Handle(DashboardProjelerQuery request, CancellationToken cancellationToken)
@@ -120,8 +126,10 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
                 request.ProjeTipiId,
                 searchTerm: null,
                 isSevkEdilen: null,
+                projeMuduruKullaniciId: null,
                 page,
                 pageSize,
+                await _gorunurluk.KapsamAsync(cancellationToken),
                 cancellationToken);
             var normalKaynakSatirIds = projeler
                 .Where(p => p.ProjeTipiId == (int)ProjeTipi.Normal)
@@ -166,19 +174,24 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
         private readonly IUnitOfWork _unitOfWork;
         private readonly ISahaTamamlamaService _sahaTamamlamaService;
 
+        private readonly IProjeGorunurlukService _gorunurluk;
+
         public DashboardKritikEksiklerQueryHandler(
             IUnitOfWork unitOfWork,
-            ISahaTamamlamaService sahaTamamlamaService)
+            ISahaTamamlamaService sahaTamamlamaService,
+            IProjeGorunurlukService gorunurluk)
         {
             _unitOfWork = unitOfWork;
             _sahaTamamlamaService = sahaTamamlamaService;
+            _gorunurluk = gorunurluk;
         }
 
         public async Task<Result<DashboardPagedResultDto<DashboardKritikProjeDto>>> Handle(DashboardKritikEksiklerQuery request, CancellationToken cancellationToken)
         {
             var page = Math.Max(request.Page, 1);
             var pageSize = Math.Clamp(request.PageSize, 1, 100);
-            var ranked = (await DashboardRankHelpers.BuildRankRowsAsync(_unitOfWork, _sahaTamamlamaService, cancellationToken))
+            var ranked = (await DashboardRankHelpers.BuildRankRowsAsync(
+                    _unitOfWork, _sahaTamamlamaService, await _gorunurluk.KapsamAsync(cancellationToken), cancellationToken))
                 .Select(r => new DashboardKritikProjeDto
                 {
                     ProjeNo = r.ProjeNo,
@@ -197,19 +210,24 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
         private readonly IUnitOfWork _unitOfWork;
         private readonly ISahaTamamlamaService _sahaTamamlamaService;
 
+        private readonly IProjeGorunurlukService _gorunurluk;
+
         public DashboardEksikSiralamaQueryHandler(
             IUnitOfWork unitOfWork,
-            ISahaTamamlamaService sahaTamamlamaService)
+            ISahaTamamlamaService sahaTamamlamaService,
+            IProjeGorunurlukService gorunurluk)
         {
             _unitOfWork = unitOfWork;
             _sahaTamamlamaService = sahaTamamlamaService;
+            _gorunurluk = gorunurluk;
         }
 
         public async Task<Result<DashboardPagedResultDto<DashboardEksikSiralamaDto>>> Handle(DashboardEksikSiralamaQuery request, CancellationToken cancellationToken)
         {
             var page = Math.Max(request.Page, 1);
             var pageSize = Math.Clamp(request.PageSize, 1, 100);
-            var ranked = (await DashboardRankHelpers.BuildRankRowsAsync(_unitOfWork, _sahaTamamlamaService, cancellationToken))
+            var ranked = (await DashboardRankHelpers.BuildRankRowsAsync(
+                    _unitOfWork, _sahaTamamlamaService, await _gorunurluk.KapsamAsync(cancellationToken), cancellationToken))
                 .Select(r => new DashboardEksikSiralamaDto
                 {
                     ProjeNo = r.ProjeNo,
@@ -228,19 +246,24 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
         private readonly IUnitOfWork _unitOfWork;
         private readonly ILookupCacheService _lookupCache;
 
+        private readonly IProjeGorunurlukService _gorunurluk;
+
         public DashboardSahayaAktarilanSandiklarQueryHandler(
             IUnitOfWork unitOfWork,
-            ILookupCacheService lookupCache)
+            ILookupCacheService lookupCache,
+            IProjeGorunurlukService gorunurluk)
         {
             _unitOfWork = unitOfWork;
             _lookupCache = lookupCache;
+            _gorunurluk = gorunurluk;
         }
 
-        public Task<Result<DashboardPagedResultDto<DashboardSahayaAktarilanSandikDto>>> Handle(
+        public async Task<Result<DashboardPagedResultDto<DashboardSahayaAktarilanSandikDto>>> Handle(
             DashboardSahayaAktarilanSandiklarQuery request,
             CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var kapsam = await _gorunurluk.KapsamAsync(cancellationToken);
 
             var page = Math.Max(request.Page, 1);
             var pageSize = Math.Clamp(request.PageSize, 1, 100);
@@ -251,7 +274,10 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
                     k.KaynakSandikId.HasValue &&
                     k.SahaSandikId.HasValue &&
                     k.DurumId != (int)SahaAktarimDurum.GeriAlindi &&
-                    k.DurumId != (int)SahaAktarimDurum.Iptal);
+                    k.DurumId != (int)SahaAktarimDurum.Iptal)
+                // Y-21: satır iki proje numarasını birden gösterir; kaynak ve saha projesi birlikte görünür olmalı.
+                .ProjesiGorunenler(kapsam, k => k.KaynakProje)
+                .ProjesiGorunenler(kapsam, k => k.SahaProje);
 
             if (request.ProjeId.HasValue)
             {
@@ -353,7 +379,7 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
                 })
                 .ToList();
 
-            return Task.FromResult(Result<DashboardPagedResultDto<DashboardSahayaAktarilanSandikDto>>.Success(
+            return Result<DashboardPagedResultDto<DashboardSahayaAktarilanSandikDto>>.Success(
                 new DashboardPagedResultDto<DashboardSahayaAktarilanSandikDto>
                 {
                     Items = items,
@@ -361,7 +387,7 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
                     Page = page,
                     PageSize = pageSize,
                     HasMore = page * pageSize < totalCount
-                }));
+                });
         }
 
         private static string GetSahaAktarimDurumMetni(int durumId)
@@ -384,16 +410,20 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
     {
         private readonly IUnitOfWork _unitOfWork;
 
-        public DashboardProjeFilterOptionsQueryHandler(IUnitOfWork unitOfWork)
+        private readonly IProjeGorunurlukService _gorunurluk;
+
+        public DashboardProjeFilterOptionsQueryHandler(IUnitOfWork unitOfWork, IProjeGorunurlukService gorunurluk)
         {
             _unitOfWork = unitOfWork;
+            _gorunurluk = gorunurluk;
         }
 
-        public Task<Result<List<DashboardProjeFilterOptionDto>>> Handle(
+        public async Task<Result<List<DashboardProjeFilterOptionDto>>> Handle(
             DashboardProjeFilterOptionsQuery request,
             CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var kapsam = await _gorunurluk.KapsamAsync(cancellationToken);
 
             var take = Math.Clamp(request.Take, 1, 50);
             var searchTerm = request.SearchTerm?.Trim().ToLower();
@@ -406,7 +436,10 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
                     .Where(k =>
                         k.AktarimTipiId == (int)SahaAktarimTipi.SandikBazli &&
                         k.DurumId != (int)SahaAktarimDurum.GeriAlindi &&
-                        k.DurumId != (int)SahaAktarimDurum.Iptal);
+                        k.DurumId != (int)SahaAktarimDurum.Iptal)
+                    // Y-21: sahaya aktarılan sandıklar listesiyle aynı kural (kaynak ve saha birlikte görünür).
+                    .ProjesiGorunenler(kapsam, k => k.KaynakProje)
+                    .ProjesiGorunenler(kapsam, k => k.SahaProje);
 
                 var kaynakProjeler = aktarimlar.Select(k => new DashboardProjeFilterOptionRow
                 {
@@ -429,6 +462,7 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
             {
                 query = _unitOfWork.GetRepository<Proje>()
                     .Queryable()
+                    .Gorunenler(kapsam)
                     .Select(p => new DashboardProjeFilterOptionRow
                     {
                         Id = p.Id,
@@ -460,7 +494,7 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
                 })
                 .ToList();
 
-            return Task.FromResult(Result<List<DashboardProjeFilterOptionDto>>.Success(options));
+            return Result<List<DashboardProjeFilterOptionDto>>.Success(options);
         }
     }
 
@@ -623,13 +657,16 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
         public static async Task<IReadOnlyList<DashboardRankRow>> BuildRankRowsAsync(
             IUnitOfWork unitOfWork,
             ISahaTamamlamaService sahaTamamlamaService,
+            ProjeGorunurlukKapsami kapsam,
             CancellationToken cancellationToken)
         {
             var tamamlananSahaYedekIcerikleri = unitOfWork.GetRepository<SandikIcerik>()
                 .Queryable()
                 .Where(SahaYedekUrunTamamlanmaHelper.TamamlandiKosulu);
+            // Y-21: sıralama yalnız görünen projelerden (satır kümesi süzülünce sayfa ve toplam da süzülür).
             var projeRows = unitOfWork.GetRepository<Proje>()
                 .Queryable()
+                .Gorunenler(kapsam)
                 .Select(p => new DashboardRankSourceRow
                 {
                     ProjeId = p.Id,
@@ -649,6 +686,7 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
 
             var normalSatirRows = unitOfWork.GetRepository<CekiSatiri>()
                 .Queryable()
+                .Gorunenler(kapsam)
                 .Where(cs => cs.Ceki.Proje.ProjeTipiId == (int)ProjeTipi.Normal && !cs.KaynakCekiSatiriId.HasValue)
                 .Select(cs => new DashboardRankCekiSatiriRow
                 {

@@ -57,6 +57,11 @@ public sealed record AmbalajPlanlamaProjeleriSayfasiDto
     public AmbalajPlanlamaProjeFiltreOzetiDto? FilteredSummary { get; init; }
 }
 
+/// <summary>
+/// Projenin üretim planı. <see cref="IcSandiklar"/>: Özel Sandıklar'da kayıtlı, iptal edilmemiş iç sandıklar (üst
+/// sandığın satırı altında gösterilir; <see cref="AmbalajBagimsizSandikDto.UstKaynakSandikId"/> plan kalemindeki
+/// <see cref="AmbalajPlanlamaKalemDto.KaynakSandikId"/> ile eşleşir). Plan kalemi ve form seçimi değildir.
+/// </summary>
 public sealed record AmbalajPlanlamaPlanDto(
     int ProjeId,
     string ProjeNo,
@@ -76,7 +81,8 @@ public sealed record AmbalajPlanlamaPlanDto(
     int GenelUretimDurumu = 1,
     int GerekliSandikAdedi = 0,
     int TamamlananSandikAdedi = 0,
-    IReadOnlyList<AmbalajGrupSandikAdediDto>? GerekliSandikKirilimi = null);
+    IReadOnlyList<AmbalajGrupSandikAdediDto>? GerekliSandikKirilimi = null,
+    IReadOnlyList<AmbalajBagimsizSandikDto>? IcSandiklar = null);
 
 public sealed record AmbalajPlanlamaKalemDto(
     int Id,

@@ -360,6 +360,92 @@ public class OtomatikSahayaAktarCommandTests
         Assert.Equal(once, k.Sayilar());
     }
 
+    /// <summary>
+    /// S-28: tek kaynaktan açılan saha projesi kaynağın müdür kullanıcısını ve ham ad izini devralır; devralma bir atama
+    /// olarak sahanın hareket geçmişine yazılır (kaynak "saha kaynak projesi").
+    /// </summary>
+    [Fact]
+    public async Task TekKaynakliYeniSaha_KaynaginProjeMudurunuDevralir_AtamaHareketiYazar()
+    {
+        var k = new Kurgu();
+        var ana = k.Uow.Repo<Proje>().Rows.Single(p => p.Id == AnaProjeId);
+        ana.ProjeMuduruKullaniciId = 9;
+        ana.ProjeMuduru = "Deneme Müdür";
+        k.Uow.Repo<Kullanici>().Rows.Add(new Kullanici { Id = 9, AdSoyad = "Deneme Kullanıcı" });
+
+        var onizleme = await k.OnizleAsync();
+        var sonuc = await k.UygulaAsync(onizleme.PlanOzeti);
+
+        Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
+        var saha = Assert.Single(k.Uow.Repo<Proje>().Rows, p => p.ProjeTipiId == (int)ProjeTipi.Saha);
+        Assert.Equal((9, "Deneme Müdür"), (saha.ProjeMuduruKullaniciId!.Value, saha.ProjeMuduru));
+        var atama = Assert.Single(k.Hareket.Rows, h => h.Islem == ProjeMuduruHareketi.AtandiIslemi);
+        Assert.Equal((saha.Id, "Yok", "Deneme Kullanıcı", "Proje müdürü atandı: kullanıcı #9; saha kaynak projesi."),
+            (atama.ProjeId, atama.EskiDeger, atama.YeniDeger, atama.Aciklama));
+    }
+
+    /// <summary>S-28: birden çok kaynak projenin eksiklerinden açılan saha projesi müdürsüzdür (kaynaklardan biri seçilmez).</summary>
+    [Fact]
+    public async Task CokKaynakliYeniSaha_MudursuzAcilir()
+    {
+        const int R5 = 105;
+        var k = new Kurgu();
+        var ana = k.Uow.Repo<Proje>().Rows.Single(p => p.Id == AnaProjeId);
+        ana.ProjeMuduruKullaniciId = 9;
+        ana.ProjeMuduru = "Deneme Müdür";
+        k.Uow.Repo<Proje>().Rows.Add(new Proje
+        {
+            Id = 3,
+            ProjeNo = "PA724-01",
+            Musteri = "Müşteri",
+            ProjeTipiId = (int)ProjeTipi.Normal,
+            DurumId = (int)ProjeDurum.EksikSevkEdildi,
+            ProjeMuduruKullaniciId = 11,
+            ProjeMuduru = "Başka Müdür"
+        });
+        k.Uow.Repo<Ceki>().Rows.Add(new Ceki { Id = 2, ProjeId = 3, CekiTipiId = (int)CekiTipi.Normal });
+        k.Uow.Repo<Sandik>().Rows.Add(new Sandik { Id = 31, ProjeId = 3, SandikNo = "2", Ad = "Sandık 2", DurumId = (int)SandikDurum.Sevkedildi });
+        k.Uow.Repo<CekiSatiri>().Rows.Add(new CekiSatiri
+        {
+            Id = R5,
+            CekiId = 2,
+            SiraNo = 1,
+            Aciklama = "Ürün 105",
+            BarkodNo = "B105",
+            IstenenAdet = 4,
+            GelenMiktar = 1,
+            GridDurumuId = (int)GridDurum.TamGeldi,
+            GridSevkDurumuId = (int)GridSevkDurum.SevkEdilmedi,
+            UcKDurumuId = (int)UcKDurum.EksikGeldi,
+            UcKKarsilamaTipiId = (int)UcKDurum.Bekliyor
+        });
+        k.Uow.Repo<SandikIcerik>().Rows.Add(new SandikIcerik { Id = 205, SandikId = 31, CekiSatiriId = R5, TahsisMiktari = 4, KonulanAdet = 1 });
+        var handler = new EksiklerdenSahaProjesiOlusturCommandHandler(k.Uow, k.Hareket, new LookupStub(), new OrtakUser(), k.Saha);
+
+        var sonuc = await handler.Handle(new EksiklerdenSahaProjesiOlusturCommand
+        {
+            KaynakProjeId = AnaProjeId,
+            Sandiklar =
+            [
+                new EksikSahaSandikDto
+                {
+                    SandikNo = "5",
+                    Urunler =
+                    [
+                        new EksikSahaUrunDto { CekiSatiriId = Kurgu.R2, KaynakSandikId = Sevkli2, Miktar = 1 },
+                        new EksikSahaUrunDto { CekiSatiriId = R5, KaynakSandikId = 31, Miktar = 1 }
+                    ]
+                }
+            ]
+        }, CancellationToken.None);
+
+        Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
+        var saha = Assert.Single(k.Uow.Repo<Proje>().Rows, p => p.ProjeTipiId == (int)ProjeTipi.Saha);
+        Assert.Equal(((int?)null, (string?)null), (saha.ProjeMuduruKullaniciId, saha.ProjeMuduru));
+        Assert.Equal((9, 11), (ana.ProjeMuduruKullaniciId!.Value, k.Uow.Repo<Proje>().Rows.Single(p => p.Id == 3).ProjeMuduruKullaniciId!.Value));
+        Assert.DoesNotContain(k.Hareket.Rows, h => h.Islem == ProjeMuduruHareketi.AtandiIslemi);
+    }
+
     private static string PlanMetni(OtomatikSahaAktarimOnizlemeDto o) =>
         string.Join(";", o.Sandiklar.Select(s => $"S{s.KaynakSandikId}:{s.ToplamAdet}")) + "|" +
         string.Join(";", (o.EksiklerSandigi?.Urunler ?? []).Select(u => $"E{u.CekiSatiriId}:{u.Miktar}"));

@@ -15,6 +15,23 @@ namespace _3K.Core.Models
         public bool UygulanabilirMi { get; set; }
         public string Mesaj { get; set; } = string.Empty;
         public List<string> Uyarilar { get; set; } = new();
+
+        /// <summary>
+        /// Revizyon dosyasının "ÇEKİ LİSTESİ" sayfasındaki proje müdürü (görünen ad); yoksa boş. Yalnız bilgidir (K-066):
+        /// revizyon projenin müdürünü değiştirmez. Bütünlük özetine (<see cref="Helpers.CekiRevizyonOnizlemeButunlugu"/>)
+        /// girmez; ön izleme ile onay arasında müdürün elle değişmesi onaylanan satır değişikliklerini geçersiz kılmaz.
+        /// </summary>
+        public string? CekidekiProjeMuduru { get; set; }
+
+        /// <summary>Projenin atanmış müdürünün (kullanıcı) adı soyadı; müdürsüz projede boş (bilgi, K-066).</summary>
+        public string? KayitliProjeMuduru { get; set; }
+
+        /// <summary>
+        /// Çekideki ad atanmış müdürden farklı birini gösteriyor (bilgi, K-066): ad bir kullanıcıyla eşleşiyorsa o kullanıcı
+        /// atanmış kullanıcı değil; eşleşmiyorsa ad atanmış kullanıcının adı soyadıyla aynı anahtara inmiyor
+        /// (<see cref="ProjeMuduruEslesmeKurali.Farkli"/>).
+        /// </summary>
+        public bool ProjeMuduruFarkli { get; set; }
         public List<CekiRevizyonSandikEtkisi> SandikEtkileri { get; set; } = new();
         public List<CekiRevizyonOnizlemeSatiri> Satirlar { get; set; } = new();
     }

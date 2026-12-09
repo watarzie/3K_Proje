@@ -11,5 +11,8 @@ namespace _3K.Application.Features.ProjeIslemleri.Queries
         public int? ProjeTipiId { get; set; }
         public string? SearchTerm { get; set; }
         public bool? IsSevkEdilen { get; set; }
+
+        /// <summary>Yalnız müdürü bu kullanıcı olan projeler (Madde 2); boşsa süzülmez.</summary>
+        public int? ProjeMuduruKullaniciId { get; set; }
     }
 }

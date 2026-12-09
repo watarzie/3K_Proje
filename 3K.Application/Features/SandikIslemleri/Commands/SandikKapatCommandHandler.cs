@@ -41,14 +41,10 @@ namespace _3K.Application.Features.SandikIslemleri.Commands
                 return new SandikKapatResult { IsSuccess = false, Message = "Sandık bulunamadı." };
             }
 
-            if (sandik.DurumId == (int)SandikDurum.Sevkedildi)
+            // C-01 ve C-02 Grid'den kapatmayla (C-18) ortaktır: SandikKapatmaIslemi.
+            if (SandikKapatmaIslemi.DurumEngeli(sandik.DurumId) is { } durumEngeli)
             {
-                return new SandikKapatResult { IsSuccess = false, Message = SandikSevkKilidiHelper.SandikKilitliMesaji };
-            }
-
-            if (sandik.DurumId == (int)SandikDurum.Kapandi)
-            {
-                return new SandikKapatResult { IsSuccess = false, Message = "Sandık zaten kapalı (Hazır) durumdadır." };
+                return new SandikKapatResult { IsSuccess = false, Message = durumEngeli };
             }
 
             // Sandığın içindeki ürünleri bul
@@ -65,18 +61,9 @@ namespace _3K.Application.Features.SandikIslemleri.Commands
             if (icerikSatirIds.Count > 0)
             {
                 var icerikSatirlari = await cekiSatiriRepo.FindAsync(cs => icerikSatirIds.Contains(cs.Id));
-                var sahayaAktarilanSatirIdleri = await SahaAktarimBlokajHelper.GetAktarilanKaynakSatirIdleriAsync(
-                    _sahaTamamlamaService,
-                    icerikSatirlari,
-                    cancellationToken);
-
-                if (sahayaAktarilanSatirIdleri.Any())
+                if (await SandikKapatmaIslemi.SahayaAktarilmisUrunVarMiAsync(_sahaTamamlamaService, icerikSatirlari, cancellationToken))
                 {
-                    return new SandikKapatResult
-                    {
-                        IsSuccess = false,
-                        Message = "Bu sandıkta sahaya aktarılmış ürünler var. Kaynak proje sandığı kapatılamaz; işlem saha projesinde yürütülmelidir."
-                    };
+                    return new SandikKapatResult { IsSuccess = false, Message = SandikKapatmaIslemi.SahayaAktarilmisMesaji };
                 }
             }
 
@@ -115,32 +102,13 @@ namespace _3K.Application.Features.SandikIslemleri.Commands
                 };
             }
 
-            var eskiDurumId = sandik.DurumId;
-            var eskiDurumMetni = Enum.GetName(typeof(SandikDurum), eskiDurumId) ?? eskiDurumId.ToString();
-
             // Kapat (Eksik yok, ya da ForceClose = true)
-            sandik.DurumId = (int)SandikDurum.Kapandi;
-            sandikRepo.Update(sandik);
-            await SandikDurumOlayYazici.EkleAsync(_unitOfWork, sandik, eskiDurumId, SandikDurumOlayKaynagi.Elle,
-                _currentUserService.UserId);
-            await _unitOfWork.SaveChangesAsync();
-
-            var yeniDurumMetni = Enum.GetName(typeof(SandikDurum), SandikDurum.Kapandi) ?? "Hazir";
-
-            await _hareketService.HareketKaydetAsync(new HareketGecmisi
-            {
-                ProjeId = sandik.ProjeId,
-                KullaniciId = _currentUserService.UserId ?? 0,
-                ReferansTipi = "Sandik",
-                ReferansId = sandik.Id.ToString(),
-                Islem = "Sandık Manuel Kapatma",
-                IslemTipiId = (int)IslemTipi.SandikKapatildi,
-                EskiDeger = eskiDurumMetni,
-                YeniDeger = yeniDurumMetni,
-                Aciklama = request.ForceClose 
-                    ? $"Sandık {sandik.SandikNo} (eksik ürün loguna rağmen zorunlu onayla) manuel olarak kapatıldı." 
-                    : $"Sandık {sandik.SandikNo} başarıyla kapatıldı."
-            });
+            await SandikKapatmaIslemi.KapatAsync(_unitOfWork, _hareketService, sandik, SandikDurumOlayKaynagi.Elle,
+                _currentUserService.UserId, "Sandık Manuel Kapatma",
+                request.ForceClose
+                    ? $"Sandık {sandik.SandikNo} (eksik ürün loguna rağmen zorunlu onayla) manuel olarak kapatıldı."
+                    : $"Sandık {sandik.SandikNo} başarıyla kapatıldı.",
+                cancellationToken);
 
             return new SandikKapatResult { IsSuccess = true };
         }

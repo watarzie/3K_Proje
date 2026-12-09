@@ -37,6 +37,24 @@ public sealed class FinansIsKaydiKaydetModelValidator : AbstractValidator<Finans
         RuleFor(x => x.KdvOrani).InclusiveBetween(0, 100).When(x => x.KdvOrani.HasValue);
         RuleFor(x => x).Must(x => !(x.ProjeId.HasValue && !string.IsNullOrWhiteSpace(x.ManuelProjeNo)))
             .WithMessage("Sistem projesi ile manuel proje aynı anda seçilemez.");
+        RuleFor(x => x).Must(x => FinansSandikBilgisiKurali.GecerliOlcu(x.Boy, x.En, x.Yukseklik))
+            .WithName("Ölçü").WithMessage(FinansSandikBilgisiKurali.OlcuMesaji);
+        RuleFor(x => x).Must(x => FinansSandikBilgisiKurali.GecerliAgirlik(x.NetKg, x.GrossKg))
+            .WithName("Ağırlık").WithMessage(FinansSandikBilgisiKurali.AgirlikMesaji);
+    }
+}
+
+public sealed class FinansOzelIsSandikBilgisiGuncelleCommandValidator : AbstractValidator<FinansOzelIsSandikBilgisiGuncelleCommand>
+{
+    public FinansOzelIsSandikBilgisiGuncelleCommandValidator()
+    {
+        RuleFor(x => x.Id).GreaterThan(0);
+        RuleFor(x => x.Model).NotNull();
+        RuleFor(x => x.Model).Must(x => FinansSandikBilgisiKurali.GecerliOlcu(x.Boy, x.En, x.Yukseklik))
+            .When(x => x.Model is not null).WithName("Ölçü").WithMessage(FinansSandikBilgisiKurali.OlcuMesaji);
+        RuleFor(x => x.Model).Must(x => FinansSandikBilgisiKurali.GecerliAgirlik(x.NetKg, x.GrossKg))
+            .When(x => x.Model is not null).WithName("Ağırlık").WithMessage(FinansSandikBilgisiKurali.AgirlikMesaji);
+        RuleFor(x => x.Model.Aciklama).MaximumLength(2000).When(x => x.Model is not null).WithName("Açıklama");
     }
 }
 

@@ -569,7 +569,9 @@ public sealed class FinansPostgresTests
 
             var tumu = await finans.Raporlar.OnizlemeAsync("is", new(), new FinansRaporSecenekleri(), Ct);
             Assert.Equal("Finans İşleri Raporu — Siparişi açılan ve açılmayan işler", tumu.Baslik);
-            Assert.Equal(29, tumu.Sutunlar.Count);
+            Assert.Equal(31, tumu.Sutunlar.Count);
+            Assert.Contains("Net kg", tumu.Sutunlar);
+            Assert.Contains("Brüt kg", tumu.Sutunlar);
             Assert.Contains("Ahşap m³", tumu.Sutunlar);
             Assert.Contains("Kontra m³", tumu.Sutunlar);
             Assert.Contains("Sandık Cinsi", tumu.Sutunlar);

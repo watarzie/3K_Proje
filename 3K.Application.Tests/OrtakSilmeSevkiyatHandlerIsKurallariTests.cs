@@ -228,7 +228,7 @@ public class OrtakSilmeSevkiyatHandlerIsKurallariTests
         { Assert.Equal(counts, Counts()); Assert.Equal(0, Uow.SaveCount); Assert.Empty(Hareket.Rows); }
         public Task<Result> Manual(bool content, int proje = 1) => new ManuelUrunSilCommandHandler(Uow, Hareket, new OrtakUser(), Koruma)
             .Handle(new() { ProjeId = proje, CekiSatiriId = content ? null : 10, SandikIcerikId = content ? 30 : null }, default);
-        public Task<Result<CekiSatirlariSilDto>> CekiSil(List<int> ids) => new CekiSatirlariSilCommandHandler(Uow, new OrtakUser(), new DurumHesaplaService(), Koruma)
+        public Task<Result<CekiSatirlariSilDto>> CekiSil(List<int> ids) => new CekiSatirlariSilCommandHandler(Uow, new OrtakUser(), new DurumHesaplaService(), Koruma, new OrtakSevkKaydiKapatici())
             .Handle(new() { CekiSatiriIds = ids }, default);
     }
 

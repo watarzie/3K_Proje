@@ -65,19 +65,22 @@ namespace _3K.Application.Features.ProjeIslemleri.Commands
         private readonly ICurrentUserService _currentUserService;
         private readonly ISahaTamamlamaService _sahaTamamlamaService;
         private readonly IReadQueryExecutor _readQueries;
+        private readonly ISandikKaliteOnayKilidi? _kaliteOnayKilidi;
 
         public ProjeKilidiAcCommandHandler(
             IUnitOfWork unitOfWork,
             IHareketService hareketService,
             ICurrentUserService currentUserService,
             ISahaTamamlamaService sahaTamamlamaService,
-            IReadQueryExecutor readQueries)
+            IReadQueryExecutor readQueries,
+            ISandikKaliteOnayKilidi? kaliteOnayKilidi = null)
         {
             _unitOfWork = unitOfWork;
             _hareketService = hareketService;
             _currentUserService = currentUserService;
             _sahaTamamlamaService = sahaTamamlamaService;
             _readQueries = readQueries;
+            _kaliteOnayKilidi = kaliteOnayKilidi;
         }
 
         public async Task<Result> Handle(ProjeKilidiAcCommand request, CancellationToken cancellationToken)
@@ -128,6 +131,7 @@ namespace _3K.Application.Features.ProjeIslemleri.Commands
             int geriDondurulenSandik = 0;
             var kilidiAcilanSandikIds = new List<int>();
             var duzeltmeKayitIslemi = new SandikDuzeltmeKayitIslemi(_unitOfWork);
+            var duzeltmeyeAcilanlar = new List<Sandik>();
             foreach (var sandik in sandiklar)
             {
                 if (sandik.DurumId == (int)SandikDurum.Sevkedildi)
@@ -147,6 +151,7 @@ namespace _3K.Application.Features.ProjeIslemleri.Commands
                         {
                             await duzeltmeKayitIslemi.AcAsync(
                                 sandik, request.Aciklama, _currentUserService.UserId ?? 0, cancellationToken);
+                            duzeltmeyeAcilanlar.Add(sandik);
                         }
                         sandik.SevkiyatDuzeltmeAcikMi = true;
                     }
@@ -165,6 +170,11 @@ namespace _3K.Application.Features.ProjeIslemleri.Commands
 
             if (geriDondurulenSandik == 0)
                 return Result.Failure("Kilidi açılacak sevk edilmiş sandık bulunamadı.");
+
+            // Düzeltmeye açılan sandıkların kalite onayı düşer (tekil sandık kilidi açmayla aynı kural; tek sorgu).
+            await SandikKaliteOnayDusurucu.DusurAsync(
+                _unitOfWork, duzeltmeyeAcilanlar, SandikKaliteOnayKaldirmaTuru.DuzeltmeyeAcildi, _currentUserService.IslemKullaniciId,
+                _kaliteOnayKilidi, cancellationToken);
 
             if (proje.ProjeTipiId == (int)ProjeTipi.Normal)
             {

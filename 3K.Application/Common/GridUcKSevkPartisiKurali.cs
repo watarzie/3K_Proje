@@ -45,10 +45,27 @@ namespace _3K.Application.Common
                     Math.Min(satir.ProjeGonderilen, satir.KalanMiktar));
             }
 
-            // Grid'de eksik kalmış satırın önceki aktif partisi 3K'da tamamlandıysa,
-            // eski akış kalan proje ihtiyacını yeni bir tamamlama partisi olarak
-            // sevk ediyordu. GridGelen-Gelen farkı bu senaryoda sıfır olabildiği için
-            // TamGeldi parçalı devam hesabından ayrı tutulmalıdır.
+            var griddeSevkEdilmemisMiktar = Math.Max(satir.GridGelenAdet - satir.GelenMiktar, 0);
+            var parcaliDevamUstSiniri = Math.Min(satir.KalanMiktar, griddeSevkEdilmemisMiktar);
+
+            // GN-43: Grid'e gelenin bir kısmı gönderilip 3K'da tamamlandıysa Grid'de bekleyen kalan, Grid durumu
+            // Tam Geldi, Eksik Geldi ya da Trafo Sevk olsun, parçalı devam partisiyle gider. Grid durumu ve Grid'e gelen
+            // değişmez. Bu dal eksik tamamlamadan önce gelir: Grid'de fiziksel bekleyen varken önce o gönderilir; eksik
+            // tamamlama Grid'e geleni yükseltir ve bekleyen kalmayınca (aşağıdaki dal) devreye girer.
+            if (ParcaliDevamDurumlari.Contains(satir.GridDurumuId) &&
+                satir.GridSevkDurumuId == (int)GridSevkDurum.SevkEdildi &&
+                (satir.GridSevkMiktari ?? 0) > 0 &&
+                AktifPartiTamamlandiMi(satir) &&
+                parcaliDevamUstSiniri > 0)
+            {
+                return GridUcKDevamSevkKarari.Uygun(
+                    GridUcKDevamSevkTipi.ParcaliSevkDevami,
+                    parcaliDevamUstSiniri);
+            }
+
+            // Grid'de eksik kalmış satırın önceki aktif partisi 3K'da tamamlandıysa ve Grid'de bekleyen kalmadıysa,
+            // kalan proje ihtiyacı yeni bir tamamlama partisi olarak sevk edilir. GridGelen-Gelen farkı bu senaryoda
+            // sıfır olduğu için parçalı devam hesabından ayrı tutulur.
             if (satir.GridDurumuId == (int)GridDurum.EksikGeldi &&
                 satir.GridSevkDurumuId == (int)GridSevkDurum.SevkEdildi &&
                 (satir.GridSevkMiktari ?? 0) > 0 &&
@@ -60,22 +77,16 @@ namespace _3K.Application.Common
                     satir.KalanMiktar);
             }
 
-            var griddeSevkEdilmemisMiktar = Math.Max(satir.GridGelenAdet - satir.GelenMiktar, 0);
-            var parcaliDevamUstSiniri = Math.Min(satir.KalanMiktar, griddeSevkEdilmemisMiktar);
-
-            if (satir.GridDurumuId == (int)GridDurum.TamGeldi &&
-                satir.GridSevkDurumuId == (int)GridSevkDurum.SevkEdildi &&
-                (satir.GridSevkMiktari ?? 0) > 0 &&
-                AktifPartiTamamlandiMi(satir) &&
-                parcaliDevamUstSiniri > 0)
-            {
-                return GridUcKDevamSevkKarari.Uygun(
-                    GridUcKDevamSevkTipi.ParcaliSevkDevami,
-                    parcaliDevamUstSiniri);
-            }
-
             return GridUcKDevamSevkKarari.UygunDegil;
         }
+
+        /// <summary>Grid'de bekleyen kalanın parçalı devam partisiyle gidebildiği Grid durumları (GN-43).</summary>
+        private static readonly HashSet<int> ParcaliDevamDurumlari =
+        [
+            (int)GridDurum.TamGeldi,
+            (int)GridDurum.EksikGeldi,
+            (int)GridDurum.TrafoSevk
+        ];
 
         public static bool UcKTarafindaIslemVar(CekiSatiri satir)
         {
@@ -281,6 +292,30 @@ namespace _3K.Application.Common
                 $"toplam sandık tahsis kapasitesini ({toplamTahsisKapasitesi:0.####}) aşıyor. " +
                 "Çeki/revizyon miktarı değiştiyse Grid sevkinden önce sandık tahsislerini güncelleyin.",
                 409);
+        }
+
+        /// <summary>
+        /// <see cref="YeniSevkTahsisKapasitesiniDogrula"/> ile aynı terimlerle, kapasiteye sığan en büyük yeni parti
+        /// miktarı (Grid Nakliye Faz 5, irsaliyeye girebilir miktar): <c>null</c> sınırsız (proje ihtiyacının tamamı sığıyor;
+        /// ihtiyacı aşan kısım kapasiteye girmez), 0 hiç sığmıyor. Doğrulama bu değerde başarılı, üstünde başarısızdır.
+        /// </summary>
+        public static decimal? YeniSevkTahsisUstSiniri(
+            CekiSatiri satir,
+            IReadOnlyCollection<SandikIcerik> icerikler,
+            decimal? trafoSevkAdedi = null)
+        {
+            ArgumentNullException.ThrowIfNull(satir);
+            ArgumentNullException.ThrowIfNull(icerikler);
+
+            var tahsisSayisi = icerikler.Count;
+            var toplamTahsisKapasitesi = icerikler.Sum(icerik =>
+                TahsisMiktariniHesapla(satir, icerik, tahsisSayisi));
+            var mevcutSandikMiktari = Math.Max(satir.KumulatifToplam, 0);
+            var sandigaGirecekKalanMiktar = Math.Max(
+                satir.IstenenAdet - satir.KumulatifToplam - (trafoSevkAdedi ?? satir.TrafoSevkAdet), 0);
+            if (mevcutSandikMiktari + sandigaGirecekKalanMiktar <= toplamTahsisKapasitesi)
+                return null;
+            return Math.Max(toplamTahsisKapasitesi - mevcutSandikMiktari, 0);
         }
 
         /// <summary>
@@ -1055,5 +1090,19 @@ namespace _3K.Application.Common
 
         public static GridUcKDevamSevkKarari Uygun(GridUcKDevamSevkTipi tip, decimal ustSinir)
             => new(ustSinir > 0, tip, Math.Max(ustSinir, 0));
+
+        /// <summary>
+        /// Grid sevk kaydının parti türü (Grid Nakliye): devam partisi değilse İlk Sevk. Sayaçları değiştirmez.
+        /// </summary>
+        public GridSevkPartiTuru SevkPartiTuru => !YeniPartiMi
+            ? GridSevkPartiTuru.IlkSevk
+            : Tip switch
+            {
+                GridUcKDevamSevkTipi.YenidenSevk => GridSevkPartiTuru.YenidenSevk,
+                GridUcKDevamSevkTipi.ProjeTransferTelafi => GridSevkPartiTuru.TransferTelafi,
+                GridUcKDevamSevkTipi.ParcaliSevkDevami => GridSevkPartiTuru.ParcaliDevam,
+                GridUcKDevamSevkTipi.EksikGridTamamlama => GridSevkPartiTuru.EksikTamamlama,
+                _ => GridSevkPartiTuru.Bilinmiyor
+            };
     }
 }

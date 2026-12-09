@@ -215,7 +215,7 @@ public sealed class GridSahaIsTamamlamaSenkronizasyonTests
             var idler = Uow.Repo<CekiSatiri>().Rows.Select(s => s.Id).ToList();
             return islem switch
             {
-                Islem.TekliGuncelle => new GridDurumGuncelleCommandHandler(Uow, _user, _durum, _hareket, new LookupStub(), Saha)
+                Islem.TekliGuncelle => new GridDurumGuncelleCommandHandler(Uow, _user, _durum, _hareket, new LookupStub(), Saha, new OrtakSevkBaglami())
                     .Handle(new GridDurumGuncelleCommand { ProjeId = 20, CekiSatiriId = idler[0], YeniDurumId = (int)yeniDurum }, _cts.Token),
                 Islem.TekliSifirla => new GridDurumSifirlaCommandHandler(Uow, _user, _durum, _hareket, Saha)
                     .Handle(new GridDurumSifirlaCommand { ProjeId = 20, CekiSatiriId = idler[0] }, _cts.Token),

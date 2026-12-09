@@ -12,7 +12,9 @@ namespace _3K.Core.Interfaces;
 public interface IBarkodEtiketService
 {
     /// <summary>Etiket basılacak proje seçimi: Normal/Saha/Yedek bütün projeler, en yeni önce; arama proje no veya müşteride.</summary>
-    Task<SayfaliSonuc<BarkodEtiketProjesi>> ProjeleriListeleAsync(string? arama, int? sayfa, int? boyut, CancellationToken cancellationToken);
+    /// <remarks>Yalnız <paramref name="kapsam"/> içindeki projeler; toplam da bu kümeden (Y-21).</remarks>
+    Task<SayfaliSonuc<BarkodEtiketProjesi>> ProjeleriListeleAsync(
+        string? arama, int? sayfa, int? boyut, ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken);
 
     Task<BarkodEtiketProjesi> ProjeAsync(int projeId, CancellationToken cancellationToken);
 

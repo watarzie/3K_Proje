@@ -28,6 +28,12 @@ public static class HizSiniriBolumleri
     public const int DisaAktarimDakikaLimiti = 20;
 
     public const int GirisDakikaLimiti = 10;
+
+    /// <summary>
+    /// Excel yükleyip sunucuda açan önizleme uçları: kullanıcı başına dakikada 20 (dosya belleğe açılır; dışa aktarım
+    /// sınırıyla aynı eşik). Uç politikasıdır (<c>EnableRateLimiting</c>), gövde okunmadan uygulanır.
+    /// </summary>
+    public const int DosyaYuklemeDakikaLimiti = 20;
     public const int IkiFaktorDakikaLimiti = 20;
 
     /// <summary>
@@ -57,6 +63,10 @@ public static class HizSiniriBolumleri
     /// <summary>Giriş ve 2FA adımları oturumdan önce çalışır; yalnız IP ile bölümlenir.</summary>
     public static RateLimitPartition<string> IstemciIpBasina(HttpContext httpContext, int dakikaLimiti) =>
         DakikalikPencere(IpAnahtari(httpContext), dakikaLimiti);
+
+    /// <summary>Oturumlu istek kullanıcı Id'si, oturumsuz istek IP ile bölümlenir (uç politikası; genel sınıra ektir).</summary>
+    public static RateLimitPartition<string> KullaniciBasina(HttpContext httpContext, int dakikaLimiti) =>
+        DakikalikPencere(KullaniciId(httpContext) is { } kullaniciId ? "kullanici:" + kullaniciId : IpAnahtari(httpContext), dakikaLimiti);
 
     private static string? KullaniciId(HttpContext httpContext) =>
         httpContext.User.Identity?.IsAuthenticated == true

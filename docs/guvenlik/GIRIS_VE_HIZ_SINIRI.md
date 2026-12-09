@@ -25,6 +25,7 @@
 | PDF/Excel/etiket üretimi ve dosya indirme (MediatR hattı) | kullanıcı Id | 20 |
 | Giriş (`auth-login`) | IP | 10 |
 | 2FA adımları (`two-factor`) | IP | 20 |
+| Dosya yükleme önizlemesi (`dosya-yukleme`; simülasyon Excel yük girişi `POST api/yukleme-planlari/yuk-excel/onizle`) | oturumlu: kullanıcı Id; oturumsuz: IP | 20 |
 
 - 600/dk: bir ekran açılışı ~10–20 istek atar; yoğun kullanım bile bunun çok altında kalır. Sınır kaçak döngü ve betikli
   kazımayı keser.
@@ -36,7 +37,9 @@
   Yetki ve doğrulamadan sonra çalışır (reddedilen istek kotadan düşmez); kullanıcısız sunucu içi çağrıyı sınırlamaz.
   Sınırlayıcı `IDisaAktarimHizSiniri` (Core) → `DisaAktarimHizSiniri` (API, tek örnek). Bu yoldan dönen 429'da `Retry-After`
   başlığı yoktur; 429 `IsHatasiLoglamaBehavior` ile loglanır. Testler: `DisaAktarimHizSiniriTests`.
-- Uç politikası (`[EnableRateLimiting]`) yalnız giriş ve 2FA uçlarındadır; `HizSiniriTests` başka politika adı kalmadığını denetler.
+- Uç politikası (`[EnableRateLimiting]`) yalnız giriş, 2FA ve dosya yükleme önizlemesi uçlarındadır; `HizSiniriTests` başka
+  politika adı kalmadığını denetler. Dosya yükleme sınırı yetki ve doğrulamadan önce (API katmanında) çalışır: reddedilecek
+  istek de kotadan düşer, 429 gövdesi "Kısa sürede çok fazla dosya yüklendi…" ve `Retry-After` başlığıdır.
 
 ## Proxy arkasında istemci IP'si
 

@@ -25,6 +25,18 @@ namespace _3K.Infrastructure.Data.Interceptors
             nameof(BaseEntity.UpdatedBy)
         };
 
+        /// <summary>
+        /// Sevk edilmiş projede yalnız bu alanlar değişiyorsa kayıt kilide takılmaz: proje müdürü bağı görünürlük üst
+        /// verisidir (Y-18, Y-19), çeki/sandık/miktar verisi değildir. Başka herhangi bir proje alanı (durum dahil) birlikte
+        /// değişirse kilit eski haliyle uygulanır.
+        /// </summary>
+        private static readonly HashSet<string> ProjeMuduruBypassProperties = new()
+        {
+            nameof(Proje.ProjeMuduruKullaniciId),
+            nameof(BaseEntity.UpdatedDate),
+            nameof(BaseEntity.UpdatedBy)
+        };
+
         public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
             DbContextEventData eventData,
             InterceptionResult<int> result,
@@ -43,6 +55,7 @@ namespace _3K.Infrastructure.Data.Interceptors
             var lockableEntries = entries
                 .Where(e => !AuditBypassTypes.Contains(e.Entity.GetType()))
                 .Where(e => !IsSafeSevkiyatDuzeltmeFlagChange(e))
+                .Where(e => !IsSafeProjeMuduruChange(e))
                 .ToList();
 
             if (!lockableEntries.Any()) return await base.SavingChangesAsync(eventData, result, cancellationToken);
@@ -306,6 +319,24 @@ namespace _3K.Infrastructure.Data.Interceptors
 
             return changedProperties.Contains(nameof(Sandik.SevkiyatDuzeltmeAcikMi)) &&
                    changedProperties.All(SevkiyatDuzeltmeBypassProperties.Contains);
+        }
+
+        /// <summary>
+        /// Yalnız proje müdürü bağı (ve güncelleme izi) değişen <see cref="Proje"/> girdisi mi? Değişen alanlar
+        /// <c>IsModified</c> bayrağından okunur: izlenen nesnede yalnız gerçekten değişen alanlar işaretlidir, ayrık
+        /// nesnenin <c>Update</c>'inde ise bütün alanlar işaretli olduğundan istisna uygulanmaz (eski davranış, güvenli yön).
+        /// Müdür bağının değeri de gerçekten değişmiş olmalıdır.
+        /// </summary>
+        private static bool IsSafeProjeMuduruChange(EntityEntry entry)
+        {
+            if (entry.Entity is not Proje || entry.State != EntityState.Modified)
+                return false;
+
+            var modified = entry.Properties.Where(p => p.IsModified).ToList();
+            var muduru = modified.FirstOrDefault(p => p.Metadata.Name == nameof(Proje.ProjeMuduruKullaniciId));
+            return muduru != null &&
+                   !Equals(muduru.OriginalValue, muduru.CurrentValue) &&
+                   modified.All(p => ProjeMuduruBypassProperties.Contains(p.Metadata.Name));
         }
 
         private static T? GetPropertyValue<T>(EntityEntry entry, string propertyName, bool useOriginal)

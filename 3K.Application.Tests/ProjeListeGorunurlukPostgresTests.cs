@@ -1,5 +1,6 @@
 using _3K.Core.Entities;
 using _3K.Core.Enums;
+using _3K.Core.Models;
 using _3K.Infrastructure.Data;
 using _3K.Infrastructure.Repositories;
 
@@ -27,9 +28,9 @@ public sealed class ProjeListeGorunurlukPostgresTests
 
             var repo = new ProjeRepository(db);
             async Task<string[]> Liste(ProjeTipi? tip, bool? sevkEdilen)
-                => (await repo.GetFilteredPagedAsync((int?)tip, null, sevkEdilen, 1, 100)).Items.Select(x => x.ProjeNo).Order().ToArray();
+                => (await repo.GetFilteredPagedAsync((int?)tip, null, sevkEdilen, null, 1, 100, ProjeGorunurlukKapsami.Tumu)).Items.Select(x => x.ProjeNo).Order().ToArray();
             async Task<string[]> AcilirListe(ProjeTipi tip, bool sevkEdilen)
-                => (await repo.GetLightFilteredAsync((int)tip, null, sevkEdilen, 100, null)).Select(x => x.ProjeNo).Order().ToArray();
+                => (await repo.GetLightFilteredAsync((int)tip, null, sevkEdilen, null, 100, null, ProjeGorunurlukKapsami.Tumu)).Select(x => x.ProjeNo).Order().ToArray();
 
             Assert.Equal(["SAHA-ACIK", "SAHA-AKTIF", "SAHA-KISMI"], await Liste(ProjeTipi.Saha, false));
             Assert.Equal(["SAHA-ACIK", "SAHA-KISMI", "SAHA-SEVK"], await Liste(ProjeTipi.Saha, true));

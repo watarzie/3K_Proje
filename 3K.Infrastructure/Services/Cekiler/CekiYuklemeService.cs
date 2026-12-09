@@ -5,20 +5,35 @@ using _3K.Core.Enums;
 using _3K.Core.Exceptions;
 using _3K.Core.Helpers;
 using _3K.Core.Interfaces;
+using _3K.Core.Models;
 using _3K.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 
 namespace _3K.Infrastructure.Services.Cekiler;
 
-/// <summary>Projenin ana çekisini Excel dosyasından yükler: proje, çeki, satırlar, sandıklar ve tahsisler.</summary>
+/// <summary>
+/// Projenin ana çekisini Excel dosyasından yükler: proje, çeki, satırlar, sandıklar, tahsisler ve proje müdürü.
+/// <para>
+/// Yükleme tek transaction değildir (mevcut yapı: adım adım <c>SaveChanges</c>). Proje müdürü bu yüzden en son kayıtta
+/// bağlanır: çekideki ad başta kullanıcıyla eşlenir (<see cref="ProjeMuduruEslesmeKurali"/>; kapsam denetimi de bu
+/// eşleşmeyi kullanır), proje bağı, ham ad izi ve hareket kaydı sandık içerikleriyle aynı son <c>SaveChanges</c>'te yazılır.
+/// Arada hata olursa yarım yüklenen proje müdür bağı taşımaz. Kullanıcı oluşturulmaz.
+/// </para>
+/// </summary>
 internal sealed class CekiYuklemeService(
     IUnitOfWork unitOfWork,
-    AppDbContext context) : ICekiYuklemeService
+    AppDbContext context,
+    IProjeMuduruService projeMuduruService,
+    ICurrentUserService currentUser,
+    IProjeGorunurlukService gorunurluk) : ICekiYuklemeService
 {
     /// <summary>Saklanan adın istemciden gelen kısmı; önek ve uzantıyla birlikte dosya sistemi sınırının altında kalır.</summary>
     private const int AzamiDosyaGovdesiUzunlugu = 120;
 
-    public async Task<Ceki> CekiYukleAsync(Stream excelDosya, string dosyaAdi)
+    public async Task<CekiYuklemeSonucu> CekiYukleAsync(
+        Stream excelDosya,
+        string dosyaAdi,
+        CancellationToken cancellationToken = default)
     {
         // 1. Stream'i MemoryStream'e kopyala
         using var memoryStream = new MemoryStream();
@@ -29,6 +44,7 @@ internal sealed class CekiYuklemeService(
         var projeRepo = unitOfWork.GetRepository<Proje>();
         string dosyaYolu = string.Empty;
         Ceki? ceki = null;
+        var projeMuduru = new ProjeMuduruAtamasi(null, null, ProjeMuduruDurumu.CekideYok);
 
         // Dosyayı hafızaya sadece 1 KERE alıyoruz
         // ClosedXML resim adlarında özel karakter kabul etmiyor — önce temizle
@@ -95,6 +111,14 @@ internal sealed class CekiYuklemeService(
                 throw new Exception("Excel şablonunda FB NO (Proje Adı) bulunamadı.");
 
             proje = await context.Projeler.FirstOrDefaultAsync(p => p.FBNo == fbNo || p.ProjeNo == fbNo) as Proje;
+
+            // Proje müdürü (K-065): çekideki ad bir kez okunur ve kullanıcıyla eşlenir; kapsam denetimi ve atama aynı sonucu
+            // kullanır.
+            var eslesme = (await projeMuduruService.EslesmeKuraliAsync(cancellationToken))
+                .Eslestir(CekiExcelOkuyucu.OkuProjeMuduru(workbook));
+
+            // Görünürlük (Y-21): kapsamı sınırlı kullanıcı yazmadan ve "zaten yüklenmiş" denetiminden önce reddedilir.
+            await KapsamiDenetleAsync(proje, eslesme, cancellationToken);
 
             if (proje == null)
             {
@@ -306,10 +330,104 @@ internal sealed class CekiYuklemeService(
                     await sandikIcerikRepo.AddAsync(icerik);
                 }
             }
+
+            // Proje müdürü (Madde 2, K-065): çekideki ad tek bir kullanıcıyla eşleştiyse proje ona atanır; eşleşmezse ya da
+            // çekide yoksa proje müdürsüz yüklenir (hata değildir); bağlanılan projenin müdürü varsa değişmez. Bağ, ham ad izi
+            // ve hareket kaydı sandık içerikleriyle aynı son kayıtta yazılır (sınıf özeti).
+            projeMuduru = ProjeMuduruAta(proje, eslesme);
+            if (projeMuduru.Durum == ProjeMuduruDurumu.MevcutKorundu)
+            {
+                var mevcutKullaniciId = proje.ProjeMuduruKullaniciId;
+                projeMuduru = projeMuduru with
+                {
+                    KullaniciAdSoyad = await context.Kullanicilar.AsNoTracking()
+                        .Where(k => k.Id == mevcutKullaniciId)
+                        .Select(k => k.AdSoyad)
+                        .FirstOrDefaultAsync(cancellationToken)
+                };
+            }
+            else if (projeMuduru.KullaniciId is int mudurId && currentUser.UserId is int kullaniciId)
+            {
+                // Hareketin kullanıcısı zorunlu ve yabancı anahtarlıdır; oturumsuz çağrıda (yalnız testler) iz yazılmaz.
+                await unitOfWork.GetRepository<HareketGecmisi>().AddAsync(ProjeMuduruHareketi.Atandi(
+                    proje,
+                    mudurId,
+                    projeMuduru.KullaniciAdSoyad!,
+                    eskiAdSoyad: null,
+                    kullaniciId,
+                    "çeki yüklemesi"));
+            }
+
             await unitOfWork.SaveChangesAsync();
         }
 
-        return ceki;
+        return new CekiYuklemeSonucu
+        {
+            Ceki = ceki,
+            ProjeMuduruAdi = projeMuduru.CekidekiAd,
+            ProjeMuduruKullaniciAdSoyad = projeMuduru.KullaniciAdSoyad,
+            ProjeMuduruDurumu = projeMuduru.Durum
+        };
+    }
+
+    /// <summary>
+    /// Kapsamı sınırlı kullanıcının (<c>proje-tum-projeler</c> R'si olmayan) yüklemesi yalnız kendi kapsamında kalan
+    /// projeye iner (Y-21). Var olan projenin müdürü kendisi değilse (müdürsüz dahil) ya da yeni projede çekideki ad
+    /// kendisiyle eşleşmiyorsa (çekide ad yoksa, ad hiçbir kullanıcıya ya da birden çok kullanıcıya iniyorsa veya başka bir
+    /// kullanıcıya iniyorsa) yükleme hiçbir şey yazılmadan 403 ile reddedilir: bütün projeleri görmeyen kullanıcı
+    /// göremeyeceği proje oluşturmaz ve başkasına proje atayamaz. İki ret aynı metni taşır; proje numarası, müdür adı ve
+    /// "zaten yüklenmiş" bilgisi yanıta girmez. Kapsamdaki projede kayıtlı müdür korunur.
+    /// </summary>
+    private async Task KapsamiDenetleAsync(Proje? proje, ProjeMuduruEslesmesi eslesme, CancellationToken cancellationToken)
+    {
+        var kapsam = await gorunurluk.KapsamAsync(cancellationToken);
+        if (kapsam.TumProjeler)
+            return;
+
+        var hedefMudur = proje != null
+            ? proje.ProjeMuduruKullaniciId
+            : eslesme.Sonuc == ProjeMuduruEslesmeSonucu.Eslesti ? eslesme.KullaniciId : null;
+        if (!ProjeGorunurlukKurali.Gorur(kapsam, hedefMudur))
+            throw new IsKuraliException(ProjeGorunurlukKurali.CekiKapsamDisiMesaji, 403);
+    }
+
+    /// <summary>
+    /// Çeki yüklemesinde projeye yapılan müdür ataması: çekideki ad (görünen biçimiyle), projenin müdürü olan kullanıcı ve
+    /// sonucun durumu.
+    /// </summary>
+    internal readonly record struct ProjeMuduruAtamasi(
+        string? CekidekiAd, string? KullaniciAdSoyad, ProjeMuduruDurumu Durum, int? KullaniciId = null);
+
+    /// <summary>
+    /// Projenin müdürünü çekideki adın eşleşmesinden atar (K-065). Atama yalnız projenin müdürü boşsa yapılır: bağlanılan
+    /// projenin müdürü (elle atanmış olabilir) çekideki adla değişmez ve ham ad izi de olduğu gibi kalır. Müdürsüz projede
+    /// çekideki geçerli ad eşleşse de eşleşmese de (görünen biçimiyle) <see cref="Proje.ProjeMuduru"/> izine yazılır: elle
+    /// atamada bu yazılış hatırlanır. Kullanıcı yalnız ad tek bir kullanıcıyla eşleştiyse atanır.
+    /// </summary>
+    internal static ProjeMuduruAtamasi ProjeMuduruAta(Proje proje, ProjeMuduruEslesmesi eslesme)
+    {
+        if (proje.ProjeMuduruKullaniciId.HasValue)
+            return new ProjeMuduruAtamasi(eslesme.GorunenAd, null, ProjeMuduruDurumu.MevcutKorundu);
+
+        if (eslesme.GorunenAd is not null)
+            proje.ProjeMuduru = eslesme.GorunenAd;
+
+        return eslesme.Sonuc switch
+        {
+            ProjeMuduruEslesmeSonucu.Eslesti => Atandi(),
+            ProjeMuduruEslesmeSonucu.KullaniciBulunamadi =>
+                new ProjeMuduruAtamasi(eslesme.GorunenAd, null, ProjeMuduruDurumu.KullaniciBulunamadi),
+            ProjeMuduruEslesmeSonucu.BirdenCokKullanici =>
+                new ProjeMuduruAtamasi(eslesme.GorunenAd, null, ProjeMuduruDurumu.BirdenCokKullanici),
+            _ => new ProjeMuduruAtamasi(null, null, ProjeMuduruDurumu.CekideYok)
+        };
+
+        ProjeMuduruAtamasi Atandi()
+        {
+            proje.ProjeMuduruKullaniciId = eslesme.KullaniciId;
+            return new ProjeMuduruAtamasi(
+                eslesme.GorunenAd, eslesme.KullaniciAdSoyad, ProjeMuduruDurumu.Atandi, eslesme.KullaniciId);
+        }
     }
 
     /// <summary>

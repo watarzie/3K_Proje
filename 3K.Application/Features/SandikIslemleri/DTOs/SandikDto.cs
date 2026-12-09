@@ -1,3 +1,5 @@
+using _3K.Core.Enums;
+
 namespace _3K.Application.Features.SandikIslemleri.DTOs
 {
     public class SandikDto
@@ -33,7 +35,37 @@ namespace _3K.Application.Features.SandikIslemleri.DTOs
         public int EksikUrunSayisi { get; set; }
         /// <summary>Satır eksiklerinin toplamı (adet).</summary>
         public decimal EksikAdet { get; set; }
-        
+        /// <summary>
+        /// Geçerli kalite onayı var mı (<c>SandikKaliteOnayKurali.GecerliMi</c>): sandık geri açılınca, içeriği değişince
+        /// veya düzeltmeye açılınca düşer; sevkte korunur. Geçersizse tarih ve ad da boştur.
+        /// </summary>
+        public bool KaliteOnayliMi { get; set; }
+        public DateTime? KaliteOnayTarihi { get; set; }
+        public string? KaliteOnaylayanAdi { get; set; }
+        /// <summary>
+        /// Geçerli Uygun AKTİF kalite kontrol maddesi sayısı (C-20/C-21; <c>SandikKaliteMaddeKurali.GecerliMi</c>): sandık geri
+        /// açılınca, içeriği değişince veya düzeltmeye açılınca düşer; pasif tanımın kaydı ve Uygun değil sonucu sayılmaz.
+        /// </summary>
+        public int KaliteMaddeSayisi { get; set; }
+        /// <summary>Geçerli Uygun değil AKTİF kalite kontrol maddesi sayısı (C-21).</summary>
+        public int KaliteUygunsuzSayisi { get; set; }
+        /// <summary>
+        /// Kalite durumu (C-21; <c>SandikKaliteDurumuKurali.Hesapla</c>): Onay Bekliyor, Düzeltme Bekliyor, Onaylandı ya da
+        /// Onaysız sevk edildi; açık sandıkta boş.
+        /// </summary>
+        public SandikKaliteDurumu? KaliteDurumu { get; set; }
+        /// <summary>
+        /// Aktif kalite kontrol maddesi sayısı ("x/N" paydası; bütün sandıklarda aynı). Onaylı sandık sonradan eklenen madde
+        /// yüzünden N'den az işaretle de onaylı kalır (<see cref="KaliteOnayliMi"/>). Yalnız proje sandık listesinde dolar.
+        /// </summary>
+        public int KaliteMaddeToplam { get; set; }
+        /// <summary>
+        /// Sandığı şimdiki kapanışında Grid mi kapattı (C-23; <c>SandikGridKapanisKurali</c>): Grid sandık kartındaki Kalite
+        /// Kontrol düğmesi ve Grid kalite işlemleri yalnız bunda açılır. 3K açıp yeniden kapatınca düşer, sevkte korunur.
+        /// Yalnız proje sandık listesinde dolar.
+        /// </summary>
+        public bool GridKapattiMi { get; set; }
+
         // Fiziksel Özellikler
         public decimal? En { get; set; }
         public decimal? Boy { get; set; }

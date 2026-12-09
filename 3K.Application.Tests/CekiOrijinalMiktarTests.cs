@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using _3K.Core.Entities;
 using _3K.Core.Enums;
 using _3K.Core.Interfaces;
+using _3K.Core.Models;
 using _3K.Infrastructure.Data;
 using _3K.Infrastructure.Services.Cekiler;
 
@@ -257,7 +258,7 @@ public sealed class CekiOrijinalMiktarTests
             workbook.SaveAs(stream);
             stream.Position = 0;
 
-            await new CekiYuklemeService(uow, context).CekiYukleAsync(stream, dosyaAdi);
+            await new CekiYuklemeService(uow, context, new MudursuzProjeMuduruServisi(), new OturumsuzKullanici(), SabitGorunurluk.Tumu).CekiYukleAsync(stream, dosyaAdi);
 
             var satir = Assert.Single(uow.Repo<CekiSatiri>().Rows);
             Assert.Equal(4, satir.IstenenAdet);
@@ -308,7 +309,7 @@ public sealed class CekiOrijinalMiktarTests
             workbook.SaveAs(stream);
             stream.Position = 0;
 
-            var ceki = await new CekiYuklemeService(uow, context).CekiYukleAsync(stream, dosyaAdi);
+            var ceki = (await new CekiYuklemeService(uow, context, new MudursuzProjeMuduruServisi(), new OturumsuzKullanici(), SabitGorunurluk.Tumu).CekiYukleAsync(stream, dosyaAdi)).Ceki;
 
             Assert.False(File.Exists(kacakYol));
             var kayitliYol = Path.GetFullPath(ceki.OrijinalDosyaYolu);
@@ -477,7 +478,7 @@ public sealed class CekiOrijinalMiktarTests
         .AddInterceptors(new BaglantiyiEngelle(), selectSonucu ?? new BosSelectSonucu()).Options);
 
     private static CekiRevizyonUygulayici Uygulayici(AppDbContext context) =>
-        new(context, new DurumStub(), null!, new CekiRevizyonSorgulari(context), NullLogger<CekiRevizyonUygulayici>.Instance);
+        new(context, new DurumStub(), null!, new CekiRevizyonSorgulari(context, SabitGorunurluk.Tumu), NullLogger<CekiRevizyonUygulayici>.Instance);
 
     private static CiktiSatirImportBilgisi ImportSatiri(decimal miktar, string koliNo = "1") => new()
     {
@@ -486,6 +487,31 @@ public sealed class CekiOrijinalMiktarTests
     };
 
     private static Dictionary<string, SandikImportBilgisi> SandikBilgileri() => new();
+
+    /// <summary>
+    /// Bu dosyadaki çekilerde "ÇEKİ LİSTESİ" sayfası yoktur: eşleşme kuralı boştur (hiçbir ad kullanıcıya inmez); atama ve
+    /// seçenek okuması çeki yüklemesinde çağrılmaz.
+    /// </summary>
+    private sealed class MudursuzProjeMuduruServisi : IProjeMuduruService
+    {
+        public Task<ProjeMuduruEslesmeKurali> EslesmeKuraliAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(new ProjeMuduruEslesmeKurali([], []));
+
+        public Task<ProjeMuduruAtamaSonucu> ProjeyeAtaAsync(int projeId, int? kullaniciId, int aktorKullaniciId,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<ProjeMuduruSecenegi>> SecenekleriAsync(int? projeTipiId, bool? isSevkEdilen,
+            ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<ProjeMuduruAdayi>> AdaylariAsync(string? arama, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class OturumsuzKullanici : ICurrentUserService
+    {
+        public int? UserId => null;
+        public bool IsAuthenticated => false;
+    }
 
     private sealed class BaglantiyiEngelle : DbConnectionInterceptor
     {

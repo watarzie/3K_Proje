@@ -43,7 +43,8 @@ internal sealed class GridHareketOkuyucu(AppDbContext context) : IGridHareketOku
     private static readonly Expression<Func<HareketGecmisiArsiv, bool>> ArsivTopluSevk = h =>
         h.IslemTipiId == (int)IslemTipi.GridTopluSevkEdildi && h.ReferansTipi == GridHareketSabitleri.TopluSevkReferansi;
 
-    public async Task<GridHareketSayfasi> GridHareketleriAsync(GridHareketFiltresi filtre, CancellationToken cancellationToken = default)
+    public async Task<GridHareketSayfasi> GridHareketleriAsync(
+        GridHareketFiltresi filtre, ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(filtre);
         var baslangic = filtre.BaslangicDahil;
@@ -98,6 +99,9 @@ internal sealed class GridHareketOkuyucu(AppDbContext context) : IGridHareketOku
             var projeId = filtre.ProjeId.Value;
             birlesik = birlesik.Where(x => x.ProjeId == projeId);
         }
+        // Y-21: personel özeti ve toplam da görünen projelerin hareketlerinden (silinmiş projenin arşiv kaydı sınırlı kullanıcıya görünmez).
+        if (GorunenProjeIdleri(context, kapsam) is { } gorunenler)
+            birlesik = birlesik.Where(x => gorunenler.Contains(x.ProjeId));
         if (!string.IsNullOrWhiteSpace(filtre.Arama))
         {
             var terim = filtre.Arama.Trim().ToLower();
@@ -186,16 +190,27 @@ internal sealed class GridHareketOkuyucu(AppDbContext context) : IGridHareketOku
             .GroupBy(x => x.ReferansId)
             .Select(g => new GridSonMalKabulTarihi { ReferansId = g.Key, Tarih = g.Max(x => x.Tarih) });
 
-    public async Task<int> MalKabulSayisiAsync(DateTime baslangicDahil, DateTime bitisHaric, CancellationToken cancellationToken = default)
+    public async Task<int> MalKabulSayisiAsync(
+        DateTime baslangicDahil, DateTime bitisHaric, ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken = default)
     {
-        var canli = await context.HareketGecmisleri.AsNoTracking()
-            .Where(h => h.Tarih >= baslangicDahil && h.Tarih < bitisHaric)
-            .CountAsync(CanliMalKabul, cancellationToken);
-        var arsiv = await context.HareketGecmisleriArsiv.AsNoTracking()
-            .Where(h => h.Tarih >= baslangicDahil && h.Tarih < bitisHaric)
-            .CountAsync(ArsivMalKabul, cancellationToken);
+        var canliSorgu = context.HareketGecmisleri.AsNoTracking().Where(h => h.Tarih >= baslangicDahil && h.Tarih < bitisHaric);
+        var arsivSorgu = context.HareketGecmisleriArsiv.AsNoTracking().Where(h => h.Tarih >= baslangicDahil && h.Tarih < bitisHaric);
+        if (GorunenProjeIdleri(context, kapsam) is { } gorunenler)
+        {
+            canliSorgu = canliSorgu.Where(h => gorunenler.Contains(h.ProjeId));
+            arsivSorgu = arsivSorgu.Where(h => gorunenler.Contains(h.ProjeId));
+        }
+        var canli = await canliSorgu.CountAsync(CanliMalKabul, cancellationToken);
+        var arsiv = await arsivSorgu.CountAsync(ArsivMalKabul, cancellationToken);
         return canli + arsiv;
     }
+
+    /// <summary>
+    /// Y-21: kapsamı sınırlı kullanıcının görebildiği proje kimlikleri, çalıştırılmayan alt sorgu olarak (hareket sorgusuna
+    /// <c>IN (SELECT ...)</c> biçiminde girer; kimlikler belleğe okunmaz). Bütün projeleri gören kapsamda <c>null</c>: ek koşul yok.
+    /// </summary>
+    internal static IQueryable<int>? GorunenProjeIdleri(AppDbContext context, ProjeGorunurlukKapsami kapsam) =>
+        kapsam.TumProjeler ? null : context.Projeler.AsNoTracking().Gorunenler(kapsam).Select(p => p.Id);
 
     private static IQueryable<T> TureGore<T>(
         IQueryable<T> sorgu,

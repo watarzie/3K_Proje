@@ -10,14 +10,18 @@ namespace _3K.Application.Features.GridIslemleri.Queries
     {
         private readonly IUnitOfWork _unitOfWork;
         private readonly GridUrunListesiOkuyucu _okuyucu;
+        private readonly IGridSatirSeferOkuyucu _seferOkuyucu;
 
         public GetGridUrunlerQueryHandler(
             IUnitOfWork unitOfWork,
             ILookupCacheService lookupCache,
-            ISahaTamamlamaService sahaTamamlamaService)
+            ISahaTamamlamaService sahaTamamlamaService,
+            IGridSatirSeferOkuyucu seferOkuyucu)
         {
             _unitOfWork = unitOfWork;
             _okuyucu = new GridUrunListesiOkuyucu(unitOfWork, lookupCache, sahaTamamlamaService);
+            // Grid Nakliye: satırların sefer bilgisi tek ek sorguyla okunur; mevcut alanlar ve sıralama değişmez.
+            _seferOkuyucu = seferOkuyucu;
         }
 
         public async Task<Result<List<GridUrunDto>>> Handle(GetGridUrunlerQuery request, CancellationToken cancellationToken)
@@ -27,9 +31,17 @@ namespace _3K.Application.Features.GridIslemleri.Queries
                 return Result<List<GridUrunDto>>.Failure("Proje bulunamadı.", 404);
 
             var urunler = await _okuyucu.OkuAsync(proje, request.SandikId, request.SandikNo, cancellationToken);
-            return urunler == null
-                ? Result<List<GridUrunDto>>.Failure("Bu projeye ait ürün bulunamadı.", 404)
-                : Result<List<GridUrunDto>>.Success(urunler);
+            if (urunler == null)
+                return Result<List<GridUrunDto>>.Failure("Bu projeye ait ürün bulunamadı.", 404);
+
+            // Yalnız dönen satırlar (sandık süzgecinden sonra) sorgulanır; manuel saha içeriğinin satırı yoktur.
+            var satirIdler = urunler.Where(u => u.CekiSatiriId > 0).Select(u => u.CekiSatiriId).Distinct().ToList();
+            var seferler = await _seferOkuyucu.SatirSeferleriAsync(satirIdler, cancellationToken);
+            foreach (var urun in urunler)
+                if (seferler.TryGetValue(urun.CekiSatiriId, out var satirSeferleri))
+                    urun.AktifSevkSeferleri = satirSeferleri;
+
+            return Result<List<GridUrunDto>>.Success(urunler);
         }
     }
 }

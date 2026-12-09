@@ -2,6 +2,7 @@ using System.Globalization;
 using MediatR;
 using _3K.Application.Common;
 using _3K.Application.Features.AmbalajIslemleri.DTOs;
+using _3K.Core.Constants;
 using _3K.Core.Entities;
 using _3K.Core.Enums;
 using _3K.Core.Interfaces;
@@ -9,21 +10,23 @@ using _3K.Core.Interfaces;
 namespace _3K.Application.Features.AmbalajIslemleri.Queries;
 
 /// <summary>Ambalaj kaydının (ör. özel sandık) bütün değişiklik geçmişi: kim, ne zaman, hangi işlemle neyi değiştirdi.</summary>
-public sealed class GetAmbalajKayitGecmisiQuery : AmbalajPlanlamaQuery<IReadOnlyList<AmbalajKayitGecmisiDto>>
+public sealed class GetAmbalajKayitGecmisiQuery : AmbalajQuery<IReadOnlyList<AmbalajKayitGecmisiDto>>
 {
+    public override IReadOnlyList<string> Sekmeler => AmbalajSekmeleri.UretimVeOzelSandik;
     public int KayitId { get; init; }
 }
 
 /// <summary>
 /// Kaydın <see cref="AmbalajUretimHareketi"/> satırlarını işlem grubu başına tek olayda toplar (en yeni üstte); alanlar
-/// Türkçe etiket ve okunur değerle döner. Ölçü, m³, sarf ve kaynak alanları kullanıcının görünüm izinleriyle maskelenir
-/// (görülemeyen alan satırı listeye girmez); iç teknik alanlar gösterilmez. Kayıt, kullanıcının görebildiği üretim
-/// durumunda değilse 404 döner.
+/// Türkçe etiket ve okunur değerle döner. Sekmeyi görebilen ölçü, m³, sarf ve kaynak alanlarını da görür (alan maskesi
+/// yoktur); iç teknik alanlar gösterilmez. İstek Üretim ya da Özel Sandıklar R'siyle açılır; kayıt yalnız ait olduğu
+/// sekmenin R'si varsa döner (özel sandık → Özel Sandıklar, proje kaydı → Üretim). Kayıt yoksa ya da kullanıcının
+/// sekmesinde değilse aynı 404 döner (başka sekmedeki kaydın varlığı da sızmaz).
 /// </summary>
 public sealed class GetAmbalajKayitGecmisiQueryHandler(
     IUnitOfWork unitOfWork,
-    IRolService roller,
-    ICurrentUserService kullanici,
+    IRolService rolService,
+    ICurrentUserService currentUser,
     IReadQueryExecutor? readQueries = null)
     : IRequestHandler<GetAmbalajKayitGecmisiQuery, Result<IReadOnlyList<AmbalajKayitGecmisiDto>>>
 {
@@ -33,16 +36,16 @@ public sealed class GetAmbalajKayitGecmisiQueryHandler(
         GetAmbalajKayitGecmisiQuery request,
         CancellationToken cancellationToken)
     {
-        var kayitlar = AmbalajDurumErisimi.Filtrele(
-            _readQueries.AsNoTracking(unitOfWork.GetRepository<AmbalajUretimKaydi>().Queryable()).Where(k => k.Id == request.KayitId),
-            await AmbalajYetkilendirmeYardimcisi.IzinliDurumlariGetirAsync(roller, kullanici, cancellationToken));
+        var gorunurluk = await AmbalajYetkilendirmeYardimcisi.KayitGorunurluguAsync(
+            rolService, currentUser, raporlarHepsiniGorur: false, cancellationToken);
+        var kayitlar = gorunurluk.Suz(_readQueries.AsNoTracking(unitOfWork.GetRepository<AmbalajUretimKaydi>().Queryable()))
+            .Where(k => k.Id == request.KayitId);
         if (await _readQueries.CountAsync(kayitlar, cancellationToken) == 0)
             return Result<IReadOnlyList<AmbalajKayitGecmisiDto>>.Failure("Ambalaj kaydı bulunamadı.", 404);
 
         var hareketler = await _readQueries.ToListAsync(
             _readQueries.AsNoTracking(unitOfWork.GetRepository<AmbalajUretimHareketi>().Queryable())
                 .Where(h => h.AmbalajUretimKaydiId == request.KayitId), cancellationToken);
-        var izin = await AmbalajYetkilendirmeYardimcisi.GorunumYetkileriniGetirAsync(roller, kullanici, cancellationToken);
         var kullaniciIds = hareketler.Select(h => h.KullaniciId).Distinct().ToList();
         var adlar = (await _readQueries.ToListAsync(
                 _readQueries.AsNoTracking(unitOfWork.GetRepository<Kullanici>().Queryable()).Where(k => kullaniciIds.Contains(k.Id)),
@@ -69,7 +72,7 @@ public sealed class GetAmbalajKayitGecmisiQueryHandler(
             {
                 var ilk = g.OrderBy(h => h.Id).First();
                 var degisiklikler = g.OrderBy(h => h.Id)
-                    .Where(h => AmbalajKayitGecmisiBicimi.Gorunur(h.AlanAdi, izin))
+                    .Where(h => AmbalajKayitGecmisiBicimi.Gorunur(h.AlanAdi))
                     .Where(h => h.EskiDeger != null || h.YeniDeger != null)
                     .Select(h => new AmbalajAlanDegisikligiDto(
                         AmbalajKayitGecmisiBicimi.Etiket(h.AlanAdi),
@@ -88,7 +91,7 @@ public sealed class GetAmbalajKayitGecmisiQueryHandler(
     }
 }
 
-/// <summary>Hareket alanlarının ekran etiketi, okunur değeri ve görünüm izni.</summary>
+/// <summary>Hareket alanlarının ekran etiketi ve okunur değeri.</summary>
 internal static class AmbalajKayitGecmisiBicimi
 {
     private static readonly Dictionary<string, string> Etiketler = new(StringComparer.Ordinal)
@@ -130,25 +133,8 @@ internal static class AmbalajKayitGecmisiBicimi
         [nameof(AmbalajUretimKaydi.IptalNedeni)] = "İptal nedeni"
     };
 
-    private static readonly HashSet<string> OlcuAlanlari = new(StringComparer.Ordinal)
-        { nameof(AmbalajUretimKaydi.Boy), nameof(AmbalajUretimKaydi.En), nameof(AmbalajUretimKaydi.Yukseklik) };
-
-    private static readonly HashSet<string> M3Alanlari = new(StringComparer.Ordinal)
-    {
-        nameof(AmbalajUretimKaydi.HesaplananBirimM3), nameof(AmbalajUretimKaydi.HesaplananToplamM3),
-        nameof(AmbalajUretimKaydi.M3Override), nameof(AmbalajUretimKaydi.M3OverrideNedeni), nameof(AmbalajUretimKaydi.ToplamM3)
-    };
-
-    private static readonly HashSet<string> SarfAlanlari = new(StringComparer.Ordinal)
-        { nameof(AmbalajUretimKaydi.SarfOrani), nameof(AmbalajUretimKaydi.SarfM3) };
-
-    /// <summary>Alan ekranda gösterilir mi: etiketli (teknik olmayan) ve kullanıcının görünüm izni olan alanlar.</summary>
-    public static bool Gorunur(string alan, AmbalajGorunumYetkileri izin) =>
-        Etiketler.ContainsKey(alan) &&
-        (izin.OlcuGorunur || !OlcuAlanlari.Contains(alan)) &&
-        (izin.M3Gorunur || !M3Alanlari.Contains(alan)) &&
-        (izin.SarfGorunur || !SarfAlanlari.Contains(alan)) &&
-        (izin.KaynakGorunur || alan != nameof(AmbalajUretimKaydi.KaynakKayitId));
+    /// <summary>Alan ekranda gösterilir mi: yalnız etiketli (teknik olmayan) alanlar.</summary>
+    public static bool Gorunur(string alan) => Etiketler.ContainsKey(alan);
 
     public static string Etiket(string alan) => Etiketler.GetValueOrDefault(alan, alan);
 

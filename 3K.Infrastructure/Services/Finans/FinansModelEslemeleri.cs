@@ -47,6 +47,8 @@ internal static class FinansModelEslemeleri
             SandikTipi = entity.SandikTipi,
             SandikCinsi = entity.SandikCinsi,
             Boy = entity.Boy,
+            NetKg = entity.NetKg,
+            GrossKg = entity.GrossKg,
             En = entity.En,
             Yukseklik = entity.Yukseklik,
             IcSandikSablonId = entity.IcSandikSablonId,

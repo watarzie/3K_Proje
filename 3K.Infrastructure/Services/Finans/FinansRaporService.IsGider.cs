@@ -6,7 +6,7 @@ namespace _3K.Infrastructure.Services.Finans;
 /// <summary>
 /// İşler ve gider raporları. İşler raporu siparişi açılan (tam ya da kısmi) ve açılmayan işleri ayrı bölümlerde ya da
 /// birlikte verir; her bölümün altında ve en altta para birimi bazında toplamlar vardır. İlave, Saha, Yedek ve Özel
-/// işlerde ölçü; bütün işlerde açıklama, sandık cinsi ve talep eden yazılır. İptal edilmiş ya da kaynağı pasif iş
+/// işlerde ölçü (tek seferlik işte elle girilen net/brüt kg da); bütün işlerde açıklama, sandık cinsi ve talep eden yazılır. İptal edilmiş ya da kaynağı pasif iş
 /// ("iptalleri dahil et" seçilince listelenir) panel kuralıyla aynı biçimde toplamlara girmez, ayrı toplanır. Gider
 /// raporu kategoriye ya da projeye göre ara toplamlıdır; avans ve iptal maliyet değildir, toplamlara girmez, avans ayrı
 /// toplanır. PDF ve Excel aynı içeriği taşır.
@@ -16,14 +16,14 @@ internal sealed partial class FinansRaporService
     internal static readonly string[] IsRaporuBasliklari =
     [
         "Kayıt No", "Proje", "Müşteri", "Kategori", "İş Türü", "İş Adı", "Sandık No", "Sandık Cinsi", "Ölçü (mm)",
-        "Adet", "Toplam m³", "Ahşap m³", "Kontra m³", "Talep Eden", "Açıklama", "Finans Tarihi", "Durum", "Para Birimi",
+        "Net kg", "Brüt kg", "Adet", "Toplam m³", "Ahşap m³", "Kontra m³", "Talep Eden", "Açıklama", "Finans Tarihi", "Durum", "Para Birimi",
         "Fiyatlandırma", "Birim Fiyat", "KDV %", "Net", "KDV", "Toplam", "Sipariş Net", "Kalan Sipariş", "Sipariş Durumu",
         "PO", "Fatura"
     ];
 
     private static readonly float[] IsRaporuPdfGenislikleri =
     [
-        0.55f, 1f, 1.1f, 0.85f, 0.85f, 1.35f, 0.55f, 0.8f, 1f, 0.45f, 0.6f, 0.6f, 0.6f, 1f, 1.7f, 0.75f, 0.8f, 0.5f,
+        0.55f, 1f, 1.1f, 0.85f, 0.85f, 1.35f, 0.55f, 0.8f, 1f, 0.5f, 0.5f, 0.45f, 0.6f, 0.6f, 0.6f, 1f, 1.7f, 0.75f, 0.8f, 0.5f,
         0.75f, 0.85f, 0.45f, 0.95f, 0.85f, 0.95f, 0.95f, 0.95f, 0.85f, 0.9f, 0.9f
     ];
 
@@ -39,8 +39,9 @@ internal sealed partial class FinansRaporService
     // Toplam satırlarında değerlerin yazıldığı sütunlar; yerleri başlıktan bulunur (sütun eklenince kaymaz).
     private static readonly int IsEtiketSutunu = Array.IndexOf(IsRaporuBasliklari, "Proje");
     private static readonly int IsParaBirimiSutunu = Array.IndexOf(IsRaporuBasliklari, "Para Birimi");
-    private static readonly int[] IsM3Sutunlari =
-        new[] { "Toplam m³", "Ahşap m³", "Kontra m³" }.Select(x => Array.IndexOf(IsRaporuBasliklari, x)).ToArray();
+    // Üç ondalıkla yazılan sütunlar: m³ ve net/brüt kg (kolon numeric(18,3)); PDF, önizleme ve Excel aynı biçimi kullanır.
+    private static readonly int[] IsUcHaneliSutunlar =
+        new[] { "Toplam m³", "Ahşap m³", "Kontra m³", "Net kg", "Brüt kg" }.Select(x => Array.IndexOf(IsRaporuBasliklari, x)).ToArray();
     private static readonly int GiderEtiketSutunu = Array.IndexOf(GiderRaporuBasliklari, "Kategori");
     private static readonly int GiderParaBirimiSutunu = Array.IndexOf(GiderRaporuBasliklari, "Para Birimi");
 
@@ -94,7 +95,7 @@ internal sealed partial class FinansRaporService
         return new BolumluRapor(
             $"Finans İşleri Raporu — {FinansEtiketleri.IsRaporuKapsami(kapsam)}",
             altBaslik,
-            [new RaporTablosu("İşler", IsRaporuBasliklari, satirlar, IsRaporuPdfGenislikleri, IsM3Sutunlari)],
+            [new RaporTablosu("İşler", IsRaporuBasliklari, satirlar, IsRaporuPdfGenislikleri, IsUcHaneliSutunlar)],
             "Toplamlar para birimi bazındadır, para birimleri toplanmaz. Sipariş durumu PO'ya bağlanan net tutara göredir; kısmi açılan işte kalan sipariş görünür. İptal edilmiş ve kaynağı pasif işler toplamlara girmez.");
     }
 
@@ -102,7 +103,7 @@ internal sealed partial class FinansRaporService
     [
         item.Id, item.ProjeNo, item.Musteri, FinansKategoriKurali.Ad(item.Kategori), FinansEtiketleri.IsTuru(item.IsTuru),
         item.IsAdi, item.SandikNo, BosIseNull(FinansEtiketleri.SandikCinsi(item.SandikCinsi, item.SandikTipi)), IsOlcusu(item),
-        item.Adet, item.ToplamM3, item.AhsapM3, item.KontraM3, TalepEden(item), item.Aciklama, item.FinansTarihi,
+        item.NetKg, item.GrossKg, item.Adet, item.ToplamM3, item.AhsapM3, item.KontraM3, TalepEden(item), item.Aciklama, item.FinansTarihi,
         item.IptalEdildi ? "İptal" : !item.KaynakAktif ? "Kaynağı pasif" : FinansEtiketleri.IsDurumu(item.Durum),
         item.ParaBirimi, FinansEtiketleri.FiyatlandirmaBirimi(item.FiyatlandirmaBirimi), item.BirimFiyat, item.KdvOrani,
         item.NetTutar, item.KdvTutari, item.ToplamTutar, item.SiparisNetTutar, item.KalanSiparisNetTutar,
@@ -133,7 +134,7 @@ internal sealed partial class FinansRaporService
         }
     }
 
-    /// <summary>İlave, Saha, Yedek ve Özel işte "B × E × Y" (mm); üç ölçü de girilmemişse ya da tür dışındaysa boş.</summary>
+    /// <summary>İlave, Saha, Yedek, İç sandık ve Özel işte "B × E × Y" (mm); üç ölçü de girilmemişse ya da tür dışındaysa boş.</summary>
     internal static string? IsOlcusu(FinansIsKaydiModel item) =>
         FinansIsRaporAlanlari.OlculuIsTuru(item.IsTuru) && item.Boy > 0 && item.En > 0 && item.Yukseklik > 0
             ? OlcuMetni(item.Boy, item.En, item.Yukseklik)

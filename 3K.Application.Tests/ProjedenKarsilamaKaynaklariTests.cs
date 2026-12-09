@@ -76,7 +76,7 @@ public sealed class ProjedenKarsilamaKaynaklariTests
     {
         using var k = new Kurgu(ProjeTipi.Normal);
 
-        var grid = await new GetGridUrunlerQueryHandler(k.Uow, new LookupStub(), new OrtakSaha())
+        var grid = await new GetGridUrunlerQueryHandler(k.Uow, new LookupStub(), new OrtakSaha(), new OrtakSatirSeferOkuyucu())
             .Handle(new GetGridUrunlerQuery { ProjeId = KaynakProjeId }, default);
         var kaynaklar = await k.KaynaklarAsync();
 
@@ -169,7 +169,7 @@ public sealed class ProjedenKarsilamaKaynaklariTests
 
         public async Task<List<GridUrunDto>> GridAsync()
         {
-            var sonuc = await new GetGridUrunlerQueryHandler(Uow, new LookupStub(), new OrtakSaha())
+            var sonuc = await new GetGridUrunlerQueryHandler(Uow, new LookupStub(), new OrtakSaha(), new OrtakSatirSeferOkuyucu())
                 .Handle(new GetGridUrunlerQuery { ProjeId = KaynakProjeId }, default);
             Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
             return sonuc.Value!;

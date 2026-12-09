@@ -68,7 +68,7 @@ namespace _3K.Application.Features.SandikIslemleri.Queries
         public List<BarkodEtiketUrunSecimi> Secimler { get; set; } = [];
     }
 
-    public sealed class BarkodEtiketQueryHandlers(IBarkodEtiketService service) :
+    public sealed class BarkodEtiketQueryHandlers(IBarkodEtiketService service, IProjeGorunurlukService gorunurluk) :
         IRequestHandler<BarkodEtiketProjeleriQuery, Result<SayfaliSonuc<BarkodEtiketProjesi>>>,
         IRequestHandler<BarkodEtiketProjeQuery, Result<BarkodEtiketProjesi>>,
         IRequestHandler<BarkodEtiketSandiklariQuery, Result<SayfaliSonuc<BarkodEtiketSandikSatiri>>>,
@@ -78,7 +78,8 @@ namespace _3K.Application.Features.SandikIslemleri.Queries
     {
         public async Task<Result<SayfaliSonuc<BarkodEtiketProjesi>>> Handle(BarkodEtiketProjeleriQuery request, CancellationToken cancellationToken) =>
             Result<SayfaliSonuc<BarkodEtiketProjesi>>.Success(
-                await service.ProjeleriListeleAsync(request.Arama, request.Sayfa, request.Boyut, cancellationToken));
+                await service.ProjeleriListeleAsync(request.Arama, request.Sayfa, request.Boyut,
+                    await gorunurluk.KapsamAsync(cancellationToken), cancellationToken));
 
         public async Task<Result<BarkodEtiketProjesi>> Handle(BarkodEtiketProjeQuery request, CancellationToken cancellationToken) =>
             Result<BarkodEtiketProjesi>.Success(await service.ProjeAsync(request.ProjeId, cancellationToken));

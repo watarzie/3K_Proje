@@ -47,7 +47,8 @@ if ($TrxPath) {
 }
 foreach ($taskTestFile in Get-ChildItem -LiteralPath (Join-Path $taskRepository '3K.Application.Tests') -Filter '*.cs') {
     $taskTestSource = Get-Content -LiteralPath $taskTestFile.FullName -Raw -Encoding UTF8
-    $taskTestClass = [regex]::Match($taskTestSource, 'public\s+(?:sealed\s+|partial\s+)?class\s+(?<Name>\w+Tests)\b')
+    # "public sealed partial class" ve parça dosyalardaki "partial class" de tanınır (sınıf birden çok dosyaya bölünebilir).
+    $taskTestClass = [regex]::Match($taskTestSource, '(?:public\s+)?(?:(?:sealed|partial|static)\s+)*class\s+(?<Name>\w+Tests)\b')
     if (-not $taskTestClass.Success) { continue }
     foreach ($taskMethod in [regex]::Matches($taskTestSource, 'public\s+(?:async\s+)?(?:Task|void)\s+(?<Name>\w+)\s*\(')) {
         $taskTests[('{0}.{1}' -f $taskTestClass.Groups['Name'].Value, $taskMethod.Groups['Name'].Value)] = $true

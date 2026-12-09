@@ -398,7 +398,7 @@ public sealed class BarkodEtiketTests
 
             var sahaProjesi = await servis.ProjeAsync(digerProjeId, default);
             Assert.Equal(("PA600-22", "SONELGAZ", "ALGERİA"), (sahaProjesi.SeriNo, sahaProjesi.Musteri, sahaProjesi.Lokasyon));
-            Assert.Contains(sahaProjesi, (await servis.ProjeleriListeleAsync("pa600-22", null, null, default)).Items);
+            Assert.Contains(sahaProjesi, (await servis.ProjeleriListeleAsync("pa600-22", null, null, ProjeGorunurlukKapsami.Tumu, default)).Items);
 
             var ezpl = await servis.SandikEtiketleriAsync(digerProjeId, [new(digerSandik, 2)], 2026, 9, BarkodEtiketBicimi.Ezpl, default);
             Assert.Matches(@"^Sandik_Etiketleri_PA600-22-23-24-SAHA_\d{8}_\d{6}\.prn$", ezpl.DosyaAdi);

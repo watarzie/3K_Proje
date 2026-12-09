@@ -17,26 +17,32 @@ namespace _3K.Application.Features.ProjeIslemleri.Queries
         private readonly ISahaTamamlamaService _sahaTamamlamaService;
         private readonly IRolService _rolService;
         private readonly ICurrentUserService _currentUserService;
+        private readonly IProjeGorunurlukService _gorunurluk;
 
         public ProjeListeleQueryHandler(
             IProjeRepository projeRepository,
             ILookupCacheService lookupCache,
             ISahaTamamlamaService sahaTamamlamaService,
             IRolService rolService,
-            ICurrentUserService currentUserService)
+            ICurrentUserService currentUserService,
+            IProjeGorunurlukService gorunurluk)
         {
             _projeRepository = projeRepository;
             _lookupCache = lookupCache;
             _sahaTamamlamaService = sahaTamamlamaService;
             _rolService = rolService;
             _currentUserService = currentUserService;
+            _gorunurluk = gorunurluk;
         }
 
         public async Task<Result<PaginatedList<ProjeDto>>> Handle(ProjeListeleQuery request, CancellationToken cancellationToken)
         {
             var (projeler, totalCount) = await _projeRepository.GetFilteredPagedAsync(
-                request.ProjeTipiId, request.SearchTerm, request.IsSevkEdilen,
-                request.PageNumber, request.PageSize, cancellationToken);
+                request.ProjeTipiId, request.SearchTerm, request.IsSevkEdilen, request.ProjeMuduruKullaniciId,
+                request.PageNumber, request.PageSize, await _gorunurluk.KapsamAsync(cancellationToken), cancellationToken);
+            var mudurAdlari = await _projeRepository.ProjeMuduruAdlariAsync(
+                projeler.Where(p => p.ProjeMuduruKullaniciId.HasValue).Select(p => p.ProjeMuduruKullaniciId!.Value).Distinct().ToList(),
+                cancellationToken);
 
             var normalKaynakSatirIds = projeler
                 .Where(p => p.ProjeTipiId == (int)ProjeTipi.Normal)
@@ -182,7 +188,10 @@ namespace _3K.Application.Features.ProjeIslemleri.Queries
                     OlcuResmiNo = p.OlcuResmiNo,
                     NakilOlcuResmiNo = p.NakilOlcuResmiNo,
                     SonMontajResmiNo = p.SonMontajResmiNo,
-                    ProjeMuduru = p.ProjeMuduru,
+                    // Müdür olan kullanıcının adı soyadı; çekideki ham ad ayrı alandadır.
+                    ProjeMuduruKullaniciId = p.ProjeMuduruKullaniciId,
+                    ProjeMuduru = p.ProjeMuduruKullaniciId is int mudurId ? mudurAdlari.GetValueOrDefault(mudurId) : null,
+                    CekidekiProjeMuduru = p.ProjeMuduru,
                     FotografBaglantilari = fotografGorunur
                         ? ProjeFotografBaglantisiDto.Liste(p.FotografBaglantilari ?? [])
                         : []

@@ -9,7 +9,8 @@ using _3K.Core.Models;
 namespace _3K.Application.Features.SevkiyatIslemleri.Queries;
 
 /// <summary>Sevkiyatlar sayfası sorguları: sefer listesi, sefer detayı ve istatistikler.</summary>
-public sealed class SevkiyatQueryHandlers(IUnitOfWork unitOfWork, IReadQueryExecutor readQueries) :
+public sealed class SevkiyatQueryHandlers(
+    IUnitOfWork unitOfWork, IReadQueryExecutor readQueries, IProjeGorunurlukService gorunurluk) :
     IRequestHandler<SevkSeferleriQuery, Result<PaginatedList<SevkSeferiOzetDto>>>,
     IRequestHandler<SevkSeferiDetayQuery, Result<SevkSeferiDetayDto>>,
     IRequestHandler<SevkiyatIstatistikQuery, Result<SevkiyatIstatistikDto>>
@@ -17,7 +18,7 @@ public sealed class SevkiyatQueryHandlers(IUnitOfWork unitOfWork, IReadQueryExec
     public async Task<Result<PaginatedList<SevkSeferiOzetDto>>> Handle(SevkSeferleriQuery request, CancellationToken cancellationToken)
     {
         var satirlar = await SevkSeferiOkuyucu.SatirlarAsync(unitOfWork, readQueries, request.Baslangic, request.Bitis,
-            request.ProjeTipiId, cancellationToken);
+            request.ProjeTipiId, await gorunurluk.KapsamAsync(cancellationToken), cancellationToken);
         var seferler = SevkSeferiOkuyucu.Suz(SevkSeferiOkuyucu.Seferler(satirlar), request.Plaka, request.ProjeNo).ToList();
         var pageSize = Math.Clamp(request.PageSize, 1, 100);
         var pageNumber = Math.Max(1, request.PageNumber);
@@ -27,7 +28,11 @@ public sealed class SevkiyatQueryHandlers(IUnitOfWork unitOfWork, IReadQueryExec
 
     public async Task<Result<SevkSeferiDetayDto>> Handle(SevkSeferiDetayQuery request, CancellationToken cancellationToken)
     {
-        var query = unitOfWork.GetRepository<Sevkiyat>().Queryable().Where(s => s.Sandiklar.Any());
+        // Y-21: yalnız görünen projelerin sevkiyatları; hiçbiri görünmüyorsa sefer yok sayılır (404, var olmayanla aynı).
+        var kapsam = await gorunurluk.KapsamAsync(cancellationToken);
+        var query = unitOfWork.GetRepository<Sevkiyat>().Queryable()
+            .Where(s => s.Sandiklar.Any())
+            .ProjesiGorunenler(kapsam, s => s.Proje);
         if (request.SeferId is int seferId)
         {
             query = query.Where(s => s.SevkSeferiId == seferId);
@@ -74,7 +79,7 @@ public sealed class SevkiyatQueryHandlers(IUnitOfWork unitOfWork, IReadQueryExec
             return Result<SevkSeferiDetayDto>.Failure("Sefer bulunamadı.", 404);
 
         var idler = sevkiyatlar.Select(s => s.Id).ToArray();
-        var satirlar = await SevkSeferiOkuyucu.SatirlarAsync(unitOfWork, readQueries, null, null, null, cancellationToken, idler);
+        var satirlar = await SevkSeferiOkuyucu.SatirlarAsync(unitOfWork, readQueries, null, null, null, kapsam, cancellationToken, idler);
         var ozet = SevkSeferiOkuyucu.Seferler(satirlar).Single();
         SevkSeferi? sefer = request.SeferId is int id
             ? (await unitOfWork.GetRepository<SevkSeferi>().FindAsync(x => x.Id == id)).SingleOrDefault()
@@ -100,7 +105,7 @@ public sealed class SevkiyatQueryHandlers(IUnitOfWork unitOfWork, IReadQueryExec
     public async Task<Result<SevkiyatIstatistikDto>> Handle(SevkiyatIstatistikQuery request, CancellationToken cancellationToken)
     {
         var satirlar = await SevkSeferiOkuyucu.SatirlarAsync(unitOfWork, readQueries, request.Baslangic, request.Bitis,
-            null, cancellationToken);
+            null, await gorunurluk.KapsamAsync(cancellationToken), cancellationToken);
         var seferler = SevkSeferiOkuyucu.Seferler(satirlar);
         var bugun = TurkeyTime.Now;
         var plakalar = satirlar.Where(x => x.Plaka != null)

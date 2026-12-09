@@ -22,7 +22,9 @@ namespace _3K.Application.Features.GridIslemleri.Queries
         IReadQueryExecutor queryExecutor,
         ILookupCacheService lookupCache,
         ISahaTamamlamaService sahaTamamlamaService,
-        IGridHareketOkuyucu hareketOkuyucu)
+        IGridHareketOkuyucu hareketOkuyucu,
+        IGridSatirSeferOkuyucu seferOkuyucu,
+        IProjeGorunurlukService gorunurluk)
         : IRequestHandler<GetGridSahaUrunleriQuery, Result<GridSahaUrunleriDto>>
     {
         public async Task<Result<GridSahaUrunleriDto>> Handle(GetGridSahaUrunleriQuery request, CancellationToken cancellationToken)
@@ -31,8 +33,11 @@ namespace _3K.Application.Features.GridIslemleri.Queries
             var sayfaBoyutu = Math.Clamp(request.PageSize, 1, 100);
             var bugun = TurkeyTime.Now.Date;
 
+            // Y-21: liste, toplam ve özet sayılar yalnız görünen projelerden.
+            var gorunurKapsam = await gorunurluk.KapsamAsync(cancellationToken);
             var gelmis = queryExecutor.AsNoTracking(
                 GridSorgulari.SevkKilidiDisinda(unitOfWork.GetRepository<CekiSatiri>().Queryable())
+                    .Gorunenler(gorunurKapsam)
                     .Where(GridSorgulari.GridSahaDurumIfadesi));
             var bekleyenler = gelmis.Where(GridSorgulari.BekleyenPozitifIfadesi);
 
@@ -44,9 +49,13 @@ namespace _3K.Application.Features.GridIslemleri.Queries
                     Bekleyen = bekleyen
                 })),
                 cancellationToken);
-            var bugunMalKabul = await hareketOkuyucu.MalKabulSayisiAsync(bugun, bugun.AddDays(1), cancellationToken);
+            var bugunMalKabul = await hareketOkuyucu.MalKabulSayisiAsync(bugun, bugun.AddDays(1), gorunurKapsam, cancellationToken);
+            var irsaliyesizSayisi = await seferOkuyucu.IrsaliyesizSevkSayisiAsync(gorunurKapsam, cancellationToken);
 
-            var filtreli = Suz(GridSahaKapsami.TumuMu(request.Kapsam) ? gelmis : bekleyenler, request);
+            var kapsam = GridSahaKapsami.TumuMu(request.Kapsam) ? gelmis
+                : GridSahaKapsami.IrsaliyesizMi(request.Kapsam) ? IrsaliyesizKayitli(gelmis)
+                : bekleyenler;
+            var filtreli = Suz(kapsam, request);
             var tariheGoreSirala = GridSahaSiralama.Normalize(request.Siralama) == GridSahaSiralama.SonMalKabul;
             int toplam;
             IQueryable<CekiSatiri> sayfaSorgusu;
@@ -104,7 +113,9 @@ namespace _3K.Application.Features.GridIslemleri.Queries
                 cancellationToken);
 
             var sahayaAktarilanlar = await SahayaAktarilanlarAsync(satirlar, cancellationToken);
-            var sonMalKabuller = await hareketOkuyucu.SonMalKabulleriAsync(satirlar.Select(x => x.Id).ToList(), cancellationToken);
+            var sayfaIdleri = satirlar.Select(x => x.Id).ToList();
+            var sonMalKabuller = await hareketOkuyucu.SonMalKabulleriAsync(sayfaIdleri, cancellationToken);
+            var irsaliye = await IrsaliyeBilgileriAsync(sayfaIdleri, cancellationToken);
 
             return Result<GridSahaUrunleriDto>.Success(new GridSahaUrunleriDto
             {
@@ -114,14 +125,41 @@ namespace _3K.Application.Features.GridIslemleri.Queries
                     BekleyenAdet = ozetSatirlari.Sum(x => x.Bekleyen),
                     ProjeSayisi = ozetSatirlari.Select(x => x.ProjeId).Distinct().Count(),
                     EksikGelenSatir = ozetSatirlari.Count(x => x.GridDurumuId == (int)GridDurum.EksikGeldi),
-                    BugunMalKabul = bugunMalKabul
+                    BugunMalKabul = bugunMalKabul,
+                    IrsaliyesizSevkSayisi = irsaliyesizSayisi
                 },
                 Liste = new PaginatedList<GridSahaUrunDto>(
-                    satirlar.Select(x => Esle(x, sahayaAktarilanlar.Contains(x.Id), sonMalKabuller.GetValueOrDefault(x.Id))).ToList(),
+                    satirlar.Select(x => Esle(x, sahayaAktarilanlar.Contains(x.Id), sonMalKabuller.GetValueOrDefault(x.Id), irsaliye)).ToList(),
                     toplam,
                     sayfa,
                     sayfaBoyutu)
             });
+        }
+
+        /// <summary>İrsaliyesiz sevk kaydı olan satırlar (GridIrsaliyeKurali.IrsaliyesizKayitIfadesi; SQL alt sorgusu).</summary>
+        private IQueryable<CekiSatiri> IrsaliyesizKayitli(IQueryable<CekiSatiri> sorgu)
+        {
+            var irsaliyesizler = unitOfWork.GetRepository<GridSevkKaydi>().Queryable().Where(GridIrsaliyeKurali.IrsaliyesizKayitIfadesi);
+            return sorgu.Where(cs => irsaliyesizler.Any(k => k.CekiSatiriId == cs.Id));
+        }
+
+        /// <summary>
+        /// Sayfadaki satırların irsaliye bilgisi: girebilir miktar ve engel (irsaliye komutuyla aynı kural ve aynı girdi
+        /// okuyucusu), irsaliyesiz miktar ve aktif partinin sefer kayıtları. Yalnız sayfadaki satırlar okunur.
+        /// </summary>
+        private async Task<IrsaliyeBilgisi> IrsaliyeBilgileriAsync(List<int> idler, CancellationToken cancellationToken)
+        {
+            if (idler.Count == 0)
+                return new IrsaliyeBilgisi(new Dictionary<int, GridIrsaliyeGirebilir>(),
+                    new Dictionary<int, IReadOnlyList<GridIrsaliyesizKayit>>(), new Dictionary<int, IReadOnlyList<GridSatirSeferi>>());
+            var tamSatirlar = (await unitOfWork.GetRepository<CekiSatiri>().FindAsync(cs => idler.Contains(cs.Id))).ToList();
+            var girdiler = await GridIrsaliyeSatirOkuyucu.OkuAsync(unitOfWork, lookupCache, sahaTamamlamaService, tamSatirlar, cancellationToken);
+            var girebilirler = tamSatirlar.ToDictionary(
+                s => s.Id, s => GridIrsaliyeGirebilirKurali.Hesapla(s, girdiler[s.Id].Bayraklar, girdiler[s.Id].Icerikler));
+            return new IrsaliyeBilgisi(
+                girebilirler,
+                await seferOkuyucu.IrsaliyesizKayitlarAsync(idler, cancellationToken),
+                await seferOkuyucu.SatirSeferleriAsync(idler, cancellationToken));
         }
 
         private static IQueryable<CekiSatiri> Suz(IQueryable<CekiSatiri> sorgu, GetGridSahaUrunleriQuery request)
@@ -226,8 +264,10 @@ namespace _3K.Application.Features.GridIslemleri.Queries
             return map.Keys.ToHashSet();
         }
 
-        private GridSahaUrunDto Esle(UrunSatiri x, bool sahayaAktarildi, GridSonMalKabul? sonMalKabul)
+        private GridSahaUrunDto Esle(UrunSatiri x, bool sahayaAktarildi, GridSonMalKabul? sonMalKabul, IrsaliyeBilgisi irsaliye)
         {
+            var girebilir = irsaliye.Girebilirler.GetValueOrDefault(x.Id);
+            var irsaliyesizler = irsaliye.Irsaliyesizler.GetValueOrDefault(x.Id) ?? [];
             // Yoldaki miktar saf kuralla hesaplanır; bekleyen miktar SQL ikizinden gelir (eşdeğerlik testle sabit).
             var yolda = GridSahaBekleyenKurali.YoldakiMiktar(new CekiSatiri
             {
@@ -265,9 +305,20 @@ namespace _3K.Application.Features.GridIslemleri.Queries
                 SonMalKabulTarihi = sonMalKabul?.Tarih,
                 SonMalKabulPersoneli = sonMalKabul?.KullaniciAdi,
                 SahayaAktarildiMi = sahayaAktarildi,
-                GridAciklama = x.GridAciklama
+                GridAciklama = x.GridAciklama,
+                IrsaliyeyeGirebilirMiktar = girebilir?.Miktar ?? 0m,
+                IrsaliyeEngeli = girebilir?.Engel,
+                IrsaliyesizYoldaMiktar = irsaliyesizler.Sum(k => k.Miktar),
+                IrsaliyesizKayitIdler = irsaliyesizler.Select(k => k.KayitId).ToList(),
+                IrsaliyesizKayitlar = irsaliyesizler.ToList(),
+                AktifSevkSeferleri = irsaliye.Seferler.GetValueOrDefault(x.Id) ?? []
             };
         }
+
+        private sealed record IrsaliyeBilgisi(
+            IReadOnlyDictionary<int, GridIrsaliyeGirebilir> Girebilirler,
+            IReadOnlyDictionary<int, IReadOnlyList<GridIrsaliyesizKayit>> Irsaliyesizler,
+            IReadOnlyDictionary<int, IReadOnlyList<GridSatirSeferi>> Seferler);
 
         private sealed class TarihliSatir
         {

@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Reflection;
 using _3K.Application.Features.PdfIslemleri.Queries;
+using _3K.Application.Features.AmbalajIslemleri;
 using _3K.Application.Features.AmbalajIslemleri.Queries;
 using _3K.Core.Common;
 using _3K.Core.Entities;
@@ -34,7 +35,7 @@ public class RaporTutarliligiTests
             new() { Id = 4, ProjeId = 1, SandikNo = "SND-1", Adet = 9, Tur = AmbalajSandikTuru.Saha },
             new() { Id = 5, ProjeId = 1, SandikNo = "SND-3", Adet = 9, Tur = AmbalajSandikTuru.Ilave, IptalMi = true }
         ]);
-        var rows = AmbalajRaporVerisi.KayitlariGetir(uow, AmbalajSandikTuru.Ilave, izinliDurumlar: null);
+        var rows = AmbalajRaporVerisi.KayitlariGetir(uow, AmbalajSandikTuru.Ilave, new AmbalajKayitGorunurlugu(true, true));
         Assert.Equal([2, 1, 3], rows.Select(r => r.Id));
         Assert.Equal(6, rows.Sum(r => r.Adet));
         var groups = AmbalajUretimFormuGruplayici.Grupla([

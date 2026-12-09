@@ -28,37 +28,11 @@ internal static class AmbalajYasamDongusuYardimcisi
         if (ids.Count == 0) return null;
         return await AmbalajUretimFormuOlusturucu.OlusturAsync(uow, ids, cancellationToken);
     }
-    public static async Task<AmbalajFormSurumuDto> FormDtoAsync(AmbalajUretimFormuSurumu entity,
-        IRolService roles, ICurrentUserService user, CancellationToken ct)
+    /// <summary>Kayıtlı form sürümünü değişmez önizlemesiyle döndürür; alan maskesi yoktur (sekme R bütün alanları görür).</summary>
+    public static AmbalajFormSurumuDto FormDto(AmbalajUretimFormuSurumu entity)
     {
         var form = JsonSerializer.Deserialize<AmbalajUretimFormuModel>(entity.SnapshotJson)!;
-        Maskele(form, await AmbalajYetkilendirmeYardimcisi.GorunumYetkileriniGetirAsync(roles, user, ct));
         return new(entity.Id, entity.FormKimligi, entity.Surum, entity.CreatedDate, entity.OlusturanKullaniciId, entity.Aciklama, form);
-    }
-
-    public static void Maskele(AmbalajUretimFormuModel form, AmbalajGorunumYetkileri izin)
-    {
-        if (!izin.M3Gorunur) form.NetM3 = null;
-        if (!izin.SarfGorunur) form.SarfM3 = null;
-        if (!izin.M3Gorunur || !izin.SarfGorunur) form.ToplamM3 = null;
-        foreach (var k in form.Kalemler)
-        {
-            k.OlcuGorunur = izin.OlcuGorunur;
-            if (!izin.OlcuGorunur)
-            {
-                k.IcOlculer = null!;
-                k.DisOlculer = null!;
-                k.Parcalar = [];
-                k.OnDuvarYuksekligi = null;
-            }
-            if (!izin.M3Gorunur)
-            {
-                k.HesaplananNetM3 = k.NetM3 = k.M3Override = null;
-                k.Parcalar = [];
-            }
-            if (!izin.SarfGorunur) k.SarfM3 = k.SarfOrani = null;
-            if (!izin.M3Gorunur || !izin.SarfGorunur) k.ToplamM3 = null;
-        }
     }
 
     public static async Task GerceklesmeyiKaydetAsync(IUnitOfWork uow, AmbalajUretimKaydi k, int userId)
@@ -66,16 +40,63 @@ internal static class AmbalajYasamDongusuYardimcisi
         var repo = uow.GetRepository<AmbalajUretimGerceklesmesi>();
         if (repo.Queryable().Any(x => x.AmbalajUretimKaydiId == k.Id)) return;
         var proje = k.ProjeId.HasValue ? await uow.GetRepository<Proje>().GetByIdAsync(k.ProjeId.Value) : null;
-        var hesaplanir = AmbalajUretimPolitikasi.M3HesaplanabilirMi(k.SandikCinsi);
-        await repo.AddAsync(new AmbalajUretimGerceklesmesi
+        await repo.AddAsync(KayitDegerleriniYaz(new AmbalajUretimGerceklesmesi
         {
             GerceklesmeKimligi = Guid.NewGuid(), Surum = 1, AmbalajUretimKaydiId = k.Id,
             IsAkisKimligi = k.IsAkisKimligi, GerceklesmeTarihi = k.TamamlanmaTarihi ?? TurkeyTime.Now,
             ProjeId = k.ProjeId, ProjeNo = proje?.ProjeNo ?? k.ManuelProjeNo ?? string.Empty,
-            ProjeAdi = proje?.Musteri ?? k.ManuelProjeAdi, SandikNo = k.SandikNo, SandikAdi = k.Ad,
-            SandikCinsi = k.SandikCinsi, Tur = k.Tur, Adet = k.Adet, Boy = k.Boy, En = k.En, Yukseklik = k.Yukseklik,
-            NetM3 = hesaplanir ? k.M3Override ?? k.HesaplananToplamM3 : null,
-            SarfM3 = hesaplanir ? k.SarfM3 : null, FormulVersiyonu = k.M3HesaplamaVersiyonu, KullaniciId = userId
+            ProjeAdi = proje?.Musteri ?? k.ManuelProjeAdi, KullaniciId = userId
+        }, k));
+    }
+
+    /// <summary>
+    /// A8: tamamlanan kaydın ölçüsü sandıktan güncellenince gerçekleşmenin güncel sürümünden kayıttaki yeni sandık
+    /// değerleriyle (numara, ad, cins, adet, ölçü, m³, sarf) yeni sürüm yazar; gerçekleşme tarihi ve proje bilgisi
+    /// korunur, önceki sürümler değişmez. Gerçekleşmesi hiç olmayan eski tamamlanmış kayıtta ilk sürüm yazılır.
+    /// </summary>
+    public static async Task GerceklesmeyiOlcudenSurumleAsync(IUnitOfWork uow, AmbalajUretimKaydi k, int userId, string gerekce)
+    {
+        var repo = uow.GetRepository<AmbalajUretimGerceklesmesi>();
+        var guncel = repo.Queryable().Where(x => x.AmbalajUretimKaydiId == k.Id).OrderByDescending(x => x.Surum).FirstOrDefault();
+        if (guncel == null)
+        {
+            await GerceklesmeyiKaydetAsync(uow, k, userId);
+            return;
+        }
+        var yeni = KayitDegerleriniYaz(new AmbalajUretimGerceklesmesi
+        {
+            GerceklesmeKimligi = guncel.GerceklesmeKimligi, Surum = guncel.Surum + 1, OncekiSurumId = guncel.Id,
+            AmbalajUretimKaydiId = k.Id, IsAkisKimligi = guncel.IsAkisKimligi, GerceklesmeTarihi = guncel.GerceklesmeTarihi,
+            ProjeId = guncel.ProjeId, ProjeNo = guncel.ProjeNo, ProjeAdi = guncel.ProjeAdi,
+            KullaniciId = userId, Gerekce = gerekce
+        }, k);
+        await repo.AddAsync(yeni);
+        // Gerçekleşme düzeltmesiyle aynı iz: eski ve yeni sürümün özetleri kayıt geçmişinde durur.
+        await uow.GetRepository<AmbalajUretimHareketi>().AddAsync(new()
+        {
+            AmbalajUretimKaydiId = k.Id, KullaniciId = userId,
+            Islem = "Gerçekleşme ölçüden güncellendi", AlanAdi = "GerceklesmeSnapshot",
+            EskiDeger = JsonSerializer.Serialize(new { guncel.Surum, guncel.Adet, guncel.Boy, guncel.En, guncel.Yukseklik, guncel.NetM3, guncel.SarfM3 }),
+            YeniDeger = JsonSerializer.Serialize(new { yeni.Surum, yeni.Adet, yeni.Boy, yeni.En, yeni.Yukseklik, yeni.NetM3, yeni.SarfM3 }),
+            Aciklama = gerekce
         });
+    }
+
+    /// <summary>Gerçekleşmenin kayıttan gelen sandık ve miktar değerleri; ilk sürüm ve ölçü güncellemesi aynı kuralı kullanır.</summary>
+    private static AmbalajUretimGerceklesmesi KayitDegerleriniYaz(AmbalajUretimGerceklesmesi g, AmbalajUretimKaydi k)
+    {
+        var hesaplanir = AmbalajUretimPolitikasi.M3HesaplanabilirMi(k.SandikCinsi);
+        g.SandikNo = k.SandikNo;
+        g.SandikAdi = k.Ad;
+        g.SandikCinsi = k.SandikCinsi;
+        g.Tur = k.Tur;
+        g.Adet = k.Adet;
+        g.Boy = k.Boy;
+        g.En = k.En;
+        g.Yukseklik = k.Yukseklik;
+        g.NetM3 = hesaplanir ? k.M3Override ?? k.HesaplananToplamM3 : null;
+        g.SarfM3 = hesaplanir ? k.SarfM3 : null;
+        g.FormulVersiyonu = k.M3HesaplamaVersiyonu;
+        return g;
     }
 }

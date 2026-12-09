@@ -87,6 +87,14 @@ namespace _3K_API.Controllers
         public async Task<IActionResult> UcKSandikDurumPdfIndir(int projeId, CancellationToken cancellationToken) =>
             (await _mediator.Send(new GetUcKSandikDurumPdfQuery { ProjeId = projeId }, cancellationToken)).ToFileResult();
 
+        /// <summary>
+        /// Proje sandık malzeme raporu (R-09); format "pdf" veya "excel". İzin malzeme ekranıyla aynıdır
+        /// (sandik-malzeme-kullanimi R ve projenin tipinin 3K/sandık okuması).
+        /// </summary>
+        [HttpGet("sandik-malzeme/{projeId}/{format}")]
+        public async Task<IActionResult> SandikMalzemeRaporuIndir(int projeId, string format, CancellationToken cancellationToken) =>
+            (await _mediator.Send(new GetSandikMalzemeRaporuQuery { ProjeId = projeId, Format = format }, cancellationToken)).ToFileResult();
+
         [HttpGet("stok")]
         public async Task<IActionResult> StokPdfIndir([FromQuery] int? durumId, CancellationToken cancellationToken) =>
             (await _mediator.Send(new GetStokPdfQuery { DurumId = durumId }, cancellationToken)).ToFileResult();

@@ -1,3 +1,4 @@
+using _3K.Core.Common;
 using _3K.Core.Entities;
 using _3K.Core.Enums;
 using _3K.Core.Interfaces;
@@ -19,11 +20,15 @@ namespace _3K.Infrastructure.Services
 
         public async Task<IEnumerable<Sandik>> GetProjeSandiklariAsync(int projeId)
         {
-            var sandiklar = await _context.Sandiklar
-                .AsNoTracking()
-                .Where(s => s.ProjeId == projeId)
-                .OrderBy(s => s.SandikNo)
-                .ToListAsync();
+            // Numara metin olarak saklanır; veritabanı sırası 1, 10, 2 verir. Raporlarla aynı doğal sıra (1, 2, 10, 10A, B)
+            // bellekte kurulur: liste tek projenin sandıklarıdır ve zaten tamamı okunur. Eşit numarada Id sırası kararlılık içindir.
+            var sandiklar = (await _context.Sandiklar
+                    .AsNoTracking()
+                    .Where(s => s.ProjeId == projeId)
+                    .ToListAsync())
+                .OrderBy(s => s.SandikNo, SandikNumarasiComparer.Instance)
+                .ThenBy(s => s.Id)
+                .ToList();
 
             var etkinIcerikler = await GetEtkinSandikIcerikleriAsync(
                 sandiklar,

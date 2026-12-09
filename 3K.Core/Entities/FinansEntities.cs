@@ -76,6 +76,14 @@ namespace _3K.Core.Entities
         public decimal? Boy { get; set; }
         public decimal? En { get; set; }
         public decimal? Yukseklik { get; set; }
+        /// <summary>
+        /// Tek seferlik (özel) işte elle girilen sandık ağırlığı; sandıktaki (<see cref="Sandik.NetKg"/>,
+        /// <see cref="Sandik.GrossKg"/>) gibi net ve brüt kg ayrı ve isteğe bağlıdır. Yalnız bilgi amaçlıdır, tutara girmez
+        /// (<see cref="Models.FinansSandikBilgisiKurali"/>).
+        /// </summary>
+        public decimal? NetKg { get; set; }
+        /// <inheritdoc cref="NetKg"/>
+        public decimal? GrossKg { get; set; }
         public int? IcSandikSablonId { get; set; }
         public decimal Adet { get; set; }
         public string Birim { get; set; } = "Adet";

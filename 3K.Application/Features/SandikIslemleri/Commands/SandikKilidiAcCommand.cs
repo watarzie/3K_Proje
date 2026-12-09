@@ -70,19 +70,22 @@ namespace _3K.Application.Features.SandikIslemleri.Commands
         private readonly ICurrentUserService _currentUserService;
         private readonly ISahaTamamlamaService _sahaTamamlamaService;
         private readonly IReadQueryExecutor _readQueries;
+        private readonly ISandikKaliteOnayKilidi? _kaliteOnayKilidi;
 
         public SandikKilidiAcCommandHandler(
             IUnitOfWork unitOfWork,
             IHareketService hareketService,
             ICurrentUserService currentUserService,
             ISahaTamamlamaService sahaTamamlamaService,
-            IReadQueryExecutor readQueries)
+            IReadQueryExecutor readQueries,
+            ISandikKaliteOnayKilidi? kaliteOnayKilidi = null)
         {
             _unitOfWork = unitOfWork;
             _hareketService = hareketService;
             _currentUserService = currentUserService;
             _sahaTamamlamaService = sahaTamamlamaService;
             _readQueries = readQueries;
+            _kaliteOnayKilidi = kaliteOnayKilidi;
         }
 
         public async Task<Result> Handle(SandikKilidiAcCommand request, CancellationToken cancellationToken)
@@ -186,6 +189,10 @@ namespace _3K.Application.Features.SandikIslemleri.Commands
             {
                 await new SandikDuzeltmeKayitIslemi(_unitOfWork).AcAsync(
                     sandik, request.Aciklama, _currentUserService.UserId ?? 0, cancellationToken);
+                // Düzeltmede içerik değişebileceği için sandığın kalite onayı açılışta düşer (sandık sevkli kalır).
+                await SandikKaliteOnayDusurucu.DusurAsync(
+                    _unitOfWork, [sandik], SandikKaliteOnayKaldirmaTuru.DuzeltmeyeAcildi, _currentUserService.IslemKullaniciId,
+                    _kaliteOnayKilidi, cancellationToken);
             }
 
             await _unitOfWork.SaveChangesAsync();

@@ -11,6 +11,7 @@ namespace _3K.Infrastructure.Data
 
         // ======= Ana Tablo DbSet'leri =======
         public DbSet<Proje> Projeler { get; set; } = null!;
+        public DbSet<ProjeMuduruYazilisi> ProjeMuduruYazilislari { get; set; } = null!;
         public DbSet<Ceki> Cekiler { get; set; } = null!;
         public DbSet<CekiSatiri> CekiSatirlari { get; set; } = null!;
         public DbSet<Sandik> Sandiklar { get; set; } = null!;
@@ -31,6 +32,10 @@ namespace _3K.Infrastructure.Data
         public DbSet<SevkiyatSandik> SevkiyatSandiklari { get; set; } = null!;
         public DbSet<SandikDuzeltmeKaydi> SandikDuzeltmeKayitlari { get; set; } = null!;
         public DbSet<SandikDurumOlayi> SandikDurumOlaylari { get; set; } = null!;
+        public DbSet<SandikKaliteOnayi> SandikKaliteOnaylari { get; set; } = null!;
+        public DbSet<SandikKaliteKontrolMaddesi> SandikKaliteKontrolMaddeleri { get; set; } = null!;
+        public DbSet<KaliteKontrolMaddeTanimi> KaliteKontrolMaddeTanimlari { get; set; } = null!;
+        public DbSet<SandikMalzemeKullanimi> SandikMalzemeKullanimlari { get; set; } = null!;
         public DbSet<SevkSeferi> SevkSeferleri { get; set; } = null!;
         public DbSet<OnayBekleyenIslem> OnayBekleyenIslemler { get; set; } = null!;
         public DbSet<OnayIslemYetki> OnayIslemYetkileri { get; set; } = null!;
@@ -76,6 +81,13 @@ namespace _3K.Infrastructure.Data
         public DbSet<YuklemePlanYuku> YuklemePlanYukleri { get; set; } = null!;
         public DbSet<YuklemeOturumu> YuklemeOturumlari { get; set; } = null!;
         public DbSet<YuklemeOturumYuku> YuklemeOturumYukleri { get; set; } = null!;
+
+        // ======= Grid Nakliye (araç ve şoför tanımları) DbSet'leri =======
+        public DbSet<Arac> Araclar { get; set; } = null!;
+        public DbSet<Sofor> Soforler { get; set; } = null!;
+        public DbSet<GridSeferi> GridSeferleri { get; set; } = null!;
+        public DbSet<GridSevkKaydi> GridSevkKayitlari { get; set; } = null!;
+        public DbSet<GridIrsaliyeEki> GridIrsaliyeEkleri { get; set; } = null!;
 
         // ======= RBAC (Rol Tabanlı Erişim Kontrolü) DbSet'leri =======
         public DbSet<Rol> Roller { get; set; } = null!;
@@ -128,6 +140,7 @@ namespace _3K.Infrastructure.Data
             modelBuilder.ConfigureBildirimModule();
             modelBuilder.ConfigureHareketGecmisiModule();
             modelBuilder.ConfigureYuklemePlanlamaModule();
+            modelBuilder.ConfigureGridNakliyeModule();
 
             modelBuilder.SeedLookupData();
             modelBuilder.SeedApprovalRules();

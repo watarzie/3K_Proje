@@ -114,6 +114,26 @@ namespace _3K.Core.Entities
         }
 
         /// <summary>
+        /// A7 "Üretimi geri al": kaydı Planlandı'ya döndürür ve üretime ait tarihleri (üretim, tamamlanma, formda
+        /// girilen finans tarihi) temizler. Üretim tarihi olmayan kayıt finansa aktarıma hazır sayılmadığından finans
+        /// kalemi pasifleşir; plan seçimi (<see cref="UretimeAlindi"/>) korunur ki kayıt yeniden forma alınabilsin.
+        /// Kaynaklı kaydın senkron kilidi açılır, sandık ölçüsü yeniden kaynaktan gelir. Özel sandıkta üretime alınma
+        /// finansa aktarılmanın kendisidir; seçim de kalkar ("Finanstan geri al" ile aynı). Form sürümleri ve geçmiş
+        /// silinmez; kayıt yeniden forma alınınca üretime girer ve finans kalemi yeniden aktifleşir.
+        /// </summary>
+        public void UretimiPlanaGeriAl()
+        {
+            UretimDurumu = AmbalajUretimDurumu.Planlandi;
+            UretimTarihi = null;
+            TamamlanmaTarihi = null;
+            FinansTarihi = null;
+            if (BagimsizKayitMi)
+                UretimeAlindi = false;
+            else
+                KaynakSenkronizasyonuKilitliMi = false;
+        }
+
+        /// <summary>
         /// Kaynağı kaybolduğunda yalnız planlı ve kilitsiz kaynak kaydı sistem tarafından
         /// iptal edilir; üretime girmiş kayıtlar korunur.
         /// </summary>
@@ -127,7 +147,8 @@ namespace _3K.Core.Entities
         /// Üretim formu oluşturulurken (yeniden oluşturma dahil) kayıt güncel kaynak sandıktan tazelenir mi?
         /// Otomatik senkronizasyon ilk formdan sonra kaydı kilitler ve ezmez; ölçüsü yalnız sandıktan gelen kayıt
         /// başka yoldan düzeltilemediği için kullanıcının açık form işlemi sandıktaki son değeri alır. Tamamlanan
-        /// üretim fiziksel gerçekleşmedir, iptal ve bağımsız kayıt kaynağa bağlı değildir; bunlar tazelenmez.
+        /// üretim fiziksel gerçekleşmedir, iptal ve bağımsız kayıt kaynağa bağlı değildir; bunlar tazelenmez. Tamamlanan
+        /// kaydın ölçüsü yalnız açık kritik işlemle (A8 "Tamamlanan ölçüleri sandıktan güncelle") tazelenir.
         /// </summary>
         public bool FormdaKaynaktanTazelenirMi() =>
             KaynakKayitId.HasValue &&

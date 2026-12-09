@@ -8,8 +8,12 @@ namespace _3K.Core.Interfaces;
 /// </summary>
 public interface IGridHareketOkuyucu
 {
-    /// <summary>Süzgece uyan hareketler (yeniden eskiye, sayfalı) ve süzgecin personel özeti.</summary>
-    Task<GridHareketSayfasi> GridHareketleriAsync(GridHareketFiltresi filtre, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Süzgece uyan hareketler (yeniden eskiye, sayfalı) ve süzgecin personel özeti; yalnız <paramref name="kapsam"/>
+    /// içindeki projelerin hareketleri (Y-21; toplam ve özet de bu kümeden).
+    /// </summary>
+    Task<GridHareketSayfasi> GridHareketleriAsync(
+        GridHareketFiltresi filtre, ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken = default);
 
     /// <summary>Verilen çeki satırlarının en son mal kabul kaydı; kaydı olmayan satır sözlükte yoktur.</summary>
     Task<IReadOnlyDictionary<int, GridSonMalKabul>> SonMalKabulleriAsync(
@@ -23,6 +27,7 @@ public interface IGridHareketOkuyucu
     /// </summary>
     IQueryable<GridSonMalKabulTarihi> SonMalKabulTarihleri();
 
-    /// <summary>Aralıktaki mal kabul kaydı sayısı (bitiş hariç).</summary>
-    Task<int> MalKabulSayisiAsync(DateTime baslangicDahil, DateTime bitisHaric, CancellationToken cancellationToken = default);
+    /// <summary>Aralıktaki mal kabul kaydı sayısı (bitiş hariç); yalnız <paramref name="kapsam"/> içindeki projelerin.</summary>
+    Task<int> MalKabulSayisiAsync(
+        DateTime baslangicDahil, DateTime bitisHaric, ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken = default);
 }

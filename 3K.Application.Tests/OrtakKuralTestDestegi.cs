@@ -172,17 +172,50 @@ internal sealed class OrtakSaha : ISahaTamamlamaService
 {
     public HashSet<int> AktifKaynaklar { get; } = [];
     public List<int> SenkronizeEdilen { get; } = [];
+    /// <summary>Aktif tamamlama haritası kaç kez istendi (toplu okumaların sandık sayısıyla çoğalmadığını sınamak için).</summary>
+    public int AktifTamamlamaMapCagrisi { get; private set; }
     private Task<Dictionary<int, decimal>> Map(IEnumerable<int> ids) =>
         Task.FromResult(ids.Where(AktifKaynaklar.Contains).ToDictionary(x => x, _ => 1m));
     public Task<bool> AktifTamamlamaVarMiAsync(int id, CancellationToken token = default) => Task.FromResult(AktifKaynaklar.Contains(id));
-    public Task<Dictionary<int, decimal>> GetAktifTamamlamaMapAsync(IEnumerable<int> ids, CancellationToken token = default) => Map(ids);
+    public Task<Dictionary<int, decimal>> GetAktifTamamlamaMapAsync(IEnumerable<int> ids, CancellationToken token = default)
+    { AktifTamamlamaMapCagrisi++; return Map(ids); }
     public Task<Dictionary<int, decimal>> GetAktifGerceklesenTamamlamaMapAsync(IEnumerable<int> ids, CancellationToken token = default) => Map(ids);
     public Task<Dictionary<int, decimal>> GetAktifIsTamamlamaMapAsync(IEnumerable<int> ids, CancellationToken token = default) => Map(ids);
     public Task<Dictionary<int, decimal>> GetSevkEdilenTamamlamaMapAsync(IEnumerable<int> ids, CancellationToken token = default) => Map(ids);
     public Task<Dictionary<int, decimal>> GetSahaIptalKapananMapAsync(IEnumerable<int> ids, CancellationToken token = default) => Task.FromResult(new Dictionary<int, decimal>());
     public Task<Dictionary<int, decimal>> GetSevkEdilenGerceklesenTamamlamaMapAsync(IEnumerable<int> ids, CancellationToken token = default) => Map(ids);
     public Task<HashSet<int>> GetAktifSandikBazliAktarimSatirIdsAsync(IEnumerable<int> ids, CancellationToken token = default) => Task.FromResult(ids.Where(AktifKaynaklar.Contains).ToHashSet());
-    public Task<KaynakSandikSahaAktarimDurumu> GetKaynakSandikSahaAktarimDurumuAsync(IEnumerable<int> ids, CancellationToken token = default) => Task.FromResult(new KaynakSandikSahaAktarimDurumu());
+    /// <summary>Kaynak sandıkların saha aktarım durumu (varsayılan boş: hiçbir sandık sahaya aktarılmamış).</summary>
+    public KaynakSandikSahaAktarimDurumu KaynakSandikDurumu { get; set; } = new();
+    public Task<KaynakSandikSahaAktarimDurumu> GetKaynakSandikSahaAktarimDurumuAsync(IEnumerable<int> ids, CancellationToken token = default) => Task.FromResult(KaynakSandikDurumu);
     public Task SenkronizeKaynakProjelerAsync(IEnumerable<int> ids, CancellationToken token = default) { SenkronizeEdilen.AddRange(ids); return Task.CompletedTask; }
     public Task SenkronizeKaynakProjelerBySahaSandikIdsAsync(IEnumerable<int> ids, CancellationToken token = default) => Task.CompletedTask;
+}
+
+/// <summary>Sevk kaydı bağlamı yok sayılır (bellek testleri kayıt tablosuna dokunmaz; kayıtlar PostgreSQL testlerinde).</summary>
+internal sealed class OrtakSevkBaglami : IGridSevkBaglami
+{
+    public List<(int SatirId, GridSevkPartiTuru Tur, decimal? Onceki)> Sevkler { get; } = [];
+    public void SatirSevkEdildi(int cekiSatiriId, GridSevkPartiTuru partiTuru, decimal? oncekiGridSevkMiktari) =>
+        Sevkler.Add((cekiSatiriId, partiTuru, oncekiGridSevkMiktari));
+}
+
+/// <summary>Ürün listelerinde sefer bilgisi yok (bellek testleri).</summary>
+internal sealed class OrtakSatirSeferOkuyucu : IGridSatirSeferOkuyucu
+{
+    public Task<IReadOnlyDictionary<int, IReadOnlyList<GridSatirSeferi>>> SatirSeferleriAsync(
+        IReadOnlyCollection<int> cekiSatiriIdler, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyDictionary<int, IReadOnlyList<GridSatirSeferi>>>(new Dictionary<int, IReadOnlyList<GridSatirSeferi>>());
+
+    public Task<IReadOnlyDictionary<int, IReadOnlyList<GridIrsaliyesizKayit>>> IrsaliyesizKayitlarAsync(
+        IReadOnlyCollection<int> cekiSatiriIdler, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyDictionary<int, IReadOnlyList<GridIrsaliyesizKayit>>>(new Dictionary<int, IReadOnlyList<GridIrsaliyesizKayit>>());
+
+    public Task<int> IrsaliyesizSevkSayisiAsync(ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken) => Task.FromResult(0);
+}
+
+/// <summary>Satır silmede kapatılacak sevk kaydı yok (bellek testleri).</summary>
+internal sealed class OrtakSevkKaydiKapatici : IGridSevkKaydiKapatici
+{
+    public Task SatirKayitlariniKapatAsync(IReadOnlyCollection<int> cekiSatiriIdler, CancellationToken cancellationToken) => Task.CompletedTask;
 }

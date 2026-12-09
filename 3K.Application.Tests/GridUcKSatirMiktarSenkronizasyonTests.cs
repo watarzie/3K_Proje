@@ -448,9 +448,9 @@ public sealed class GridUcKSatirMiktarSenkronizasyonTests
         {
             var once = VeriOzeti();
             var lookup = new LookupStub();
-            var grid = await new GetGridUrunlerQueryHandler(Uow, lookup, Saha)
+            var grid = await new GetGridUrunlerQueryHandler(Uow, lookup, Saha, new OrtakSatirSeferOkuyucu())
                 .Handle(new GetGridUrunlerQuery { ProjeId = Proje.Id, SandikId = sandikId }, default);
-            var ucK = await new GetUcKUrunlerQueryHandler(Uow, lookup, Saha)
+            var ucK = await new GetUcKUrunlerQueryHandler(Uow, lookup, Saha, new OrtakSatirSeferOkuyucu())
                 .Handle(new GetUcKUrunlerQuery { ProjeId = Proje.Id, SandikId = sandikId }, default);
             Assert.True(grid.IsSuccess, grid.Error?.Message);
             Assert.True(ucK.IsSuccess, ucK.Error?.Message);

@@ -42,7 +42,9 @@ namespace _3K.Application.Features.PdfIslemleri.Queries
                 .Select(s => s.Id), cancellationToken);
             if (sevkiyatIdleri.Count == 0)
                 return Result<DosyaIcerigi>.Failure(SevkYok);
-            var satirlar = await SevkSeferiOkuyucu.SatirlarAsync(unitOfWork, readQueries, null, null, null, cancellationToken, sevkiyatIdleri);
+            // Proje görünürlük kapısında denetlendi (Y-21) ve sevkiyatlar yalnız bu projenin: ek süzgeç gerekmez.
+            var satirlar = await SevkSeferiOkuyucu.SatirlarAsync(unitOfWork, readQueries, null, null, null,
+                ProjeGorunurlukKapsami.Tumu, cancellationToken, sevkiyatIdleri);
             var seferler = await SevkiyatRaporOlusturucu.SeferlerAsync(unitOfWork, readQueries, lookup, satirlar, cancellationToken);
             var liste = MusteriCekiListesi.Kur(proje.ProjeNo, proje.Musteri, proje.Lokasyon, TurkeyTime.Now, seferler);
             if (liste.Sandiklar.Count == 0)

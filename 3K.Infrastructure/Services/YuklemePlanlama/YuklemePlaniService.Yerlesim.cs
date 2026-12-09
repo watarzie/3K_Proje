@@ -48,6 +48,9 @@ internal sealed partial class YuklemePlaniService
 
     public async Task<YuklemePlaniDetayi> PlanHesaplaAsync(YuklemePlaniHesaplaModel model, int? kullaniciId, CancellationToken cancellationToken)
     {
+        // Doğrulayıcıyla aynı kural: projesiz hesap ancak gönderilen elle (Excel dahil) yüklerle yapılır.
+        if (!YuklemePlaniKurali.ProjeYaDaYukVar(model.ProjeIdleri, model.ManuelYukler?.Count ?? 0))
+            throw new IsKuraliException(YuklemePlaniKurali.ProjeYaDaYukGerekliMesaji);
         await AileyiDenetleAsync(model.TasimaAilesiId, cancellationToken);
         await TipleriDenetleAsync(model.TasimaAilesiId, model.Ayarlar.TipIdleri, cancellationToken);
         var projeler = await ProjeleriAsync(model.ProjeIdleri, cancellationToken);
@@ -64,7 +67,10 @@ internal sealed partial class YuklemePlaniService
                 throw IsKuraliException.Cakisma(EszamanliKayit);
             onceki = await RevizyonAsync(plan.Id, plan.SonRevizyonNo, cancellationToken);
         }
-        else if (await AyniProjeliSonPlanAsync(projeler.Select(p => p.Id).ToList(), cancellationToken) is { } ayniProjeli)
+        // Projesiz hesap (saha isteği, 4 Aralık 2026) eşleşme aramaz: boş küme bütün projesiz planlarla eşleşir ve ayrı
+        // ayrı yapılan projesiz hesaplar tek plana yazılırdı. Aynı ekrandaki yeniden hesap plan kimliğiyle gelir.
+        else if (projeler.Count > 0 &&
+                 await AyniProjeliSonPlanAsync(projeler.Select(p => p.Id).ToList(), cancellationToken) is { } ayniProjeli)
         {
             // Ekranda plan kavramı yok (saha isteği, 20 Kasım 2026): aynı projeler yeniden hesaplanınca yeni plan açılmaz,
             // en son planın revizyonu artar (sahada yüklemesi süren kayıt hariç). Kullanıcı plan seçmediği için beklenen

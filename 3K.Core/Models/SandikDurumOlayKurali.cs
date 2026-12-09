@@ -54,6 +54,7 @@ namespace _3K.Core.Models
             SandikDurumOlayKaynagi.Toplu => "Toplu işlem",
             SandikDurumOlayKaynagi.Otomatik => "Otomatik",
             SandikDurumOlayKaynagi.GecmistenAktarildi => "Geçmişten aktarıldı",
+            SandikDurumOlayKaynagi.Grid => "Grid",
             _ => "Bilinmiyor"
         };
 

@@ -35,6 +35,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Grid Nakliye Faz 5: kullanıcının "İrsaliye Kalem Ekleme" Excel şablonu; yalnız KALEMLER sayfası doldurulur. -->
+    <EmbeddedResource Include="Resources\Irsaliye\IrsaliyeKalemEkleme.xlsx">
+      <LogicalName>_3K.Infrastructure.Resources.Irsaliye.IrsaliyeKalemEkleme.xlsx</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Sabit rapor fontları sunucudaki LatoFont klasörüne/izinlerine bağlı kalmaz. -->
     <EmbeddedResource Include="$(PkgQuestPDF)\LatoFont\Lato-Regular.ttf;$(PkgQuestPDF)\LatoFont\Lato-Bold.ttf;$(PkgQuestPDF)\LatoFont\Lato-Italic.ttf;$(PkgQuestPDF)\LatoFont\Lato-BoldItalic.ttf;$(PkgQuestPDF)\LatoFont\Lato-ExtraBold.ttf;$(PkgQuestPDF)\LatoFont\Lato-ExtraBoldItalic.ttf;$(PkgQuestPDF)\LatoFont\OFL.txt">
       <LogicalName>_3K.Infrastructure.Assets.AmbalajFonts.%(Filename)%(Extension)</LogicalName>

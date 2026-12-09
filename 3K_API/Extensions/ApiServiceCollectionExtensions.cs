@@ -23,6 +23,9 @@ public static class ApiServiceCollectionExtensions
 {
     public const string LoginRateLimitPolicy = "auth-login";
     public const string TwoFactorRateLimitPolicy = "two-factor";
+
+    /// <summary>Excel yükleyip sunucuda açan uçlar (ör. yükleme planı yük önizlemesi): kullanıcı başına dakikada 20.</summary>
+    public const string DosyaYuklemeRateLimitPolicy = "dosya-yukleme";
     public const string ForwardedHeadersSection = "ForwardedHeaders";
     public const string CorsPolicy = "AllowAll";
 
@@ -177,6 +180,9 @@ public static class ApiServiceCollectionExtensions
                 HizSiniriBolumleri.IstemciIpBasina(httpContext, HizSiniriBolumleri.GirisDakikaLimiti));
             options.AddPolicy(TwoFactorRateLimitPolicy, httpContext =>
                 HizSiniriBolumleri.IstemciIpBasina(httpContext, HizSiniriBolumleri.IkiFaktorDakikaLimiti));
+            // Yüklenen Excel sunucuda belleğe açılır; gövde okunmadan önce kullanıcı başına sınırlanır.
+            options.AddPolicy(DosyaYuklemeRateLimitPolicy, httpContext =>
+                HizSiniriBolumleri.KullaniciBasina(httpContext, HizSiniriBolumleri.DosyaYuklemeDakikaLimiti));
         });
 
         return services;
@@ -188,6 +194,7 @@ public static class ApiServiceCollectionExtensions
         {
             LoginRateLimitPolicy or TwoFactorRateLimitPolicy =>
                 "Çok fazla doğrulama isteği gönderildi. Lütfen kısa bir süre sonra tekrar deneyin.",
+            DosyaYuklemeRateLimitPolicy => "Kısa sürede çok fazla dosya yüklendi. Lütfen bir dakika sonra tekrar deneyin.",
             _ => "Çok fazla istek gönderildi. Lütfen kısa bir süre sonra tekrar deneyin."
         };
 
@@ -244,7 +251,10 @@ public static class ApiServiceCollectionExtensions
         return services;
     }
 
-    /// <summary>2FA secret'larını koruyan anahtar halkası; sunucu yeniden başlasa da kalıcı olmalıdır.</summary>
+    /// <summary>
+    /// 2FA secret'larını ve şoför TC kimlik numaralarını koruyan anahtar halkası; sunucu yeniden başlasa da kalıcı
+    /// olmalıdır. Halka kaybolursa ikisi de çözülemez.
+    /// </summary>
     public static IServiceCollection AddTwoFactorDataProtection(
         this IServiceCollection services, IConfiguration configuration, IWebHostEnvironment environment)
     {
@@ -257,7 +267,8 @@ public static class ApiServiceCollectionExtensions
         else if (!environment.IsDevelopment())
         {
             Log.Warning(
-                "TwoFactor:DataProtectionKeysPath yapılandırılmamış. Kalıcı ve yedekli key-ring hazırlanmadan production kullanıcılarında 2FA zorunluluğunu açmayın.");
+                "TwoFactor:DataProtectionKeysPath yapılandırılmamış. Kalıcı ve yedekli key-ring hazırlanmadan production kullanıcılarında 2FA zorunluluğunu açmayın. " +
+                "Şoför TC kimlik numaraları da bu key-ring ile şifrelenir; key-ring kaybolursa saklanan numaralar çözülemez ve yeniden girilmeleri gerekir.");
         }
 
         return services;

@@ -5,6 +5,7 @@ using _3K.Core.Entities;
 using _3K.Core.Enums;
 using _3K.Core.Helpers;
 using _3K.Core.Interfaces;
+using _3K.Core.Models;
 
 namespace _3K.Application.Features.GridIslemleri.Queries
 {
@@ -13,27 +14,32 @@ namespace _3K.Application.Features.GridIslemleri.Queries
     {
         private readonly IUnitOfWork _unitOfWork;
         private readonly ILookupCacheService _lookupCache;
+        private readonly IProjeGorunurlukService _gorunurluk;
 
         public GetGridIsListesiQueryHandler(
             IUnitOfWork unitOfWork,
-            ILookupCacheService lookupCache)
+            ILookupCacheService lookupCache,
+            IProjeGorunurlukService gorunurluk)
         {
             _unitOfWork = unitOfWork;
             _lookupCache = lookupCache;
+            _gorunurluk = gorunurluk;
         }
 
-        public Task<Result<GridIsListesiDto>> Handle(
+        public async Task<Result<GridIsListesiDto>> Handle(
             GetGridIsListesiQuery request,
             CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            // Y-21: liste, sayaçlar ve proje grupları yalnız görünen projelerin satırlarından.
+            var gorunurKapsam = await _gorunurluk.KapsamAsync(cancellationToken);
 
             var page = Math.Max(request.Page, 1);
             var pageSize = Math.Clamp(request.PageSize, 1, 100);
             var isTipi = NormalizeTip(request.IsTipi);
 
             // Sevk kilidi dışlaması Grid Sahası görünümüyle ortaktır (GridSorgulari).
-            var query = GridSorgulari.SevkKilidiDisinda(_unitOfWork.GetRepository<CekiSatiri>().Queryable());
+            var query = GridSorgulari.SevkKilidiDisinda(_unitOfWork.GetRepository<CekiSatiri>().Queryable()).Gorunenler(gorunurKapsam);
 
             if (request.ProjeId.HasValue)
             {
@@ -145,7 +151,7 @@ namespace _3K.Application.Features.GridIslemleri.Queries
                 HasMore = page * pageSize < orderedProjectGroups.Count
             };
 
-            return Task.FromResult(Result<GridIsListesiDto>.Success(dto));
+            return Result<GridIsListesiDto>.Success(dto);
         }
 
         private GridIsListesiItemDto? MapItem(IsListesiRow row)

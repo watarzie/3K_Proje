@@ -73,7 +73,8 @@ namespace _3K.Application.Features.SandikIslemleri.Queries
     public sealed class SandikDurumKisileriQuery : SandikDurumIstatistikSayfaQuery<SandikDurumKisiSatiri>;
     public sealed class SandikDurumOlaylariQuery : SandikDurumIstatistikSayfaQuery<SandikDurumOlayModeli>;
 
-    public sealed class SandikDurumIstatistikQueryHandlers(ISandikDurumIstatistikService service) :
+    /// <summary>Sandık açılış/kapanış istatistiği; süzgeçli okumalar Y-21 kapsamıyla (yalnız görünen projeler).</summary>
+    public sealed class SandikDurumIstatistikQueryHandlers(ISandikDurumIstatistikService service, IProjeGorunurlukService gorunurluk) :
         IRequestHandler<GetSandikDurumGecmisiQuery, Result<IReadOnlyList<SandikDurumOlayModeli>>>,
         IRequestHandler<SandikDurumIstatistigiQuery, Result<SandikDurumIstatistigi>>,
         IRequestHandler<SandikDurumIstatistigiExcelQuery, Result<DosyaIcerigi>>,
@@ -85,22 +86,22 @@ namespace _3K.Application.Features.SandikIslemleri.Queries
         public async Task<Result<SayfaliSonuc<SandikDurumProjeSatiri>>> Handle(
             SandikDurumProjeleriQuery request, CancellationToken cancellationToken) =>
             Result<SayfaliSonuc<SandikDurumProjeSatiri>>.Success(
-                await service.ProjelerAsync(request.Kriter(), request.Sayfa, request.Boyut, cancellationToken));
+                await service.ProjelerAsync(request.Kriter(), await gorunurluk.KapsamAsync(cancellationToken), request.Sayfa, request.Boyut, cancellationToken));
 
         public async Task<Result<SayfaliSonuc<SandikDurumMusteriSatiri>>> Handle(
             SandikDurumMusterileriQuery request, CancellationToken cancellationToken) =>
             Result<SayfaliSonuc<SandikDurumMusteriSatiri>>.Success(
-                await service.MusterilerAsync(request.Kriter(), request.Sayfa, request.Boyut, cancellationToken));
+                await service.MusterilerAsync(request.Kriter(), await gorunurluk.KapsamAsync(cancellationToken), request.Sayfa, request.Boyut, cancellationToken));
 
         public async Task<Result<SayfaliSonuc<SandikDurumKisiSatiri>>> Handle(
             SandikDurumKisileriQuery request, CancellationToken cancellationToken) =>
             Result<SayfaliSonuc<SandikDurumKisiSatiri>>.Success(
-                await service.KisilerAsync(request.Kriter(), request.Sayfa, request.Boyut, cancellationToken));
+                await service.KisilerAsync(request.Kriter(), await gorunurluk.KapsamAsync(cancellationToken), request.Sayfa, request.Boyut, cancellationToken));
 
         public async Task<Result<SayfaliSonuc<SandikDurumOlayModeli>>> Handle(
             SandikDurumOlaylariQuery request, CancellationToken cancellationToken) =>
             Result<SayfaliSonuc<SandikDurumOlayModeli>>.Success(
-                await service.OlaylarAsync(request.Kriter(), request.Sayfa, request.Boyut, cancellationToken));
+                await service.OlaylarAsync(request.Kriter(), await gorunurluk.KapsamAsync(cancellationToken), request.Sayfa, request.Boyut, cancellationToken));
 
         public async Task<Result<IReadOnlyList<SandikDurumOlayModeli>>> Handle(
             GetSandikDurumGecmisiQuery request, CancellationToken cancellationToken) =>
@@ -109,12 +110,13 @@ namespace _3K.Application.Features.SandikIslemleri.Queries
 
         public async Task<Result<SandikDurumIstatistigi>> Handle(
             SandikDurumIstatistigiQuery request, CancellationToken cancellationToken) =>
-            Result<SandikDurumIstatistigi>.Success(await service.IstatistikAsync(request.Kriter(), cancellationToken));
+            Result<SandikDurumIstatistigi>.Success(
+                await service.IstatistikAsync(request.Kriter(), await gorunurluk.KapsamAsync(cancellationToken), cancellationToken));
 
         public async Task<Result<DosyaIcerigi>> Handle(
             SandikDurumIstatistigiExcelQuery request, CancellationToken cancellationToken) =>
             Result<DosyaIcerigi>.Success(DosyaIcerigi.Excel(
-                await service.ExcelOlusturAsync(request.Kriter(), cancellationToken),
+                await service.ExcelOlusturAsync(request.Kriter(), await gorunurluk.KapsamAsync(cancellationToken), cancellationToken),
                 $"SandikAcilisKapanisIstatistigi_{RaporDosyaAdi.TarihSaat()}.xlsx"));
     }
 }

@@ -14,7 +14,8 @@ public sealed class SevkiyatRaporQueryHandlers(
     IUnitOfWork unitOfWork,
     IReadQueryExecutor readQueries,
     ILookupCacheService lookup,
-    ISevkiyatRaporDosyaService dosyalar) :
+    ISevkiyatRaporDosyaService dosyalar,
+    IProjeGorunurlukService gorunurluk) :
     IRequestHandler<SevkiyatDonemRaporuQuery, Result<DosyaIcerigi>>,
     IRequestHandler<SevkSeferiRaporuQuery, Result<DosyaIcerigi>>
 {
@@ -28,7 +29,7 @@ public sealed class SevkiyatRaporQueryHandlers(
 
         // Sayfadaki sefer listesiyle aynı seçim: tarih ve proje tipi sorguda, plaka ve proje no sefer üzerinde.
         var satirlar = await SevkSeferiOkuyucu.SatirlarAsync(unitOfWork, readQueries, request.Baslangic, request.Bitis,
-            request.ProjeTipiId, cancellationToken);
+            request.ProjeTipiId, await gorunurluk.KapsamAsync(cancellationToken), cancellationToken);
         var anahtarlar = SevkSeferiOkuyucu.Suz(SevkSeferiOkuyucu.Seferler(satirlar), request.Plaka, request.ProjeNo)
             .Select(s => s.Anahtar)
             .ToHashSet(StringComparer.Ordinal);
@@ -50,6 +51,8 @@ public sealed class SevkiyatRaporQueryHandlers(
     public async Task<Result<DosyaIcerigi>> Handle(SevkSeferiRaporuQuery request, CancellationToken cancellationToken)
     {
         List<SevkiyatSatiri> satirlar;
+        // Y-21: seferin yalnız görünen projeleri rapora girer; hiçbiri görünmüyorsa 404 (var olmayan seferle aynı).
+        var kapsam = await gorunurluk.KapsamAsync(cancellationToken);
         if (request.SeferId is int seferId)
         {
             var sevkiyatIdleri = await readQueries.ToListAsync(unitOfWork.GetRepository<Sevkiyat>().Queryable()
@@ -57,13 +60,13 @@ public sealed class SevkiyatRaporQueryHandlers(
                 .Select(s => s.Id), cancellationToken);
             satirlar = sevkiyatIdleri.Count == 0
                 ? []
-                : await SevkSeferiOkuyucu.SatirlarAsync(unitOfWork, readQueries, null, null, null, cancellationToken, sevkiyatIdleri);
+                : await SevkSeferiOkuyucu.SatirlarAsync(unitOfWork, readQueries, null, null, null, kapsam, cancellationToken, sevkiyatIdleri);
         }
         else if (request.EskiTarih is DateTime gun)
         {
             // Eski kayıt seferi: sefere bağlı olmayan, aynı gün ve aynı (normalize) plakalı sevkiyatlar.
             var plaka = AracPlakaKurali.Normalize(request.EskiPlaka);
-            satirlar = (await SevkSeferiOkuyucu.SatirlarAsync(unitOfWork, readQueries, gun, gun, null, cancellationToken))
+            satirlar = (await SevkSeferiOkuyucu.SatirlarAsync(unitOfWork, readQueries, gun, gun, null, kapsam, cancellationToken))
                 .Where(s => !s.SeferId.HasValue && s.Plaka == plaka)
                 .ToList();
         }

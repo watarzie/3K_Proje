@@ -2,12 +2,12 @@ using MediatR;
 using _3K.Application.Common;
 using _3K.Application.Features.AmbalajIslemleri.DTOs;
 using _3K.Core.Common;
+using _3K.Core.Constants;
 using _3K.Core.Entities;
 using _3K.Core.Enums;
 using _3K.Core.Helpers;
 using _3K.Core.Interfaces;
 using _3K.Core.Models;
-using _3K.Core.Constants;
 
 namespace _3K.Application.Features.AmbalajIslemleri.Queries
 {
@@ -17,32 +17,37 @@ namespace _3K.Application.Features.AmbalajIslemleri.Queries
         private readonly IUnitOfWork _unitOfWork;
         private readonly IAmbalajRaporDosyaService _dosyaService;
         private readonly IRolService _rolService;
-        private readonly ICurrentUserService _currentUserService;
+        private readonly ICurrentUserService _currentUser;
 
         public GetAmbalajRaporDosyasiQueryHandler(
             IUnitOfWork unitOfWork,
             IAmbalajRaporDosyaService dosyaService,
             IRolService rolService,
-            ICurrentUserService currentUserService)
+            ICurrentUserService currentUser)
         {
             _unitOfWork = unitOfWork;
             _dosyaService = dosyaService;
             _rolService = rolService;
-            _currentUserService = currentUserService;
+            _currentUser = currentUser;
         }
 
+        /// <summary>
+        /// Raporlar sekmesini görebilen seçilen türdeki bütün kayıtları (proje kayıtları ve özel sandıklar), bütün
+        /// durumlarda ölçü, m³ ve sarfıyla maskesiz görür. Rapor Özel Sandıklar sekmesinden de açıldığı için Raporlar R'si
+        /// olmayan kullanıcı yalnız özel sandıkları (<see cref="AmbalajUretimKaydi.BagimsizKayitMi"/>) görür; Üretim
+        /// sekmesinin plan kalemleri o kullanıcıya bu rapordan gitmez.
+        /// </summary>
         public async Task<Result<DosyaIcerigi>> Handle(
             GetAmbalajRaporDosyasiQuery request,
             CancellationToken cancellationToken)
         {
-            var yetkiler = await AmbalajRaporVerisi.RaporYetkileriAsync(
-                _rolService, _currentUserService, cancellationToken);
-            var izinliDurumlar = await AmbalajYetkilendirmeYardimcisi.IzinliDurumlariGetirAsync(
-                _rolService, _currentUserService, cancellationToken);
-            var kayitlar = AmbalajRaporVerisi.KayitlariGetir(_unitOfWork, request.Tur, izinliDurumlar);
+            var raporlar = await AmbalajYetkilendirmeYardimcisi.YetkiliMiAsync(
+                _rolService, _currentUser, YetkiKodlari.Ambalaj.SekmeRaporlar, cancellationToken, YetkiTipi.R);
+            var gorunurluk = raporlar
+                ? new AmbalajKayitGorunurlugu(ProjeKayitlari: true, OzelSandiklar: true)
+                : new AmbalajKayitGorunurlugu(ProjeKayitlari: false, OzelSandiklar: true);
+            var kayitlar = AmbalajRaporVerisi.KayitlariGetir(_unitOfWork, request.Tur, gorunurluk);
             var dtolar = AmbalajRaporVerisi.DtolariOlustur(_unitOfWork, kayitlar);
-            foreach (var dto in dtolar)
-                AmbalajYetkilendirmeYardimcisi.DtoyuMaskele(dto, yetkiler);
 
             var zaman = TurkeyTime.Now.ToString("yyyyMMdd-HHmmss");
             return Result<DosyaIcerigi>.Success(new DosyaIcerigi(
@@ -54,19 +59,12 @@ namespace _3K.Application.Features.AmbalajIslemleri.Queries
 
     internal static class AmbalajRaporVerisi
     {
-        public static async Task<AmbalajGorunumYetkileri> RaporYetkileriAsync(IRolService roles, ICurrentUserService user, CancellationToken ct)
-        {
-            var izin = await AmbalajYetkilendirmeYardimcisi.GorunumYetkileriniGetirAsync(roles, user, ct);
-            var m3Rapor = await AmbalajYetkilendirmeYardimcisi.YetkiliMiAsync(roles, user, YetkiKodlari.Ambalaj.M3RaporGoruntule, ct, YetkiTipi.R);
-            return izin with { M3Gorunur = izin.M3Gorunur && m3Rapor, SarfGorunur = izin.SarfGorunur && m3Rapor };
-        }
-
-        /// <summary>Aktif kayıtlar proje ve doğal sandık numarası sırasıyla döner; görülemeyen durumlar dahil edilmez.</summary>
+        /// <summary>Görünür türdeki aktif kayıtlar proje ve doğal sandık numarası sırasıyla döner.</summary>
         public static List<AmbalajUretimKaydi> KayitlariGetir(
             IUnitOfWork unitOfWork,
             AmbalajSandikTuru tur,
-            int[]? izinliDurumlar) =>
-            AmbalajDurumErisimi.Filtrele(unitOfWork.GetRepository<AmbalajUretimKaydi>().Queryable(), izinliDurumlar)
+            AmbalajKayitGorunurlugu gorunurluk) =>
+            gorunurluk.Suz(unitOfWork.GetRepository<AmbalajUretimKaydi>().Queryable())
                 .Where(k => !k.IptalMi && k.Tur == tur)
                 .AsEnumerable()
                 .OrderBy(k => k.ProjeId ?? int.MaxValue)

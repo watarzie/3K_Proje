@@ -1,5 +1,6 @@
 using MediatR;
 using _3K.Application.Common;
+using _3K.Application.Features.SandikIslemleri.Services;
 using _3K.Core.Constants;
 using _3K.Core.Entities;
 using _3K.Core.Enums;
@@ -15,6 +16,7 @@ namespace _3K.Application.Features.SandikIslemleri.Commands
         private readonly ISahaAktarimSilmeKorumaService _sahaAktarimSilmeKorumaService;
         private readonly ISandikService _sandikService;
         private readonly ISahaTamamlamaService _sahaTamamlamaService;
+        private readonly ISandikKaliteOnayKilidi? _kaliteOnayKilidi;
 
         public SandikSilCommandHandler(
             IUnitOfWork unitOfWork,
@@ -22,7 +24,8 @@ namespace _3K.Application.Features.SandikIslemleri.Commands
             ICurrentUserService currentUserService,
             ISahaAktarimSilmeKorumaService sahaAktarimSilmeKorumaService,
             ISandikService sandikService,
-            ISahaTamamlamaService sahaTamamlamaService)
+            ISahaTamamlamaService sahaTamamlamaService,
+            ISandikKaliteOnayKilidi? kaliteOnayKilidi = null)
         {
             _unitOfWork = unitOfWork;
             _hareketService = hareketService;
@@ -30,6 +33,7 @@ namespace _3K.Application.Features.SandikIslemleri.Commands
             _sahaAktarimSilmeKorumaService = sahaAktarimSilmeKorumaService;
             _sandikService = sandikService;
             _sahaTamamlamaService = sahaTamamlamaService;
+            _kaliteOnayKilidi = kaliteOnayKilidi;
         }
 
         public async Task<Result> Handle(SandikSilCommand request, CancellationToken cancellationToken)
@@ -137,6 +141,9 @@ namespace _3K.Application.Features.SandikIslemleri.Commands
                     cekiSatiriRepo.Remove(satir);
             }
 
+            // Silinen sandığın açık kalite onayı aynı transaction'da kapanır: commit sonrası sandık bağı boşalır ve bulunamaz.
+            await SandikKaliteOnayDusurucu.SandikSilinirkenKapatAsync(
+                _unitOfWork, sandik.Id, _currentUserService.IslemKullaniciId, _kaliteOnayKilidi, cancellationToken);
             sandikRepo.Remove(sandik);
 
             var projeRepo = _unitOfWork.GetRepository<Proje>();

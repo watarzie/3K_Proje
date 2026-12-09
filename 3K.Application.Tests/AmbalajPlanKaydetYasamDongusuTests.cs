@@ -31,8 +31,8 @@ public sealed class AmbalajPlanKaydetYasamDongusuTests
         Assert.Equal(zamanlar, new[] { bekleyen, uretimde, tamamlanan }
             .Select(x => (x.UretimDurumu, x.UretimTarihi, x.TamamlanmaTarihi)).ToArray());
         Assert.Single(f.Uow.Repo<AmbalajUretimGerceklesmesi>().Rows);
-        Assert.DoesNotContain(f.Roles.Checked, x => x == YetkiKodlari.Ambalaj.DurumDuzenle ||
-            x == YetkiKodlari.Ambalaj.DurumuGeriAl || x == YetkiKodlari.Ambalaj.UretimiTamamla);
+        // Seçim değişmediği için durum korunur; kritik işlem izni aranmaz.
+        Assert.DoesNotContain(YetkiKodlari.Ambalaj.KritikIslem, f.Roles.Checked);
     }
 
     [Fact]
@@ -48,7 +48,7 @@ public sealed class AmbalajPlanKaydetYasamDongusuTests
         Assert.Empty(f.Uow.Repo<AmbalajUretimFormuSurumu>().Rows);
         Assert.All(f.Finans.Models, x => Assert.False(x.KaynakAktif));
 
-        var form = new AmbalajFormOlusturCommandHandler(f.Uow, f.User, f.Roles, f.Finans);
+        var form = new AmbalajFormOlusturCommandHandler(f.Uow, f.User, f.Finans);
         var command = new AmbalajFormOlusturCommand { KayitIdleri = [row.Id], IdempotencyAnahtari = Guid.NewGuid() };
         var ilk = await form.Handle(command, default);
         Assert.True(ilk.IsSuccess, ilk.Error?.Message);
@@ -70,7 +70,7 @@ public sealed class AmbalajPlanKaydetYasamDongusuTests
     public async Task PlanKaydet_FormSonrasiParti_GercekDegisimKritikIzinIsterGerekceIstemez(
         bool kritikIzin, string? gerekce, int expected)
     {
-        var f = new Fixture(kritikIzin ? [YetkiKodlari.Ambalaj.KritikVeriDuzenle] : []);
+        var f = new Fixture(kritikIzin ? [YetkiKodlari.Ambalaj.KritikIslem] : []);
         var row = f.Add(1, AmbalajUretimDurumu.Uretimde); row.FirinPartiNo = "FP-1";
         var form = f.FormEkle(row); var eskiJson = form.SnapshotJson;
         var result = await f.Save(new() { ProjeId = 10, SeciliKaynakSandikIds = [101], FirinPartiNo = "FP-2", Gerekce = gerekce });
@@ -94,7 +94,7 @@ public sealed class AmbalajPlanKaydetYasamDongusuTests
         row.FirinPartiNo = "FP-1"; f.FormEkle(row);
         var result = await f.Save(new() { ProjeId = 10, SeciliKaynakSandikIds = [101], FirinPartiNo = " FP-1 " });
         Assert.True(result.IsSuccess, result.Error?.Message);
-        Assert.DoesNotContain(YetkiKodlari.Ambalaj.KritikVeriDuzenle, f.Roles.Checked);
+        Assert.DoesNotContain(YetkiKodlari.Ambalaj.KritikIslem, f.Roles.Checked);
         Assert.Empty(f.Uow.Repo<AmbalajUretimHareketi>().Rows); Assert.Empty(f.Finans.Models);
         Assert.Equal(0, f.Uow.Repo<AmbalajUretimKaydi>().UpdateCount);
     }
@@ -105,7 +105,7 @@ public sealed class AmbalajPlanKaydetYasamDongusuTests
     [InlineData(true, "Seçim düzeltme", 200)]
     public async Task PlanKaydet_FormSonrasiSecim_KritikIzinVeTarihleriKorurGerekceIstemez(bool allowed, string? reason, int expected)
     {
-        var f = new Fixture(allowed ? [YetkiKodlari.Ambalaj.KritikVeriDuzenle, YetkiKodlari.Ambalaj.FormSonrasiSecimDegistir] : []);
+        var f = new Fixture(allowed ? [YetkiKodlari.Ambalaj.KritikIslem] : []);
         var row = f.Add(1, AmbalajUretimDurumu.Tamamlandi); f.FormEkle(row);
         var tarih = row.UretimTarihi; var bitis = row.TamamlanmaTarihi;
         var result = await f.Save(new() { ProjeId = 10, SeciliKaynakSandikIds = [], Gerekce = reason });
@@ -132,7 +132,7 @@ public sealed class AmbalajPlanKaydetYasamDongusuTests
     [Fact]
     public async Task DurumKomutu_IlkFormYokken_Hala409VeHicbirDegisiklikYok()
     {
-        var f = new Fixture(YetkiKodlari.Ambalaj.DurumDuzenle); var row = f.Add(1);
+        var f = new Fixture(YetkiKodlari.Ambalaj.SekmeUretim); var row = f.Add(1);
         var handler = new AmbalajUretimDurumuGuncelleCommandHandler(f.Uow, f.User, f.Finans, f.Roles,
             new AmbalajKritikIslemDenetimi(f.Uow, f.Roles, f.User));
         var result = await handler.Handle(new() { Id = row.Id, Durum = AmbalajUretimDurumu.Uretimde }, default);
@@ -173,7 +173,7 @@ public sealed class AmbalajPlanKaydetYasamDongusuTests
         }
         public Task<Result<AmbalajPlanlamaPlanDto>> Save(AmbalajPlanKaydetCommand command)
         {
-            var handler = new AmbalajPlanKaydetCommandHandler(Uow, User, Roles, Sync, Finans,
+            var handler = new AmbalajPlanKaydetCommandHandler(Uow, User, Sync, Finans,
                 new AmbalajKritikIslemDenetimi(Uow, Roles, User));
             return handler.Handle(command, default);
         }

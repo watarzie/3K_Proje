@@ -1,25 +1,13 @@
-using MediatR;
-using _3K.Application.Common;
 using _3K.Application.Features.AmbalajIslemleri.DTOs;
 using _3K.Core.Constants;
 
 namespace _3K.Application.Features.AmbalajIslemleri.Queries;
 
-public abstract class AmbalajPlanlamaQuery<T> : IRequest<Result<T>>, ISecuredRequest,
-    IRequiresMenuPermissions
-{
-    public IReadOnlyCollection<MenuPermissionRequirement> RequiredMenuPermissions =>
-        this switch
-        {
-            GetAmbalajPlanlamaPlanQuery => [MenuPermissionRequirement.Read(YetkiKodlari.Ambalaj.PlanGoruntule), MenuPermissionRequirement.Read(YetkiKodlari.Ambalaj.ProjeDetayGoruntule)],
-            GetAmbalajProjeSandikSecenekleriQuery or GetAmbalajIlaveSandikAdaylariQuery => [MenuPermissionRequirement.Read(YetkiKodlari.Ambalaj.SandikListesiGoruntule)],
-            _ => [MenuPermissionRequirement.Read(YetkiKodlari.Ambalaj.Listele)]
-        };
-}
-
+/// <summary>Üretim sekmesinin proje listesi (bütün durum sekmeleri: bekleyen, üretimde, tamamlanan).</summary>
 public sealed class GetAmbalajPlanlamaProjeleriQuery
-    : AmbalajPlanlamaQuery<AmbalajPlanlamaProjeleriSayfasiDto>
+    : AmbalajQuery<AmbalajPlanlamaProjeleriSayfasiDto>
 {
+    public override IReadOnlyList<string> Sekmeler => [YetkiKodlari.Ambalaj.SekmeUretim];
     public string? Arama { get; set; }
     public int? ProjeTipiId { get; set; }
     public int Grup { get; set; } = 1;
@@ -35,22 +23,31 @@ public sealed class GetAmbalajPlanlamaProjeleriQuery
     public int? UretimDurumu { get; set; }
 }
 
-public sealed class GetAmbalajPlanlamaPlanQuery : AmbalajPlanlamaQuery<AmbalajPlanlamaPlanDto>
+public sealed class GetAmbalajPlanlamaPlanQuery : AmbalajQuery<AmbalajPlanlamaPlanDto>
 {
+    public override IReadOnlyList<string> Sekmeler => [YetkiKodlari.Ambalaj.SekmeUretim];
     public int ProjeId { get; init; }
     public int? KaynakProjeTipiId { get; init; }
     public int? Grup { get; init; }
 }
 
+/// <summary>İç sandık tipleri: tip yönetimi ve plan/özel sandık formundaki tip seçimi ortak kullanır.</summary>
 public sealed class GetAmbalajIcSandikSablonlariQuery
-    : AmbalajPlanlamaQuery<IReadOnlyList<AmbalajIcSandikSablonDto>>;
+    : AmbalajQuery<IReadOnlyList<AmbalajIcSandikSablonDto>>
+{
+    public override IReadOnlyList<string> Sekmeler => AmbalajSekmeleri.IcSandikTipleri;
+}
 
 public sealed class GetAmbalajTalepEdenKullanicilarQuery
-    : AmbalajPlanlamaQuery<IReadOnlyList<AmbalajKullaniciSecenegiDto>>;
+    : AmbalajQuery<IReadOnlyList<AmbalajKullaniciSecenegiDto>>
+{
+    public override IReadOnlyList<string> Sekmeler => AmbalajSekmeleri.UretimVeOzelSandik;
+}
 
 public sealed class GetAmbalajBagimsizSandiklarQuery
-    : AmbalajPlanlamaQuery<AmbalajBagimsizSandiklarSayfasiDto>
+    : AmbalajQuery<AmbalajBagimsizSandiklarSayfasiDto>
 {
+    public override IReadOnlyList<string> Sekmeler => [YetkiKodlari.Ambalaj.SekmeOzelSandik];
     public string? Arama { get; set; }
     public int? Tur { get; set; }
     /// <summary>Finans durumu: "bekleyen" (finansa aktarılmamış), "aktarilan" ya da boş (hepsi).</summary>
@@ -61,14 +58,16 @@ public sealed class GetAmbalajBagimsizSandiklarQuery
 }
 
 public sealed class GetAmbalajIlaveSandikAdaylariQuery
-    : AmbalajPlanlamaQuery<IReadOnlyList<AmbalajIlaveSandikAdayDto>>
+    : AmbalajQuery<IReadOnlyList<AmbalajIlaveSandikAdayDto>>
 {
+    public override IReadOnlyList<string> Sekmeler => AmbalajSekmeleri.UretimVeOzelSandik;
     public int ProjeId { get; init; }
     public int? MevcutKayitId { get; init; }
 }
 
 public sealed class GetAmbalajProjeSandikSecenekleriQuery
-    : AmbalajPlanlamaQuery<IReadOnlyList<AmbalajSandikSecenegiDto>>
+    : AmbalajQuery<IReadOnlyList<AmbalajSandikSecenegiDto>>
 {
+    public override IReadOnlyList<string> Sekmeler => AmbalajSekmeleri.UretimVeOzelSandik;
     public int ProjeId { get; init; }
 }

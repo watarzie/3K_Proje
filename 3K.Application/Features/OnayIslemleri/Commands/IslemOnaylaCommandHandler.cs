@@ -11,12 +11,6 @@ namespace _3K.Application.Features.OnayIslemleri.Commands
 {
     public class IslemOnaylaCommandHandler : IRequestHandler<IslemOnaylaCommand, Result>
     {
-        private static readonly JsonSerializerOptions PayloadSerializerOptions = new()
-        {
-            PropertyNameCaseInsensitive = true,
-            MaxDepth = 64
-        };
-
         private readonly IOnayIslemRepository _onayRepository;
         private readonly IMediator _mediator;
         private readonly ICurrentUserService _currentUserService;
@@ -86,7 +80,7 @@ namespace _3K.Application.Features.OnayIslemleri.Commands
 
             try
             {
-                var targetType = GuvenliKomutTipiniCoz(islem.CommandType);
+                var targetType = OnayKomutCozucu.Tip(islem.CommandType);
                 if (targetType == null)
                 {
                     return await BasarisizTamamlaAsync(
@@ -102,7 +96,7 @@ namespace _3K.Application.Features.OnayIslemleri.Commands
                     originalRequest = JsonSerializer.Deserialize(
                         islem.PayloadJson,
                         targetType,
-                        PayloadSerializerOptions);
+                        OnayKomutCozucu.GovdeAyarlari);
                 }
                 catch (JsonException exception)
                 {
@@ -330,30 +324,6 @@ namespace _3K.Application.Features.OnayIslemleri.Commands
                     "Onay kaydı {OnayId} için SSE yenileme sinyali gönderilemedi.",
                     onayId);
             }
-        }
-
-        private static Type? GuvenliKomutTipiniCoz(string commandType)
-        {
-            if (string.IsNullOrWhiteSpace(commandType))
-                return null;
-
-            var targetType = Type.GetType(commandType, throwOnError: false, ignoreCase: false);
-            if (targetType == null || targetType.IsAbstract || targetType.IsGenericTypeDefinition)
-                return null;
-
-            if (targetType.Assembly != typeof(IslemOnaylaCommandHandler).Assembly)
-                return null;
-
-            var mediatRRequestMi = targetType.GetInterfaces().Any(interfaceType =>
-                interfaceType.IsGenericType &&
-                interfaceType.GetGenericTypeDefinition() == typeof(IRequest<>));
-
-            var onayliKomutMu = typeof(IApprovalOperation).IsAssignableFrom(targetType) &&
-                (typeof(IRequireApproval).IsAssignableFrom(targetType) ||
-                 typeof(IAlwaysRequireApproval).IsAssignableFrom(targetType) ||
-                 typeof(IConfigurableApproval).IsAssignableFrom(targetType));
-
-            return mediatRRequestMi && onayliKomutMu ? targetType : null;
         }
 
         private static bool OnayMetaVerisiEslesiyor(

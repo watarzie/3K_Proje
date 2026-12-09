@@ -16,6 +16,7 @@ namespace _3K.Application.Tests;
 public sealed class AmbalajKritikIslemTests
 {
     private static readonly string[] YazmaYok = [];
+    private const string Kritik = YetkiKodlari.Ambalaj.KritikIslem;
 
     [Theory]
     [InlineData(AmbalajUretimDurumu.Planlandi, AmbalajUretimDurumu.Uretimde, false, true, false)]
@@ -29,10 +30,8 @@ public sealed class AmbalajKritikIslemTests
 
         Assert.Equal(ilkFormGerekli, gereksinim.IlkFormGerekli);
         Assert.Equal(kritik, gereksinim.Kritik);
-        Assert.Equal(YetkiKodlari.Ambalaj.DurumDuzenle, gereksinim.Yetkiler[0]);
-        Assert.Equal(hedef == AmbalajUretimDurumu.Tamamlandi, gereksinim.Yetkiler.Contains(YetkiKodlari.Ambalaj.UretimiTamamla));
-        Assert.Equal(hedef < mevcut, gereksinim.Yetkiler.Contains(YetkiKodlari.Ambalaj.DurumuGeriAl));
-        Assert.Equal(mevcut == AmbalajUretimDurumu.Tamamlandi, gereksinim.Yetkiler.Contains(YetkiKodlari.Ambalaj.UretimiYenidenAc));
+        // İleri geçiş ve tamamlama isteğin Üretim sekmesi W izniyle yapılır; geri alma ve yeniden açma kritik işlem izni ister.
+        Assert.Equal(kritik ? [Kritik] : YazmaYok, gereksinim.Yetkiler);
     }
 
     [Fact]
@@ -57,23 +56,26 @@ public sealed class AmbalajKritikIslemTests
         var gereksinim = Degerlendir(new(kayit, formuVar, false) { HedefUretimSecimi = false });
 
         Assert.Equal(kritik, gereksinim.Kritik);
-        Assert.Equal(kritik
-            ? [YetkiKodlari.Ambalaj.FormSonrasiSecimDegistir, YetkiKodlari.Ambalaj.KritikVeriDuzenle]
-            : YazmaYok, gereksinim.Yetkiler);
+        Assert.Equal(kritik ? [Kritik] : YazmaYok, gereksinim.Yetkiler);
     }
 
     [Fact]
-    public void Karar_FormluKaydiHaricTutmakFormSonrasiSecimVeKritikVeriIster()
+    public void Karar_FormluKaydiHaricTutmakKritikIslemIster()
     {
         var gereksinim = Degerlendir(new(Kayit(AmbalajUretimDurumu.Uretimde), true, false) { HedefAmbalajaDahil = false });
 
         Assert.True(gereksinim.Kritik);
-        Assert.Equal(new[]
-        {
-            YetkiKodlari.Ambalaj.HaricTut,
-            YetkiKodlari.Ambalaj.FormSonrasiSecimDegistir,
-            YetkiKodlari.Ambalaj.KritikVeriDuzenle
-        }, gereksinim.Yetkiler);
+        Assert.Equal(new[] { Kritik }, gereksinim.Yetkiler);
+    }
+
+    /// <summary>Formsuz kaydın dahil/hariç kararı yalnız sekme W'siyle verilir; ek izin ve gerekçe istemez.</summary>
+    [Fact]
+    public void Karar_FormsuzKayittaKritikDegildir()
+    {
+        var gereksinim = Degerlendir(new(Kayit(AmbalajUretimDurumu.Planlandi), false, false) { HedefAmbalajaDahil = false });
+
+        Assert.False(gereksinim.Kritik);
+        Assert.Empty(gereksinim.Yetkiler);
     }
 
     [Fact]
@@ -85,7 +87,7 @@ public sealed class AmbalajKritikIslemTests
         var gereksinim = Degerlendir(new(kayit, false, false) { HedefAmbalajaDahil = true, ProjeTamamlandi = true });
 
         Assert.True(gereksinim.Kritik);
-        Assert.Equal(new[] { YetkiKodlari.Ambalaj.DahilEt, YetkiKodlari.Ambalaj.TamamlananProjeyeEkle }, gereksinim.Yetkiler);
+        Assert.Equal(new[] { Kritik }, gereksinim.Yetkiler);
     }
 
     [Theory]
@@ -99,25 +101,25 @@ public sealed class AmbalajKritikIslemTests
         var gereksinim = Degerlendir(new(Kayit(durum), formuVar, finansaBagli) { VeriDegisiyor = true });
 
         Assert.Equal(kritik, gereksinim.Kritik);
-        Assert.Equal(kritik ? [YetkiKodlari.Ambalaj.KritikVeriDuzenle] : YazmaYok, gereksinim.Yetkiler);
+        Assert.Equal(kritik ? [Kritik] : YazmaYok, gereksinim.Yetkiler);
     }
 
     [Fact]
-    public void Silme_HerZamanIptalIzniVeGerekceIster()
+    public void Silme_HerZamanKritikIslemIzniVeGerekceIster()
     {
         var gereksinim = Degerlendir(new(Kayit(AmbalajUretimDurumu.Planlandi), false, false) { Siliniyor = true });
 
         Assert.True(gereksinim.Kritik);
-        Assert.Equal(new[] { YetkiKodlari.Ambalaj.Iptal }, gereksinim.Yetkiler);
+        Assert.Equal(new[] { Kritik }, gereksinim.Yetkiler);
     }
 
     [Theory]
     [InlineData(false, null, 403)]
     [InlineData(true, null, 400)]
     [InlineData(true, "Hatalı giriş", 200)]
-    public async Task KalemSil_IptalIzniVeGerekceIster_KritikIslemiGecmiseYazar(bool iptalIzni, string? gerekce, int beklenen)
+    public async Task KalemSil_KritikIslemIzniVeGerekceIster_KritikIslemiGecmiseYazar(bool kritikIzin, string? gerekce, int beklenen)
     {
-        var f = new Fixture(iptalIzni ? OrtakRoller.TumIzinler() : OrtakRoller.Haric(YetkiKodlari.Ambalaj.Iptal));
+        var f = new Fixture(kritikIzin ? OrtakRoller.TumIzinler() : OrtakRoller.Haric(Kritik));
         var kalem = f.ManuelKalem(1);
 
         var sonuc = await new AmbalajPlanKalemSilCommandHandler(f.Uow, f.User, f.Finans, f.Denetim)
@@ -138,69 +140,73 @@ public sealed class AmbalajKritikIslemTests
     [Theory]
     [InlineData(false, 403)]
     [InlineData(true, 200)]
-    public async Task KalemGuncelle_FormluKaydinVerisiKritikVeriIzniIster(bool kritikIzin, int beklenen)
+    public async Task KalemGuncelle_FormluKaydinVerisiKritikIslemIzniIster(bool kritikIzin, int beklenen)
     {
-        var f = new Fixture(kritikIzin ? OrtakRoller.TumIzinler() : OrtakRoller.Haric(YetkiKodlari.Ambalaj.KritikVeriDuzenle));
+        var f = new Fixture(kritikIzin ? OrtakRoller.TumIzinler() : OrtakRoller.Haric(Kritik));
         var kalem = f.ManuelKalem(1);
         f.FormEkle(kalem);
 
-        var sonuc = await new AmbalajPlanKalemKaydetCommandHandler(f.Uow, f.User, f.Roller, f.Finans, f.Denetim)
+        var sonuc = await new AmbalajPlanKalemKaydetCommandHandler(f.Uow, f.User, f.Finans, f.Denetim)
             .Handle(KalemKomutu(kalem.Id, adet: 5, gerekce: "Ölçü düzeltmesi"), default);
 
         Assert.Equal(beklenen, sonuc.StatusCode);
         Assert.Equal(beklenen == 200 ? 5 : 1, kalem.Adet);
         if (beklenen == 403)
-            Assert.Contains(YetkiKodlari.Ambalaj.KritikVeriDuzenle, sonuc.Error!.Message);
+            Assert.Contains(Kritik, sonuc.Error!.Message);
         else
             Assert.Contains(f.Hareketler, h => h.AlanAdi == "YetkiliRevizyon" && h.Aciklama == "Ölçü düzeltmesi");
     }
 
     /// <summary>
-    /// RR Q1 (A): ölçü görme izni olmayan kullanıcı ölçüleri maskeli görür; düzenlemede gönderdiği boş ölçüler
-    /// kayıtlı ölçüleri silmez ve kayıt reddedilmez. Yeni kayıtta ölçü yine zorunludur.
+    /// Ölçü maskesi kalktı: Üretim sekmesini gören ölçüleri görür, düzenlemede ölçüsüz gelen istek kayıtlı ölçüleri
+    /// korumak yerine reddedilir (400) ve kayıt değişmez.
     /// </summary>
     [Fact]
-    public async Task KalemGuncelle_OlcuIzniYoksaKayitliOlculerKorunur()
+    public async Task KalemGuncelle_OlcusuzIstekReddedilir_KayitDegismez()
     {
-        var f = new Fixture(OrtakRoller.Haric(YetkiKodlari.Ambalaj.OlcuGoruntule));
+        var f = new Fixture(OrtakRoller.TumIzinler());
         var kalem = f.ManuelKalem(1);
-        var birimM3 = kalem.HesaplananBirimM3;
-        var maskeli = new AmbalajPlanKalemKaydetCommand
+        var olcusuz = new AmbalajPlanKalemKaydetCommand
         {
             KalemId = kalem.Id, ProjeId = 10, Tur = 2, SandikNo = "ILV-001", Ad = "İlave sandık (düzeltildi)",
             SandikTipi = "Ahşap Kapalı", Adet = 2, TalimatVeren = "Planlama", Gerekce = "Adet düzeltmesi"
         };
 
-        var sonuc = await new AmbalajPlanKalemKaydetCommandHandler(f.Uow, f.User, f.Roller, f.Finans, f.Denetim).Handle(maskeli, default);
+        var sonuc = await new AmbalajPlanKalemKaydetCommandHandler(f.Uow, f.User, f.Finans, f.Denetim).Handle(olcusuz, default);
+
+        Assert.False(sonuc.IsSuccess);
+        Assert.Contains("Boy, en ve yükseklik", sonuc.Error!.Message);
+        Assert.Equal((1200m, 1000m, 900m, 1, "İlave sandık"), (kalem.Boy, kalem.En, kalem.Yukseklik, kalem.Adet, kalem.Ad));
+        Assert.Equal(0, f.Uow.SaveCount);
+    }
+
+    /// <summary>Kaydetme yanıtı ölçüleri maskesiz döndürür.</summary>
+    [Fact]
+    public async Task KalemGuncelle_YanittaOlculerMaskesizdir()
+    {
+        var f = new Fixture(OrtakRoller.TumIzinler());
+        var kalem = f.ManuelKalem(1);
+
+        var sonuc = await new AmbalajPlanKalemKaydetCommandHandler(f.Uow, f.User, f.Finans, f.Denetim)
+            .Handle(KalemKomutu(kalem.Id, adet: 2, gerekce: "Adet düzeltmesi"), default);
 
         Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
-        Assert.Equal((1200m, 1000m, 900m, 2), (kalem.Boy, kalem.En, kalem.Yukseklik, kalem.Adet));
-        Assert.Equal(birimM3, kalem.HesaplananBirimM3);
-        Assert.True(kalem.HesaplananToplamM3 > birimM3);
-        Assert.Equal("İlave sandık (düzeltildi)", kalem.Ad);
-        Assert.Null(sonuc.Value!.Boy);
-
-        var yeni = await new AmbalajPlanKalemKaydetCommandHandler(f.Uow, f.User, f.Roller, f.Finans, f.Denetim)
-            .Handle(new AmbalajPlanKalemKaydetCommand
-            {
-                ProjeId = 10, Tur = 2, Ad = "Yeni ilave", SandikTipi = "Ahşap Kapalı", Adet = 1, TalimatVeren = "Planlama"
-            }, default);
-        Assert.False(yeni.IsSuccess);
-        Assert.Contains("Boy, en ve yükseklik", yeni.Error!.Message);
+        Assert.Equal((1200m, 1000m, 900m), (sonuc.Value!.Boy, sonuc.Value.En, sonuc.Value.Yukseklik));
+        Assert.NotNull(sonuc.Value.HacimM3);
     }
 
     [Fact]
     public async Task KalemEkle_TamamlanmisProjeyeEklemeIzinGerekceVeGecmisIster()
     {
-        var f = new Fixture(OrtakRoller.Haric(YetkiKodlari.Ambalaj.TamamlananProjeyeEkle));
+        var f = new Fixture(OrtakRoller.Haric(Kritik));
         f.TamamlanmisKayit(1);
 
-        var reddedildi = await new AmbalajPlanKalemKaydetCommandHandler(f.Uow, f.User, f.Roller, f.Finans, f.Denetim)
+        var reddedildi = await new AmbalajPlanKalemKaydetCommandHandler(f.Uow, f.User, f.Finans, f.Denetim)
             .Handle(KalemKomutu(null, adet: 1, gerekce: "Ek sipariş"), default);
         Assert.Equal(403, reddedildi.StatusCode);
 
         var izinli = new Fixture(OrtakRoller.TumIzinler(), f.Uow);
-        var eklendi = await new AmbalajPlanKalemKaydetCommandHandler(izinli.Uow, izinli.User, izinli.Roller, izinli.Finans, izinli.Denetim)
+        var eklendi = await new AmbalajPlanKalemKaydetCommandHandler(izinli.Uow, izinli.User, izinli.Finans, izinli.Denetim)
             .Handle(KalemKomutu(null, adet: 1, gerekce: "Ek sipariş"), default);
 
         Assert.True(eklendi.IsSuccess, eklendi.Error?.Message);
@@ -219,7 +225,7 @@ public sealed class AmbalajKritikIslemTests
             Boy = 2000, En = 1000, Yukseklik = 1200
         });
         var senkronizasyon = new AmbalajKaynakSenkronizasyonService(f.Uow, f.Finans);
-        var handler = new AmbalajKarariKaydetCommandHandler(f.Uow, f.User, f.Roller, senkronizasyon, f.Finans, f.Denetim);
+        var handler = new AmbalajKarariKaydetCommandHandler(f.Uow, f.User, senkronizasyon, f.Finans, f.Denetim);
 
         // A2/D11: ambalaj kararı üretim planı işlemidir, gerekçe istemez; kritik işlem yine geçmişe yazılır.
         var sonuc = await handler.Handle(new AmbalajKarariKaydetCommand { SandikId = 202, AmbalajaDahilMi = true }, default);

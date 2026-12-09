@@ -5,6 +5,7 @@ using _3K.Core.Entities;
 using _3K.Core.Interfaces;
 using System.Globalization;
 using _3K.Core.Helpers;
+using _3K.Core.Models;
 
 namespace _3K.Application.Features.UcKIslemleri.Commands
 {
@@ -375,6 +376,8 @@ namespace _3K.Application.Features.UcKIslemleri.Commands
             if (request.KarsilamaTipiId == (int)UcKDurum.ProjedenKarsilandi)
                 satir.KaynakHedefProjeNo = request.KaynakHedefProjeNo?.Trim();
             decimal? fazlaTeslimStokAdedi = null;
+            // 3K Sahası: bu işlemle satırın 3K'daki miktarına eklenen adet, hareket açıklamasının "Karşılanan" ekine yazılır.
+            var karsilananArtis = 0m;
 
             switch (request.KarsilamaTipiId)
             {
@@ -411,6 +414,7 @@ namespace _3K.Application.Features.UcKIslemleri.Commands
                         return Result.Failure(aktifPartiKayitResult.Error!.Message, aktifPartiKayitResult.StatusCode);
 
                     satir.GelenMiktar += Math.Max(sevkMiktari, 0);
+                    karsilananArtis = Math.Max(sevkMiktari, 0);
                     satir.UcKDurumuId = (int)UcKDurum.TamGeldi;
                     satir.TeslimTarihi = TurkeyTime.Now;
                     break;
@@ -437,6 +441,7 @@ namespace _3K.Application.Features.UcKIslemleri.Commands
                         return Result.Failure(eksikPartiKayitResult.Error!.Message, eksikPartiKayitResult.StatusCode);
 
                     satir.GelenMiktar += request.GelenAdet.Value;
+                    karsilananArtis = request.GelenAdet.Value;
                     satir.UcKDurumuId = (int)UcKDurum.EksikGeldi;
                     satir.TeslimTarihi = TurkeyTime.Now;
                     var aktifPartiEksigi = GridUcKSevkPartisiKurali.AktifPartiKalanMiktariniHesapla(satir);
@@ -461,6 +466,7 @@ namespace _3K.Application.Features.UcKIslemleri.Commands
                 case (int)UcKDurum.ProjedenKarsilandi:
                     satir.KarsilananMiktar += request.GelenAdet!.Value;
                     satir.ProjeKarsilanan += request.GelenAdet!.Value; // Madde 2: Parçalı tracking
+                    karsilananArtis = request.GelenAdet.Value;
                     satir.UcKDurumuId = (int)UcKDurum.ProjedenKarsilandi;
                     satir.TeslimTarihi = TurkeyTime.Now;
                     // Cross-project transfer
@@ -473,6 +479,7 @@ namespace _3K.Application.Features.UcKIslemleri.Commands
                 case (int)UcKDurum.StoktanKarsilandi:
                     satir.KarsilananMiktar += request.GelenAdet!.Value;
                     satir.StokKarsilanan += request.GelenAdet!.Value; // Madde 2: Parçalı tracking
+                    karsilananArtis = request.GelenAdet.Value;
                     satir.UcKDurumuId = (int)UcKDurum.StoktanKarsilandi;
                     satir.TeslimTarihi = TurkeyTime.Now;
 
@@ -504,6 +511,7 @@ namespace _3K.Application.Features.UcKIslemleri.Commands
                     var tedarikciNormalAdet = request.GelenAdet!.Value - (tedarikciFazlaAdedi ?? 0);
                     satir.KarsilananMiktar += tedarikciNormalAdet;
                     satir.TedarikciKarsilanan += tedarikciNormalAdet; // Madde 2: Parçalı tracking
+                    karsilananArtis = tedarikciNormalAdet;
                     satir.UcKDurumuId = (int)UcKDurum.TedarikcidenGeldi;
                     satir.TeslimTarihi = TurkeyTime.Now;
                     KapatYenidenSevkIhtiyaci(satir, tedarikciNormalAdet);
@@ -535,6 +543,7 @@ namespace _3K.Application.Features.UcKIslemleri.Commands
                             return Result.Failure(fazlaPartiKayitResult.Error!.Message, fazlaPartiKayitResult.StatusCode);
 
                         satir.GelenMiktar += normalTeslimAdedi;
+                        karsilananArtis = normalTeslimAdedi;
                     }
 
                     satir.UcKDurumuId = (int)UcKDurum.TamGeldi;
@@ -613,11 +622,14 @@ namespace _3K.Application.Features.UcKIslemleri.Commands
                     : "Bilinmiyor";
                 hareketAciklama = $"Geri gönderildi - {FormatAdet(request.GelenAdet ?? 0)} adet - Sebep: {sebebiMetni}. {hareketAciklama}".Trim();
             }
+            // Ek en sona yazılır (3K Sahası karşılama kayıtları yalnız sondaki eki okur); Gelmedi/Geri ve normal teslimi
+            // olmayan Fazla Geldi'de boştur.
+            hareketAciklama += UcKKarsilamaAciklamaKurali.KarsilamaEki(request.KarsilamaTipiId, karsilananArtis);
             await _hareketService.HareketKaydetAsync(new HareketGecmisi
             {
                 ProjeId = request.ProjeId,
                 KullaniciId = _currentUserService.UserId ?? 0,
-                ReferansTipi = "CekiSatiri",
+                ReferansTipi = UcKHareketSabitleri.CekiSatiriReferansi,
                 ReferansId = satir.Id.ToString(),
                 Islem = "3K Durum Göncellendi",
                 IslemTipiId = (int)IslemTipi.UcKDurumGuncellendi,

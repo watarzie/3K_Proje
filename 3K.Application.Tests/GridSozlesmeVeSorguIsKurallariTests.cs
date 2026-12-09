@@ -47,7 +47,7 @@ public sealed class GridSozlesmeVeSorguIsKurallariTests
         if (projeVar)
             uow.Repo<Proje>().Rows.Add(new Proje { Id = 1, ProjeTipiId = (int)ProjeTipi.Normal });
 
-        var sonuc = await new GetGridUrunlerQueryHandler(uow, new LookupStub(), new OrtakSaha())
+        var sonuc = await new GetGridUrunlerQueryHandler(uow, new LookupStub(), new OrtakSaha(), new OrtakSatirSeferOkuyucu())
             .Handle(new GetGridUrunlerQuery { ProjeId = 1 }, default);
 
         Assert.False(sonuc.IsSuccess);
@@ -78,7 +78,7 @@ public sealed class GridSozlesmeVeSorguIsKurallariTests
             });
         }
 
-        var sonuc = await new GetGridUrunlerQueryHandler(uow, new LookupStub(), new OrtakSaha())
+        var sonuc = await new GetGridUrunlerQueryHandler(uow, new LookupStub(), new OrtakSaha(), new OrtakSatirSeferOkuyucu())
             .Handle(new GetGridUrunlerQuery { ProjeId = proje.Id }, default);
 
         Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);

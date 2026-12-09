@@ -134,6 +134,54 @@ public sealed class GridUcKSevkPartisiYasamDongusuTests
         Assert.Null(icerik.AktifGridSevkKarsilananMiktari);
     }
 
+    // GN-43 / G-042 (09.12.2026): Grid'e 5 gelir, 3'ü gider ve 3K'da tamamlanır; Grid'de bekleyen 2, Grid durumundan
+    // bağımsız olarak parçalı devamla gider. Eksik tamamlama yalnız Grid'de bekleyen kalmayınca gelir.
+    [Theory]
+    [InlineData((int)GridDurum.TamGeldi, 5, 0)]
+    [InlineData((int)GridDurum.EksikGeldi, 10, 0)]
+    [InlineData((int)GridDurum.TrafoSevk, 10, 3)]
+    public void GriddeBekleyenVarken_HerGridDurumundaParcaliDevam_UstSinirBekleyen(int gridDurumu, decimal istenen, decimal trafo)
+    {
+        var satir = AktifSatirOlustur(istenen: istenen, aktifParti: 3, aktifKarsilanan: 3, gelen: 3);
+        satir.GridDurumuId = gridDurumu;
+        satir.GridGelenAdet = 5;
+        satir.TrafoSevkAdet = trafo;
+        satir.UcKDurumuId = (int)UcKDurum.TamGeldi;
+        satir.UcKKarsilamaTipiId = (int)UcKDurum.TamGeldi;
+
+        var karar = GridUcKSevkPartisiKurali.DevamSevkiniDegerlendir(satir);
+
+        Assert.True(karar.YeniPartiMi);
+        Assert.Equal((GridUcKDevamSevkTipi.ParcaliSevkDevami, 2m), (karar.Tip, karar.UstSinir));
+    }
+
+    [Fact]
+    public void EksikGeldi_GriddeBekleyenYokken_EksikTamamlama_UstSinirKalan()
+    {
+        var satir = AktifSatirOlustur(istenen: 10, aktifParti: 5, aktifKarsilanan: 5, gelen: 5);
+        satir.GridDurumuId = (int)GridDurum.EksikGeldi;
+        satir.GridGelenAdet = 5;
+        satir.UcKDurumuId = (int)UcKDurum.TamGeldi;
+        satir.UcKKarsilamaTipiId = (int)UcKDurum.TamGeldi;
+
+        var karar = GridUcKSevkPartisiKurali.DevamSevkiniDegerlendir(satir);
+
+        Assert.Equal((GridUcKDevamSevkTipi.EksikGridTamamlama, 5m), (karar.Tip, karar.UstSinir));
+    }
+
+    [Fact]
+    public void TrafoSevk_GriddeBekleyenYokken_DevamYok()
+    {
+        var satir = AktifSatirOlustur(istenen: 10, aktifParti: 5, aktifKarsilanan: 5, gelen: 5);
+        satir.GridDurumuId = (int)GridDurum.TrafoSevk;
+        satir.GridGelenAdet = 5;
+        satir.TrafoSevkAdet = 3;
+        satir.UcKDurumuId = (int)UcKDurum.TamGeldi;
+        satir.UcKKarsilamaTipiId = (int)UcKDurum.TamGeldi;
+
+        Assert.False(GridUcKSevkPartisiKurali.DevamSevkiniDegerlendir(satir).YeniPartiMi);
+    }
+
     private static CekiSatiri AktifSatirOlustur(
         decimal istenen,
         decimal aktifParti,

@@ -103,11 +103,14 @@ namespace _3K.Infrastructure.Services.Finans
             return stream.ToArray();
         }
 
-        /// <summary>Aylık rapor Excel sütunları; PDF aynı satırları ölçü ve talep edenle birlikte yazar.</summary>
+        /// <summary>
+        /// Aylık rapor Excel sütunları; PDF aynı satırları ölçü, ağırlık (net/brüt kg), talep eden ve açıklamayla birlikte
+        /// yazar. Ağırlık ve açıklama tek seferlik (özel) iş satırlarında doludur.
+        /// </summary>
         internal static readonly string[] AylikExcelBasliklari =
         [
-            "Grup", "Proje", "İş", "Sandık Tipi", "Boy (mm)", "En (mm)", "Yükseklik (mm)", "Talep Eden",
-            "Başlangıç", "Bitiş", "Sandık", "Miktar", "Birim", "Tarife", "Para Birimi",
+            "Grup", "Proje", "İş", "Sandık Tipi", "Boy (mm)", "En (mm)", "Yükseklik (mm)", "Net kg", "Brüt kg", "Talep Eden",
+            "Açıklama", "Başlangıç", "Bitiş", "Sandık", "Miktar", "Birim", "Tarife", "Para Birimi",
             "KDV %", "Net", "KDV", "Toplam", "PO", "Fatura"
         ];
 
@@ -138,7 +141,8 @@ namespace _3K.Infrastructure.Services.Finans
                 WriteRow(sheet, row,
                 [
                     satir.IsGrubu, satir.ProjeNo, satir.IsAdi, satir.SandikTipi,
-                    satir.Boy, satir.En, satir.Yukseklik, satir.TalepEden, satir.UretimBaslangic, satir.UretimBitis,
+                    satir.Boy, satir.En, satir.Yukseklik, satir.NetKg, satir.GrossKg, satir.TalepEden, satir.Aciklama,
+                    satir.UretimBaslangic, satir.UretimBitis,
                     satir.SandikAdedi, satir.Miktar, satir.Birim, satir.BirimFiyat, satir.ParaBirimi,
                     satir.KdvOrani, satir.NetTutar, satir.KdvTutari, satir.ToplamTutar,
                     string.Join(", ", satir.PoNumaralari), string.Join(", ", satir.FaturaNumaralari)
@@ -160,6 +164,7 @@ namespace _3K.Infrastructure.Services.Finans
             sheet.SheetView.FreezeRows(4);
             sheet.Columns(Sutun("Başlangıç"), Sutun("Bitiş")).Style.DateFormat.Format = "dd.MM.yyyy";
             sheet.Columns(Sutun("Tarife"), Sutun("Toplam")).Style.NumberFormat.Format = "#,##0.00";
+            sheet.Columns(Sutun("Net kg"), Sutun("Brüt kg")).Style.NumberFormat.Format = "#,##0.000";
             sheet.Columns().AdjustToContents(8, 36);
             return Save(workbook);
         }
@@ -242,6 +247,13 @@ namespace _3K.Infrastructure.Services.Finans
             return AylikPdfOlustur(satirlar, yil, ay);
         }
 
+        /// <summary>Aylık rapor PDF sütunları; Excel'deki ölçü, kilo, talep eden ve açıklamayı aynı satırlardan yazar.</summary>
+        internal static readonly string[] AylikPdfBasliklari =
+        [
+            "Proje", "İş", "Sandık Tipi", "Ölçü (mm)", "Ağırlık (kg)", "Talep Eden", "Açıklama", "Sandık", "Miktar", "Tarife",
+            "Net", "KDV", "Toplam", "Durum"
+        ];
+
         internal static byte[] AylikPdfOlustur(
             IReadOnlyList<FinansAylikIsModel> satirlar,
             int yil,
@@ -270,19 +282,22 @@ namespace _3K.Infrastructure.Services.Finans
                             {
                                 table.ColumnsDefinition(c =>
                                 {
-                                    c.RelativeColumn(); c.RelativeColumn(1.5f); c.RelativeColumn();
-                                    c.RelativeColumn(1.2f); c.RelativeColumn(1.2f); c.RelativeColumn(.6f); c.RelativeColumn(.8f);
-                                    c.RelativeColumn(.9f); c.RelativeColumn(.9f); c.RelativeColumn(.9f);
-                                    c.RelativeColumn(.9f); c.RelativeColumn();
+                                    c.RelativeColumn(); c.RelativeColumn(1.4f); c.RelativeColumn(.9f);
+                                    c.RelativeColumn(1.1f); c.RelativeColumn(.6f); c.RelativeColumn(1.1f); c.RelativeColumn(1.5f);
+                                    c.RelativeColumn(.5f); c.RelativeColumn(.7f);
+                                    c.RelativeColumn(.8f); c.RelativeColumn(.8f); c.RelativeColumn(.8f);
+                                    c.RelativeColumn(.9f); c.RelativeColumn(.9f);
                                 });
-                                PdfHeader(table, "Proje", "İş", "Sandık Tipi", "Ölçü (mm)", "Talep Eden", "Sandık", "Miktar", "Tarife", "Net", "KDV", "Toplam", "Durum");
+                                PdfHeader(table, AylikPdfBasliklari);
                                 foreach (var satir in grup)
                                 {
                                     PdfCell(table, satir.ProjeNo);
                                     PdfCell(table, satir.IsAdi);
                                     PdfCell(table, satir.SandikTipi ?? "-");
                                     PdfCell(table, OlcuMetni(satir.Boy, satir.En, satir.Yukseklik));
+                                    PdfCell(table, AgirlikMetni(satir.NetKg, satir.GrossKg));
                                     PdfCell(table, satir.TalepEden ?? "-");
+                                    PdfCell(table, satir.Aciklama ?? "-");
                                     PdfCell(table, satir.SandikAdedi.ToString("0.##", CultureInfo.GetCultureInfo("tr-TR")));
                                     PdfCell(table, $"{satir.Miktar:0.###} {satir.Birim}");
                                     PdfCell(table, $"{satir.BirimFiyat:0.00} {satir.ParaBirimi}");
@@ -350,6 +365,20 @@ namespace _3K.Infrastructure.Services.Finans
         {
             var gecersizKarakterler = Path.GetInvalidFileNameChars();
             return string.Concat(value.Select(c => gecersizKarakterler.Contains(c) ? '_' : c)).Replace(' ', '_');
+        }
+
+        /// <summary>
+        /// Ağırlık metni sandık raporundaki gibi "Net … / Brüt …" (kg, işler raporu ve Excel ile aynı üç ondalık); yalnız
+        /// biri girildiyse o, hiçbiri yoksa "-".
+        /// </summary>
+        internal static string AgirlikMetni(decimal? netKg, decimal? grossKg)
+        {
+            var parcalar = new[]
+            {
+                netKg > 0 ? $"Net {netKg.Value.ToString("N3", TrKultur)}" : null,
+                grossKg > 0 ? $"Brüt {grossKg.Value.ToString("N3", TrKultur)}" : null
+            }.OfType<string>().ToArray();
+            return parcalar.Length == 0 ? "-" : string.Join(" / ", parcalar);
         }
 
         private static string OlcuMetni(decimal? boy, decimal? en, decimal? yukseklik) =>

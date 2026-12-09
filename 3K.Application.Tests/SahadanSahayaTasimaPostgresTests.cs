@@ -90,7 +90,8 @@ public sealed class SahadanSahayaTasimaPostgresTests
                 new SahaTamamlamaService(db),
                 new SahaAktarimSilmeKorumaService(db),
                 new SessizBildirim(),
-                NullLogger<ProjeSilmeService>.Instance);
+                NullLogger<ProjeSilmeService>.Instance,
+                new OrtakUser());
             Assert.True(await silme.SilAsync(kurgu.KaynakSahaId));
         }
 
@@ -152,7 +153,8 @@ public sealed class SahadanSahayaTasimaPostgresTests
                 new SahaTamamlamaService(db),
                 new SahaAktarimSilmeKorumaService(db),
                 new SessizBildirim(),
-                NullLogger<ProjeSilmeService>.Instance);
+                NullLogger<ProjeSilmeService>.Instance,
+                new OrtakUser());
             Assert.True(await silme.SilAsync(kurgu.HedefSahaId));
         }
 

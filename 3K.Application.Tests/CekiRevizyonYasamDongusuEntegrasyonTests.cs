@@ -369,6 +369,107 @@ public sealed class CekiRevizyonYasamDongusuEntegrasyonTests
         }
     }
 
+    /// <summary>
+    /// K-066: revizyon proje müdürünü değiştirmez. Önizleme çekideki farklı adı yalnız bilgi olarak gösterir; doğrudan
+    /// uygulama atanmış müdürü ve ham ad izini korur, yazılış hatırlamaz.
+    /// </summary>
+    [PostgresRaporFact]
+    [Trait("Category", "Postgres")]
+    public async Task Revizyon_CekidekiFarkliMuduruOnizlemedeGosterir_UygulamaMuduruDegistirmez()
+    {
+        var builder = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("THREEK_TEST_POSTGRES"));
+        Assert.Equal("127.0.0.1", builder.Host);
+        Assert.Equal(55439, builder.Port);
+        Assert.Equal("postgres", builder.Database);
+        var database = $"revision_manager_tests_{Guid.NewGuid():N}";
+        var projectId = RandomNumberGenerator.GetInt32(1_000_000_000, 2_000_000_000);
+        var uploadsRoot = Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "Uploads"));
+        var ownProjectDirectory = Path.Combine(uploadsRoot, projectId.ToString());
+        Assert.False(Directory.Exists(ownProjectDirectory));
+        await using var admin = new NpgsqlConnection(builder.ConnectionString);
+        await admin.OpenAsync();
+        await using (var create = new NpgsqlCommand($"CREATE DATABASE \"{database}\"", admin))
+            await create.ExecuteNonQueryAsync();
+
+        try
+        {
+            builder.Database = database;
+            var options = new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(builder.ConnectionString).Options;
+            await using var context = new AppDbContext(options);
+            await context.Database.EnsureCreatedAsync();
+            var manager = new Kullanici { AdSoyad = "Kayıtlı Müdür", Email = "manager@example.invalid", SifreHash = "synthetic", RolId = 1 };
+            var project = new Proje
+            {
+                Id = projectId,
+                ProjeNo = "SYNTHETIC-MANAGER",
+                FBNo = "SYNTHETIC-MANAGER",
+                Musteri = "Sentetik test",
+                ProjeTipiId = (int)ProjeTipi.Normal,
+                ProjeMuduruKullanici = manager,
+                ProjeMuduru = "Kayıtlı Müdür"
+            };
+            var main = new Ceki { Proje = project, CekiTipiId = (int)CekiTipi.Normal, OrijinalDosyaYolu = "synthetic-main.xlsx" };
+            var crate = new Sandik { Proje = project, SandikNo = "1", Ad = "Sentetik sandık" };
+            var row = CreateRow(main, crate, 1, 2m);
+            var uploader = new Kullanici { AdSoyad = "Sentetik yükleyen", Email = "upload@example.invalid", SifreHash = "synthetic", RolId = 1 };
+            context.AddRange(main, crate, row, uploader);
+            await context.SaveChangesAsync();
+            var rule = await context.OnayOperasyonKurallari.SingleOrDefaultAsync(r => r.IslemKodu == OnayIslemKodlari.CekiRevizyonuUygula);
+            if (rule == null)
+            {
+                rule = new OnayOperasyonKurali { IslemKodu = OnayIslemKodlari.CekiRevizyonuUygula };
+                context.Add(rule);
+            }
+            rule.OnayGerektirirMi = false;
+            await context.SaveChangesAsync();
+            context.ChangeTracker.Clear();
+
+            var currentUser = new TestUser { UserId = uploader.Id };
+            await using var provider = CreateProvider(context, currentUser);
+            var service = provider.GetRequiredService<ICekiRevizyonService>();
+            var bytes = WithProjectManager(Workbook(project.FBNo, (1, "U", 3m)), ": Başka  Müdür");
+
+            using (var previewStream = new MemoryStream(bytes))
+            {
+                var preview = await service.CekiRevizyonOnizleAsync(previewStream, "mudur-farkli-revizyon.xlsx");
+                Assert.True(preview.UygulanabilirMi, preview.Mesaj);
+                Assert.Equal(("Başka Müdür", "Kayıtlı Müdür", true),
+                    (preview.CekidekiProjeMuduru, preview.KayitliProjeMuduru, preview.ProjeMuduruFarkli));
+            }
+
+            var upload = await UploadAsync(provider.GetRequiredService<IMediator>(), uploader.Id, bytes, "mudur-farkli-revizyon.xlsx");
+            Assert.True(upload.IsSuccess, upload.Error?.Message);
+            Assert.Equal(CekiRevizyonTalepSonucTipleri.Uygulandi, upload.Value!.SonucTipi);
+            context.ChangeTracker.Clear();
+            Assert.Equal(3m, await context.CekiSatirlari.Where(r => r.Id == row.Id).Select(r => r.IstenenAdet).SingleAsync());
+            var applied = await context.Projeler.AsNoTracking().SingleAsync(p => p.Id == projectId);
+            Assert.Equal((manager.Id, "Kayıtlı Müdür"), (applied.ProjeMuduruKullaniciId!.Value, applied.ProjeMuduru));
+            Assert.Equal(0, await context.ProjeMuduruYazilislari.CountAsync());
+        }
+        finally
+        {
+            NpgsqlConnection.ClearAllPools();
+            await using var drop = new NpgsqlCommand($"DROP DATABASE \"{database}\" WITH (FORCE)", admin);
+            await drop.ExecuteNonQueryAsync();
+            Assert.Equal(uploadsRoot, Directory.GetParent(Path.GetFullPath(ownProjectDirectory))!.FullName);
+            if (Directory.Exists(ownProjectDirectory)) Directory.Delete(ownProjectDirectory, recursive: true);
+        }
+    }
+
+    /// <summary>Çalışma kitabına gerçek düzendeki "ÇEKİ LİSTESİ" sayfasını ekler (B9 etiket, F9 ':', G9 ad; ad sentetik).</summary>
+    private static byte[] WithProjectManager(byte[] bytes, string projectManager)
+    {
+        using var input = new MemoryStream(bytes);
+        using var workbook = new XLWorkbook(input);
+        var sheet = workbook.AddWorksheet("ÇEKİ LİSTESİ (1)");
+        sheet.Cell(9, 2).Value = "PROJECT MANAGER";
+        sheet.Cell(9, 6).Value = ":";
+        sheet.Cell(9, 7).Value = projectManager;
+        using var output = new MemoryStream();
+        workbook.SaveAs(output);
+        return output.ToArray();
+    }
+
     private static ServiceProvider CreateProvider(AppDbContext context, TestUser currentUser)
     {
         var services = new ServiceCollection();
@@ -384,6 +485,8 @@ public sealed class CekiRevizyonYasamDongusuEntegrasyonTests
         services.AddSingleton<IDurumHesaplaService, DurumHesaplaService>();
         services.AddSingleton<ISahaAktarimSilmeKorumaService, SahaAktarimSilmeKorumaService>();
         services.AddCekiServices();
+        // AddCekiServices üretim görünürlük servisini kaydeder; bu testler bütün projeleri gören kullanıcıyla koşar.
+        services.AddSingleton<IProjeGorunurlukService>(SabitGorunurluk.Tumu);
         services.AddSingleton<IOnayIslemRepository, OnayIslemRepository>();
         services.AddSingleton<IOnayYetkiService, OnayYetkiService>();
         services.AddMediatR(config => config.RegisterServicesFromAssemblyContaining<CekiRevizyonYukleCommandHandler>());

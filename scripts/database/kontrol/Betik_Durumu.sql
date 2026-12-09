@@ -31,6 +31,24 @@
 -- değişmişse uygulanmış görünür (geri_gonderim_onarilacak; seçim betiktekiyle aynıdır).
 -- 37 numaralı betik EkipmanTipleri.OtomatikSecimSirasi kolonunu arar (lowbed ailesi aynı transaction'da kurulur).
 -- 38 numaralı betik AmbalajIcSandikSablonlari.Aktif kolonunu arar.
+-- 39 numaralı betik FinansIsKayitlari.GrossKg kolonunu arar (NetKg ile aynı transaction'da eklenir).
+-- 40 numaralı betik Araclar.Plaka ve Soforler.TcKimlikNoSifreli kolonlarını ve menü düğümünü (arac-sofor-tanimlari)
+-- birlikte arar.
+-- 41 numaralı betik GridSeferleri.SeferNo ve GridSevkKayitlari.PartiNo kolonlarını ve menü düğümünü (grid-seferleri)
+-- birlikte arar.
+-- 42 numaralı betik GridSeferleri.IrsaliyeNo ve GridSevkKayitlari.IrsaliyeSonrasiEklendi kolonlarını ve menü düğümünü
+-- (grid-sefer-irsaliye) birlikte arar.
+-- 43 numaralı betik SandikKaliteOnaylari.KaldirmaTuruId kolonunu ve menü düğümünü (sandik-kalite-onayi) birlikte arar.
+-- 44 numaralı betik GridSeferleri.IslemAnahtari, GridSevkKayitlari.EklendigiRevizyonNo kolonlarını ve GridIrsaliyeEkleri
+-- tablosunu birlikte arar (izin eklemez).
+-- 45 numaralı betik menü düğümünü (grid-sandik-kapat) arar (şema değişikliği yoktur).
+-- 46 numaralı betik SandikMalzemeKullanimlari.MalzemeAdi kolonunu ve menü düğümünü (sandik-malzeme-kullanimi) birlikte arar.
+-- 47 numaralı betik menü düğümünü (uck-saha-gorunumu) arar (şema değişikliği yoktur).
+-- 48 numaralı betik ProjeMuduruYazilislari.AdAnahtari ve Projeler.ProjeMuduruKullaniciId kolonlarını ve iki menü düğümünü
+-- (proje-tum-projeler, proje-mudurleri) birlikte arar.
+-- 49 numaralı betik SandikKaliteKontrolMaddeleri.MaddeTanimId ve KaliteKontrolMaddeTanimlari.AktifMi kolonlarını ve
+-- sandik-kalite-maddeleri düğümünü arar (geri doldurma aynı transaction'da).
+-- 50 numaralı betik SandikKaliteKontrolMaddeleri.Sonuc kolonunu ve gunluk-sandik-takibi düğümünü arar.
 -- Yeni betik eklenince buraya satır eklenir (CanliyaAlimBetikleriTests dosya listesiyle karşılaştırır); betiğin sonunda
 -- README'deki "Betik kaydı" bloğu bulunur. İz satırı yine yazılır: kayıt bloğundan önce elle uygulanmış veritabanı için.
 -- =====================================================================================
@@ -154,7 +172,38 @@ FROM (VALUES
     (35, '20261117_01_Saha_Kapanis_Proje_Sevk_Durumu', NOT EXISTS (SELECT 1 FROM saha_kapanis_onarilacak)),
     (36, '20261119_01_Geri_Gonderim_Sevk_Partisi_Sayaci', NOT EXISTS (SELECT 1 FROM geri_gonderim_onarilacak)),
     (37, '20261119_02_Yukleme_Arac_Aileleri',       EXISTS (SELECT 1 FROM kolon WHERE tablo = 'EkipmanTipleri' AND ad = 'OtomatikSecimSirasi')),
-    (38, '20261123_01_Ic_Sandik_Tipi_Aktif',        EXISTS (SELECT 1 FROM kolon WHERE tablo = 'AmbalajIcSandikSablonlari' AND ad = 'Aktif'))
+    (38, '20261123_01_Ic_Sandik_Tipi_Aktif',        EXISTS (SELECT 1 FROM kolon WHERE tablo = 'AmbalajIcSandikSablonlari' AND ad = 'Aktif')),
+    (39, '20261126_01_Finans_OzelIs_Agirlik',       EXISTS (SELECT 1 FROM kolon WHERE tablo = 'FinansIsKayitlari' AND ad = 'GrossKg')),
+    (40, '20261127_01_Arac_Sofor_Tanimlari',        EXISTS (SELECT 1 FROM kolon WHERE tablo = 'Araclar' AND ad = 'Plaka')
+                                                    AND EXISTS (SELECT 1 FROM kolon WHERE tablo = 'Soforler' AND ad = 'TcKimlikNoSifreli')
+                                                    AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'arac-sofor-tanimlari')),
+    (41, '20261127_02_Grid_Seferleri',              EXISTS (SELECT 1 FROM kolon WHERE tablo = 'GridSeferleri' AND ad = 'SeferNo')
+                                                    AND EXISTS (SELECT 1 FROM kolon WHERE tablo = 'GridSevkKayitlari' AND ad = 'PartiNo')
+                                                    AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'grid-seferleri')),
+    (42, '20261128_01_Grid_Irsaliye',               EXISTS (SELECT 1 FROM kolon WHERE tablo = 'GridSeferleri' AND ad = 'IrsaliyeNo')
+                                                    AND EXISTS (SELECT 1 FROM kolon WHERE tablo = 'GridSevkKayitlari' AND ad = 'IrsaliyeSonrasiEklendi')
+                                                    AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'grid-sefer-irsaliye')),
+    (43, '20261128_02_Sandik_Kalite_Onayi',         EXISTS (SELECT 1 FROM kolon WHERE tablo = 'SandikKaliteOnaylari' AND ad = 'KaldirmaTuruId')
+                                                    AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'sandik-kalite-onayi')),
+    (44, '20261203_01_Grid_Irsaliye_Sahadan',       EXISTS (SELECT 1 FROM kolon WHERE tablo = 'GridSeferleri' AND ad = 'IslemAnahtari')
+                                                    AND EXISTS (SELECT 1 FROM kolon WHERE tablo = 'GridSevkKayitlari' AND ad = 'EklendigiRevizyonNo')
+                                                    AND EXISTS (SELECT 1 FROM kolon WHERE tablo = 'GridIrsaliyeEkleri' AND ad = 'IslemAnahtari')),
+    (45, '20261204_01_Grid_Sandik_Kapat_Yetkisi',   EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'grid-sandik-kapat')),
+    (46, '20261204_02_Sandik_Malzeme_Kullanimi',    EXISTS (SELECT 1 FROM kolon WHERE tablo = 'SandikMalzemeKullanimlari' AND ad = 'MalzemeAdi')
+                                                    AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'sandik-malzeme-kullanimi')),
+    (47, '20261204_03_UcK_Saha_Gorunumu_Yetkisi',   EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'uck-saha-gorunumu')),
+    (48, '20261205_01_Proje_Mudurleri',             EXISTS (SELECT 1 FROM kolon WHERE tablo = 'ProjeMuduruYazilislari' AND ad = 'AdAnahtari')
+                                                    AND EXISTS (SELECT 1 FROM kolon WHERE tablo = 'Projeler' AND ad = 'ProjeMuduruKullaniciId')
+                                                    AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'proje-tum-projeler')
+                                                    AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'proje-mudurleri')),
+    (49, '20261206_01_Sandik_Kalite_Kontrol_Maddeleri', EXISTS (SELECT 1 FROM kolon WHERE tablo = 'SandikKaliteKontrolMaddeleri' AND ad = 'MaddeTanimId')
+                                                    AND EXISTS (SELECT 1 FROM kolon WHERE tablo = 'KaliteKontrolMaddeTanimlari' AND ad = 'AktifMi')
+                                                    AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'sandik-kalite-maddeleri')),
+    (50, '20261206_02_Sandik_Kalite_Sonucu_Gunluk_Takip', EXISTS (SELECT 1 FROM kolon WHERE tablo = 'SandikKaliteKontrolMaddeleri' AND ad = 'Sonuc')
+                                                    AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'gunluk-sandik-takibi')),
+    (51, '20261208_01_Ambalaj_Sekme_Yetkisine_Gecis', EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'ambalaj-sekme-uretim')
+                                                    AND NOT EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'ambalaj-kayit-duzenle')),
+    (52, '20261208_02_Grid_Sandik_Kalite_Onayi_Yetkisi', EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'grid-sandik-kalite-onayi'))
 ) AS t(sira, betik, uygulandi)
 LEFT JOIN kayit k ON k.ad = t.betik
 ORDER BY t.sira;

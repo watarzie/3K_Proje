@@ -45,13 +45,14 @@ namespace _3K.Application.Features.SandikIslemleri.Queries
         public YetkiTipi RequiredYetkiTipi => YetkiTipi.R;
     }
 
-    public sealed class BarkodUrunAramaQueryHandlers(IBarkodUrunAramaService service) :
+    public sealed class BarkodUrunAramaQueryHandlers(IBarkodUrunAramaService service, IProjeGorunurlukService gorunurluk) :
         IRequestHandler<BarkodUrunAraQuery, Result<BarkodUrunAramaSonucu>>,
         IRequestHandler<BarkodUrunAramaRaporuQuery, Result<DosyaIcerigi>>
     {
         public async Task<Result<BarkodUrunAramaSonucu>> Handle(BarkodUrunAraQuery request, CancellationToken cancellationToken) =>
             Result<BarkodUrunAramaSonucu>.Success(BarkodUrunAramaKurali.Sayfala(
-                await service.AraAsync(new(request.Barkod!, request.YalnizEksikler, request.ProjeTipiId, request.ProjeArama), cancellationToken),
+                await service.AraAsync(new(request.Barkod!, request.YalnizEksikler, request.ProjeTipiId, request.ProjeArama),
+                    await gorunurluk.KapsamAsync(cancellationToken), cancellationToken),
                 request.Sayfa, request.Boyut));
 
         public async Task<Result<DosyaIcerigi>> Handle(BarkodUrunAramaRaporuQuery request, CancellationToken cancellationToken)
@@ -59,7 +60,8 @@ namespace _3K.Application.Features.SandikIslemleri.Queries
             var format = SevkiyatRaporBicimleri.Coz(request.Format);
             if (format is null)
                 return Result<DosyaIcerigi>.Failure("Rapor biçimi pdf veya excel olmalıdır.");
-            var sonuc = await service.AraAsync(new(request.Barkod!, request.YalnizEksikler, request.ProjeTipiId, request.ProjeArama), cancellationToken);
+            var sonuc = await service.AraAsync(new(request.Barkod!, request.YalnizEksikler, request.ProjeTipiId, request.ProjeArama),
+                await gorunurluk.KapsamAsync(cancellationToken), cancellationToken);
             var dosyaAdi = $"BarkodArama_{DosyaAdiParcasi(sonuc.Barkod)}_{RaporDosyaAdi.TarihSaat()}";
             return Result<DosyaIcerigi>.Success(format == SevkiyatRaporBicimleri.Excel
                 ? DosyaIcerigi.Excel(service.ExcelOlustur(sonuc), dosyaAdi + ".xlsx")

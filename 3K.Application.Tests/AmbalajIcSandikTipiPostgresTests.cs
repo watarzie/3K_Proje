@@ -30,13 +30,13 @@ public sealed class AmbalajIcSandikTipiPostgresTests
             var roller = OrtakRoller.TumIzinler();
             var kullanici = new OrtakUser();
 
-            var eklenen = await new AmbalajIcSandikSablonuEkleCommandHandler(uow, kullanici, roller).Handle(new()
+            var eklenen = await new AmbalajIcSandikSablonuEkleCommandHandler(uow, kullanici).Handle(new()
             {
                 Ad = "QA iç katlanır", SandikTipi = IcSandikKatlanirKurali.SandikTipiAdi, Boy = 800, En = 400, Yukseklik = 350
             }, default);
             Assert.True(eklenen.IsSuccess, eklenen.Error?.Message);
             Assert.Equal((IcSandikKatlanirKurali.SandikTipiAdi, true, 0), (eklenen.Value!.SandikTipi, eklenen.Value.Aktif, eklenen.Value.KullanimSayisi));
-            var kullanilmayan = await new AmbalajIcSandikSablonuEkleCommandHandler(uow, kullanici, roller).Handle(new()
+            var kullanilmayan = await new AmbalajIcSandikSablonuEkleCommandHandler(uow, kullanici).Handle(new()
             {
                 Ad = "QA boş tip", SandikTipi = "Ahşap Kapalı", Boy = 500, En = 500, Yukseklik = 500
             }, default);
@@ -56,7 +56,7 @@ public sealed class AmbalajIcSandikTipiPostgresTests
             ctx.ChangeTracker.Clear();
 
             // Düzenleme: ad/ölçü değişir, mevcut ambalaj kaydı kopyaladığı değerleri korur; aynı ad başka tipte 409.
-            var guncel = await new AmbalajIcSandikSablonuGuncelleCommandHandler(uow, kullanici, roller).Handle(new()
+            var guncel = await new AmbalajIcSandikSablonuGuncelleCommandHandler(uow, kullanici).Handle(new()
             {
                 SablonId = id, Ad = "QA iç katlanır v2", SandikTipi = IcSandikKatlanirKurali.SandikTipiAdi, Boy = 820, En = 410, Yukseklik = 360
             }, default);
@@ -64,7 +64,7 @@ public sealed class AmbalajIcSandikTipiPostgresTests
             Assert.Equal(("QA iç katlanır v2", (decimal?)820m, 2), (guncel.Value!.Ad, guncel.Value.Boy, guncel.Value.KullanimSayisi));
             Assert.Equal(800m, await ctx.Set<AmbalajUretimKaydi>().AsNoTracking().Where(x => x.IcSandikSablonId == id).Select(x => x.Boy).SingleAsync());
             ctx.ChangeTracker.Clear();
-            var ayniAd = await new AmbalajIcSandikSablonuGuncelleCommandHandler(uow, kullanici, roller).Handle(new()
+            var ayniAd = await new AmbalajIcSandikSablonuGuncelleCommandHandler(uow, kullanici).Handle(new()
             {
                 SablonId = kullanilmayan.Value!.Id, Ad = " QA iç katlanır v2 ", SandikTipi = "Ahşap Kapalı", Boy = 1, En = 1, Yukseklik = 1
             }, default);
@@ -75,11 +75,11 @@ public sealed class AmbalajIcSandikTipiPostgresTests
             var sil = await new AmbalajIcSandikSablonuSilCommandHandler(uow).Handle(new() { SablonId = id }, default);
             Assert.Equal((409, AmbalajIcSandikSablonKullanimi.KullanimdaMesaji), (sil.StatusCode, sil.Error!.Message));
             ctx.ChangeTracker.Clear();
-            var pasif = await new AmbalajIcSandikSablonuDurumCommandHandler(uow, kullanici, roller).Handle(new() { SablonId = id, Aktif = false }, default);
+            var pasif = await new AmbalajIcSandikSablonuDurumCommandHandler(uow, kullanici).Handle(new() { SablonId = id, Aktif = false }, default);
             Assert.False(pasif.Value!.Aktif);
             ctx.ChangeTracker.Clear();
 
-            var liste = await new GetAmbalajIcSandikSablonlariQueryHandler(uow, roller, kullanici).Handle(new(), default);
+            var liste = await new GetAmbalajIcSandikSablonlariQueryHandler(uow).Handle(new(), default);
             Assert.Equal([("QA boş tip", true, 0), ("QA iç katlanır v2", false, 2)],
                 liste.Value!.Select(x => (x.Ad, x.Aktif, x.KullanimSayisi)));
 

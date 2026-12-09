@@ -216,6 +216,9 @@ internal sealed partial class YuklemePlaniService(AppDbContext context, IUnitOfW
 
     public async Task<YuklemePlaniDetayi> KaydetAsync(YuklemePlaniKaydetModel model, int? kullaniciId, CancellationToken cancellationToken)
     {
+        // Projesiz plan (tek adımlı hesapla aynı kural) ancak elle yüklerle kaydedilir.
+        if (!YuklemePlaniKurali.ProjeYaDaYukVar(model.ProjeIdleri, model.ManuelYukler.Count))
+            throw new IsKuraliException(YuklemePlaniKurali.ProjeYaDaYukGerekliMesaji);
         var plan = await context.YuklemePlanlari.SingleOrDefaultAsync(p => p.Id == model.PlanId, cancellationToken)
                    ?? throw new KayitBulunamadiException(PlanBulunamadi);
         if (plan.SonRevizyonNo != model.BeklenenRevizyonNo)
@@ -318,6 +321,16 @@ internal sealed partial class YuklemePlaniService(AppDbContext context, IUnitOfW
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return (await PlanGetirAsync(plan.Id, cancellationToken))!;
     }
+
+    public async Task<byte[]> YukSablonuAsync(CancellationToken cancellationToken) =>
+        PlanYukExcelDosyasi.SablonYaz(await YukTuruSecenekleriAsync(cancellationToken));
+
+    public async Task<PlanYukExcelOkumasi> YukExcelOkuAsync(Stream dosya, CancellationToken cancellationToken) =>
+        PlanYukExcelDosyasi.Oku(dosya, await YukTuruSecenekleriAsync(cancellationToken), cancellationToken);
+
+    /// <summary>Excel'de kabul edilen yük türleri: lookup tablosundan, kimlik sırasıyla (liste kodda sabitlenmez).</summary>
+    private async Task<List<SecimOgesi>> YukTuruSecenekleriAsync(CancellationToken cancellationToken) =>
+        await context.LookupYukTurleri.AsNoTracking().OrderBy(t => t.Id).Select(t => new SecimOgesi(t.Id, t.Deger)).ToListAsync(cancellationToken);
 
     private async Task<YuklemePlanRevizyonu> RevizyonAsync(int planId, int revizyonNo, CancellationToken cancellationToken) =>
         await context.YuklemePlanRevizyonlari.AsNoTracking()

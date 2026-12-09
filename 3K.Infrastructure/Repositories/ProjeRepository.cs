@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using _3K.Core.Entities;
 using _3K.Core.Enums;
 using _3K.Core.Interfaces;
+using _3K.Core.Models;
 using _3K.Infrastructure.Data;
 
 namespace _3K.Infrastructure.Repositories
@@ -30,6 +31,21 @@ namespace _3K.Infrastructure.Repositories
                 p.DurumId != (int)ProjeDurum.SevkEdildi ||
                 ((p.ProjeTipiId == (int)ProjeTipi.Saha || p.ProjeTipiId == (int)ProjeTipi.Yedek) &&
                  p.Sandiklar.Any(s => s.DurumId == (int)SandikDurum.Sevkedildi && s.SevkiyatDuzeltmeAcikMi)));
+
+        /// <summary>
+        /// Proje listesinin tip, sevk ve görünürlük süzgeci (Y-21, S-11). Liste, açılır liste ve müdür süzgecinin seçenekleri
+        /// (<c>ProjeMuduruService.SecenekleriAsync</c>) aynı ifadeyi kullanır ki seçenekte görünen müdür listede de bulunsun.
+        /// </summary>
+        internal static IQueryable<Proje> ListeSuzgeci(
+            IQueryable<Proje> query, int? projeTipiId, bool? isSevkEdilen, ProjeGorunurlukKapsami kapsam)
+        {
+            query = query.Gorunenler(kapsam);
+            if (projeTipiId.HasValue)
+                query = query.Where(p => p.ProjeTipiId == projeTipiId.Value);
+            if (isSevkEdilen.HasValue)
+                query = SevkFiltresi(query, isSevkEdilen.Value);
+            return query;
+        }
 
         public async Task<IEnumerable<Proje>> GetAllWithDetailsAsync(CancellationToken cancellationToken = default)
         {
@@ -70,16 +86,14 @@ namespace _3K.Infrastructure.Repositories
         }
 
         public async Task<(IEnumerable<Proje> Items, int TotalCount)> GetFilteredPagedAsync(
-            int? projeTipiId, string? searchTerm, bool? isSevkEdilen,
-            int pageNumber, int pageSize, CancellationToken cancellationToken = default)
+            int? projeTipiId, string? searchTerm, bool? isSevkEdilen, int? projeMuduruKullaniciId,
+            int pageNumber, int pageSize, ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken = default)
         {
-            var query = _context.Projeler.AsQueryable();
+            // Y-21 liste süzgeci: Count ve sayfa aynı süzülmüş kümeden.
+            var query = ListeSuzgeci(_context.Projeler.AsQueryable(), projeTipiId, isSevkEdilen, kapsam);
 
-            if (projeTipiId.HasValue)
-                query = query.Where(p => p.ProjeTipiId == projeTipiId.Value);
-
-            if (isSevkEdilen.HasValue)
-                query = SevkFiltresi(query, isSevkEdilen.Value);
+            if (projeMuduruKullaniciId.HasValue)
+                query = query.Where(p => p.ProjeMuduruKullaniciId == projeMuduruKullaniciId.Value);
 
             if (!string.IsNullOrWhiteSpace(searchTerm))
             {
@@ -112,13 +126,27 @@ namespace _3K.Infrastructure.Repositories
             return (items, totalCount);
         }
 
+        public async Task<IReadOnlyDictionary<int, string>> ProjeMuduruAdlariAsync(
+            IReadOnlyCollection<int> kullaniciIdleri, CancellationToken cancellationToken = default)
+        {
+            if (kullaniciIdleri.Count == 0)
+                return new Dictionary<int, string>();
+
+            // Yalnız ad projekte edilir; kullanıcı varlığı (parola özeti, 2FA alanları) belleğe alınmaz.
+            return await _context.Kullanicilar
+                .AsNoTracking()
+                .Where(k => kullaniciIdleri.Contains(k.Id))
+                .ToDictionaryAsync(k => k.Id, k => k.AdSoyad, cancellationToken);
+        }
+
         /// <summary>
         /// Dropdown'lar için hafif proje listesi — Include yok, sadece Proje tablosu.
         /// </summary>
-        public async Task<IEnumerable<Proje>> GetAllLightAsync(CancellationToken cancellationToken = default)
+        public async Task<IEnumerable<Proje>> GetAllLightAsync(ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken = default)
         {
             return await _context.Projeler
                 .AsNoTracking()
+                .Gorunenler(kapsam)
                 .ToListAsync(cancellationToken);
         }
 
@@ -126,18 +154,17 @@ namespace _3K.Infrastructure.Repositories
             int? projeTipiId,
             string? searchTerm,
             bool? isSevkEdilen,
+            int? projeMuduruKullaniciId,
             int take,
             IReadOnlyCollection<int>? includeIds,
+            ProjeGorunurlukKapsami kapsam,
             CancellationToken cancellationToken = default)
         {
             var safeTake = Math.Clamp(take, 1, 100);
-            var query = _context.Projeler.AsNoTracking().AsQueryable();
+            var query = ListeSuzgeci(_context.Projeler.AsNoTracking().AsQueryable(), projeTipiId, isSevkEdilen, kapsam);
 
-            if (projeTipiId.HasValue)
-                query = query.Where(p => p.ProjeTipiId == projeTipiId.Value);
-
-            if (isSevkEdilen.HasValue)
-                query = SevkFiltresi(query, isSevkEdilen.Value);
+            if (projeMuduruKullaniciId.HasValue)
+                query = query.Where(p => p.ProjeMuduruKullaniciId == projeMuduruKullaniciId.Value);
 
             if (!string.IsNullOrWhiteSpace(searchTerm))
             {
@@ -167,8 +194,10 @@ namespace _3K.Infrastructure.Repositories
             if (eksikSeciliIds.Length == 0)
                 return filtered;
 
+            // Seçili kimlikler de süzülür: istemcinin verdiği kimlik görünmeyen projeyi listeye sokmaz.
             var included = await _context.Projeler
                 .AsNoTracking()
+                .Gorunenler(kapsam)
                 .Where(p => eksikSeciliIds.Contains(p.Id))
                 .ToListAsync(cancellationToken);
 

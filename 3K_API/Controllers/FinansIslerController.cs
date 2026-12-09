@@ -88,6 +88,11 @@ public sealed class FinansIslerController(IMediator mediator) : FinansController
     public async Task<ActionResult> OzelIsAylikDegerGuncelle(int id, [FromBody] FinansAylikDegerModel model, CancellationToken cancellationToken)
         => (await Mediator.Send(new FinansOzelIsAylikDegerGuncelleCommand { Id = id, Model = model }, cancellationToken)).ToActionResult();
 
+    /// <summary>Tek seferlik işin sandık ölçüsü, kilosu ve açıklaması; tutarı değiştirmez.</summary>
+    [HttpPut("ozel-isler/{id:int}/sandik-bilgisi")]
+    public async Task<ActionResult> OzelIsSandikBilgisiGuncelle(int id, [FromBody] FinansOzelIsSandikBilgisiDto model, CancellationToken cancellationToken)
+        => (await Mediator.Send(new FinansOzelIsSandikBilgisiGuncelleCommand { Id = id, Model = model.SandikBilgisiModeli() }, cancellationToken)).ToActionResult();
+
     [HttpPost("ozel-isler/{id:int}/iptal")]
     public async Task<ActionResult> OzelIsIptal(int id, [FromBody] FinansIptalDto model, CancellationToken cancellationToken)
         => (await Mediator.Send(new FinansIsKaydiIptalCommand { Id = id, Aciklama = model.Aciklama }, cancellationToken)).ToActionResult();

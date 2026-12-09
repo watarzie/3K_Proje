@@ -1,4 +1,6 @@
+using System.Reflection;
 using ClosedXML.Excel;
+using FluentValidation;
 using _3K.Application.Behaviors;
 using _3K.Application.Common;
 using _3K.Application.Features.ProjeIslemleri.Commands;
@@ -12,6 +14,7 @@ using _3K.Application.Features.YuklemePlanlamaIslemleri.Validators;
 using _3K.Core.Constants;
 using _3K.Core.Entities;
 using _3K.Core.Enums;
+using _3K.Core.Interfaces;
 using _3K.Core.Models;
 using _3K.Infrastructure.Data;
 using _3K.Infrastructure.Services.YuklemePlanlama;
@@ -262,10 +265,17 @@ public sealed class YuklemePlanlamaTests
         var bosBirim = Manuel() with { Birimler = [null!] };
         Assert.False(dogrulayici.Validate(Istek([bosBirim])).IsValid);
 
-        // Proje seçmeden yalnız elle yükle hesap yapılmaz (en az bir proje kuralı sürer).
-        var projesiz = Istek([Manuel()]);
+        // Projesiz hesap (saha isteği, 4 Aralık 2026): proje seçmeden yalnız elle yükle hesaplanır; projesi olmayan elle
+        // yük geçerlidir. Proje de yük de yoksa (boş ya da gönderilmeyen liste) 400.
+        var projesiz = Istek([Manuel() with { ProjeId = null }]);
         projesiz.ProjeIdleri = [];
-        Assert.Equal(["En az bir proje seçilmelidir."], dogrulayici.Validate(projesiz).Errors.Select(e => e.ErrorMessage));
+        Assert.True(dogrulayici.Validate(projesiz).IsValid);
+        foreach (var bos in new List<PlanManuelYukDto>?[] { [], null })
+        {
+            var yuksuz = Istek(bos);
+            yuksuz.ProjeIdleri = [];
+            Assert.Equal([YuklemePlaniKurali.ProjeYaDaYukGerekliMesaji], dogrulayici.Validate(yuksuz).Errors.Select(e => e.ErrorMessage));
+        }
     }
 
     /// <summary>Gönderilmeyen ya da "henüz seçilmedi" tercih tek yerden (karışık) hesaplanır; yalnız açık seçim araçları lokasyona böler.</summary>
@@ -295,13 +305,16 @@ public sealed class YuklemePlanlamaTests
             [Satir((int)DepoLokasyon.UcK), Satir((int)DepoLokasyon.Seymen, dahil: false), Satir(null, eksik: true)]));
     }
 
-    /// <summary>Yük önizlemesi: proje seçimi tek adımlı hesapla aynı kuraldır (boş, sınır üstü ve geçersiz kimlik 400).</summary>
+    /// <summary>
+    /// Yük önizlemesi: proje seçimi tek adımlı hesapla aynı sınır ve kimlik kuralıdır (sınır üstü ve geçersiz kimlik 400).
+    /// Önizleme proje sandıklarını gösterdiği için en az bir proje ister; hesap projesiz de olabilir (elle yükle).
+    /// </summary>
     [Fact]
     public void YukOnizleme_ProjeSecimiHesaplaIleAyniKural()
     {
         var onizleme = new PlanYukOnizlemeQueryValidator();
         var hesap = new YuklemePlaniPlanHesaplaCommandValidator();
-        List<int>?[] secimler = [[1, 2], [], null, [0], Enumerable.Range(1, YuklemePlaniKurali.EnFazlaProje + 1).ToList(), [3, 3]];
+        List<int>?[] secimler = [[1, 2], [0], Enumerable.Range(1, YuklemePlaniKurali.EnFazlaProje + 1).ToList(), [3, 3]];
         foreach (var secim in secimler)
         {
             var onizlemeHatalari = onizleme.Validate(new PlanYukOnizlemeQuery { ProjeIdleri = secim! }).Errors.Select(e => e.ErrorMessage).ToList();
@@ -310,6 +323,7 @@ public sealed class YuklemePlanlamaTests
         }
         Assert.True(onizleme.Validate(new PlanYukOnizlemeQuery { ProjeIdleri = [1, 2] }).IsValid);
         Assert.Equal(["En az bir proje seçilmelidir."], onizleme.Validate(new PlanYukOnizlemeQuery()).Errors.Select(e => e.ErrorMessage));
+        Assert.Equal(["En az bir proje seçilmelidir."], onizleme.Validate(new PlanYukOnizlemeQuery { ProjeIdleri = null! }).Errors.Select(e => e.ErrorMessage));
     }
 
     /// <summary>Tek adımlı hesapta plan adı seçilen proje numaralarıdır; sınırı aşarsa kısaltılır.</summary>
@@ -320,6 +334,8 @@ public sealed class YuklemePlanlamaTests
         var uzun = YuklemePlaniKurali.OtomatikPlanAdi(Enumerable.Range(1, 40).Select(i => $"PA600-{i:00}"));
         Assert.Equal(YuklemePlaniKurali.AdEnFazla, uzun.Length);
         Assert.EndsWith("…", uzun);
+        // Projesiz hesabın planı (saha isteği, 4 Aralık 2026).
+        Assert.Equal("Projesiz yükler", YuklemePlaniKurali.OtomatikPlanAdi([]));
     }
 
     /// <summary>Yükler arası boşluk isteğe bağlıdır: girilmezse 3 cm uygulanır; 0–500 mm geçerlidir (güvenlik payları kaldırıldı).</summary>
@@ -573,7 +589,7 @@ public sealed class YuklemePlanlamaTests
 
         var sonuc = dogrulayici.Validate(istek);
         Assert.False(sonuc.IsValid);
-        Assert.Contains(sonuc.Errors, e => e.ErrorMessage == "En az bir proje seçilmelidir.");
+        Assert.Contains(sonuc.Errors, e => e.ErrorMessage == "Proje listesi eksik.");
         Assert.Contains(sonuc.Errors, e => e.ErrorMessage == "Plan ayarları eksik.");
         Assert.Contains(sonuc.Errors, e => e.ErrorMessage == "Sandık yük listesi eksik.");
         Assert.Contains(sonuc.Errors, e => e.ErrorMessage == "Elle eklenen yük listesi eksik.");
@@ -907,6 +923,8 @@ public sealed class YuklemePlanlamaTests
             (new YuklemePlaniElleTamamlaQuery(), YetkiKodlari.YuklemePlanlama.Planlar, YetkiTipi.W),
             (new YuklemePlaniElleEkipmanlariQuery(), YetkiKodlari.YuklemePlanlama.Planlar, YetkiTipi.W),
             (new YuklemePlaniYuklemeRaporuQuery(), YetkiKodlari.YuklemePlanlama.Planlar, YetkiTipi.R),
+            (new PlanYukSablonuQuery(), YetkiKodlari.YuklemePlanlama.Planlar, YetkiTipi.R),
+            (new PlanYukExcelOnizleQuery(), YetkiKodlari.YuklemePlanlama.Planlar, YetkiTipi.W),
             (new EkipmanAileleriQuery(), YetkiKodlari.YuklemePlanlama.EkipmanKitapligi, YetkiTipi.R),
             (new EkipmanKonfigurasyonlariQuery(), YetkiKodlari.YuklemePlanlama.EkipmanKitapligi, YetkiTipi.R),
             (new EkipmanKonfigurasyonGetirQuery(), YetkiKodlari.YuklemePlanlama.EkipmanKitapligi, YetkiTipi.R),
@@ -936,5 +954,382 @@ public sealed class YuklemePlanlamaTests
         Assert.True(await GecerMi(OrtakRoller.Yalniz(YetkiKodlari.YuklemePlanlama.Planlar)));
         // Ekipman kitaplığı izinleri plan kaydetmeye yetmez.
         Assert.False(await GecerMi(OrtakRoller.Haric(YetkiKodlari.YuklemePlanlama.Planlar)));
+    }
+
+    // ---- Excel ile toplu yük girişi ve projesiz plan (saha isteği, 4 Aralık 2026) ----
+
+    private static readonly SecimOgesi[] ExcelYukTurleri = [new(1, "Sandık"), new(2, "Trafo"), new(3, "Diğer özel yük")];
+
+    /// <summary>Şablonun Yukler sayfasına satırlar yazar (sütun sırası şablondaki gibi; null hücre boş kalır).</summary>
+    private static MemoryStream ExcelYukDosyasi(params object?[][] satirlar)
+    {
+        using var wb = new XLWorkbook(new MemoryStream(PlanYukExcelDosyasi.SablonYaz(ExcelYukTurleri)));
+        var ws = wb.Worksheet(PlanYukExcelDosyasi.YukSayfasi);
+        for (var r = 0; r < satirlar.Length; r++)
+        {
+            for (var c = 0; c < satirlar[r].Length; c++)
+            {
+                var hucre = ws.Cell(3 + r, c + 1);
+                switch (satirlar[r][c])
+                {
+                    case null: break;
+                    case string metin: hucre.Value = metin; break;
+                    case int sayi: hucre.Value = sayi; break;
+                    case double sayi: hucre.Value = sayi; break;
+                }
+            }
+        }
+        var akis = new MemoryStream();
+        wb.SaveAs(akis);
+        akis.Position = 0;
+        return akis;
+    }
+
+    /// <summary>Önizleme işleyicisi: servis yalnız Excel'i okur (başka çağrı durum değiştirebilirdi, test onu reddeder).</summary>
+    private static async Task<PlanYukExcelOnizlemesiDto> ExcelOnizle(Stream dosya)
+    {
+        var servis = DispatchProxy.Create<IYuklemePlaniService, ExcelOkuyanPlanServisi>();
+        var sonuc = await new PlanYukExcelQueryHandlers(servis, new PlanManuelYukDtoValidator())
+            .Handle(new PlanYukExcelOnizleQuery { Dosya = dosya, DosyaAdi = "yukler.xlsx", DosyaBoyutu = dosya.Length }, CancellationToken.None);
+        Assert.True(sonuc.IsSuccess);
+        return sonuc.Value!;
+    }
+
+    /// <summary>Plan servisinin yalnız Excel okuma/şablon metotları; öbür her çağrı testi düşürür.</summary>
+    public class ExcelOkuyanPlanServisi : DispatchProxy
+    {
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => targetMethod!.Name switch
+        {
+            nameof(IYuklemePlaniService.YukExcelOkuAsync) => Task.FromResult(PlanYukExcelDosyasi.Oku((Stream)args![0]!, ExcelYukTurleri)),
+            nameof(IYuklemePlaniService.YukSablonuAsync) => Task.FromResult(PlanYukExcelDosyasi.SablonYaz(ExcelYukTurleri)),
+            _ => throw new InvalidOperationException($"Beklenmeyen çağrı: {targetMethod.Name}")
+        };
+    }
+
+    /// <summary>
+    /// Excel yük girişi: sayı hücresi doğrudan, metin Türkçe biçimle ("1.250,5") okunur; tamamen boş satır atlanır; boş yük
+    /// türü Sandık, ad Türkçe harf ve büyük/küçük harf duyarsız eşlenir. Yükler projesiz ve lokasyonsuzdur. E/H girilmemişse
+    /// birim gönderilmez (varsayılan); girilen E/H her birimde "elle değişti" bayrağıyla döner. "Üstüne yük konabilir"
+    /// AltaKalabilirMi'ye, "Başka yükün üstüne konabilir" UsteKonabilirMi'ye eşlenir (motorun istif anlamı).
+    /// </summary>
+    [Fact]
+    public async Task ExcelYuk_TurkceSayiBosSatirYukTuruVeIzinBayraklari()
+    {
+        var onizleme = await ExcelOnizle(ExcelYukDosyasi(
+            ["K-1", "Pano", 1200, "1.250,5", 900, "1.500", 3],
+            [],
+            [null, "  ", null, null, null, null, null, null, null, null, null],
+            ["T-1", null, 6000, 3000, 3800, 45000.0, 1, "TRAFO", "e", "Hayır", "E"],
+            ["K-2", null, 1000, 800, 600, 400, 2, "diger ozel yuk"],
+            ["K-3", null, 1000, 800, 600, 400, 2, "sandik", null, "H"]));
+
+        Assert.Empty(onizleme.Sorunlar);
+        Assert.Equal(["K-1", "T-1", "K-2", "K-3"], onizleme.Yukler.Select(y => y.Kod));
+        var k1 = onizleme.Yukler[0];
+        Assert.Equal(("Pano", (int)YukTuru.Sandik, 1200m, 1250.5m, 900m, 1500m, 3, (int?)null, (int?)null),
+            (k1.Aciklama, k1.YukTuruId, k1.BoyMm, k1.EnMm, k1.YukseklikMm, k1.BrutKg, k1.Adet, k1.ProjeId, k1.LokasyonId));
+        Assert.Empty(k1.Birimler!);
+
+        var trafo = onizleme.Yukler[1];
+        Assert.Equal((int)YukTuru.Trafo, trafo.YukTuruId);
+        var birim = Assert.Single(trafo.Birimler!);
+        Assert.Equal((1, true, true, true, false, (decimal?)null, PlanYukIzni.Dondurme | PlanYukIzni.UsteKonma | PlanYukIzni.AltaKalma),
+            (birim.BirimNo, birim.Dahil, birim.DondurulebilirMi, birim.UsteKonabilirMi, birim.AltaKalabilirMi, birim.UstYukSiniriKg, birim.ElleDegisenIzinler));
+        Assert.Equal((int)YukTuru.DigerOzelYuk, onizleme.Yukler[2].YukTuruId);
+
+        // Yalnız "üstüne yük konabilir = H": öbür izinler sandık varsayılanı, üst yük sınırı brüt; bayrak yalnız AltaKalma.
+        var k3 = onizleme.Yukler[3];
+        Assert.Equal([1, 2], k3.Birimler!.Select(b => b.BirimNo));
+        Assert.All(k3.Birimler!, b => Assert.Equal((false, true, false, (decimal?)400m, PlanYukIzni.AltaKalma),
+            (b.DondurulebilirMi, b.UsteKonabilirMi, b.AltaKalabilirMi, b.UstYukSiniriKg, b.ElleDegisenIzinler)));
+
+        // Önizleme yükleri tek adımlı hesabın projesiz isteğinde doğrudan geçerlidir.
+        var hesap = new YuklemePlaniPlanHesaplaCommand { TasimaAilesiId = 1, ManuelYukler = onizleme.Yukler.ToList() };
+        Assert.True(new YuklemePlaniPlanHesaplaCommandValidator().Validate(hesap).IsValid);
+        // Bayraklı izin hesapta varsayılana dönmez.
+        Assert.Equal(new PlanYukIzinleri(false, true, false, 400m),
+            YukIzinKurali.Yenile(new PlanYukIzinleri(false, true, false, 400m), PlanYukIzni.AltaKalma, (int)YukTuru.Sandik, 400m));
+
+        // Boş şablon: yük yok sorunu.
+        var bos = await ExcelOnizle(ExcelYukDosyasi());
+        Assert.Empty(bos.Yukler);
+        Assert.Equal([YuklemePlaniKurali.ExcelYukYokMesaji], bos.Sorunlar.Select(s => s.Mesaj));
+    }
+
+    /// <summary>
+    /// Hepsi ya da hiçbiri: tek sorunlu satır varsa hiçbir yük dönmez; bütün sorunlar satır numarasıyla listelenir. Satır
+    /// kuralları ekrandaki elle yükle aynı doğrulayıcıdan gelir (adet, ağırlık sınırı); İngilizce biçimli "1250.5" sessizce
+    /// 12505 okunmaz.
+    /// </summary>
+    [Fact]
+    public async Task ExcelYuk_HepsiYaDaHicbiri_SorunlarSatirNumarasiyla()
+    {
+        var onizleme = await ExcelOnizle(ExcelYukDosyasi(
+            ["K-1", null, 1200, 800, 600, 300, 1],                    // 3: geçerli
+            ["k-1", null, 1200, 800, 600, 300, 1],                    // 4: kod tekrarı (büyük/küçük harf duyarsız)
+            ["K-2", null, "1250.5", 800, 600, 300, 1],                // 5: İngilizce ondalık metin
+            ["K-3"],                                                   // 6: kısmen dolu, zorunlular eksik
+            ["K-4", null, 1200, 800, 600, 300, 1, "Konteyner"],       // 7: tanınmayan yük türü
+            ["K-5", null, 1200, 800, 600, 300, 1, null, "X"],         // 8: tanınmayan E/H
+            ["K-6", null, 1200, 800, 600, 300, 0],                    // 9: adet 0 (elle yük kuralı)
+            ["K-7", null, 1200, 800, 600, 2_000_000, 1],              // 10: ağırlık sınırı (elle yük kuralı)
+            ["K-8", null, 1200, 800, 600, 300, 2.5]));                // 11: kesirli adet
+
+        Assert.Empty(onizleme.Yukler);
+        var sorunlar = onizleme.Sorunlar.Select(s => (s.Satir, s.Mesaj)).ToList();
+        Assert.Contains((4, YuklemePlaniKurali.ExcelKodTekrariMesaji), sorunlar);
+        Assert.Equal("k-1", onizleme.Sorunlar.Single(s => s.Satir == 4).Kod);
+        Assert.Contains((5, $"{PlanYukExcelDosyasi.Boy} sayı olmalıdır (ör. 1250 ya da 1.250,5)."), sorunlar);
+        Assert.Contains((6, $"{PlanYukExcelDosyasi.Boy} zorunludur."), sorunlar);
+        Assert.Contains((6, $"{PlanYukExcelDosyasi.Adet} zorunludur."), sorunlar);
+        Assert.Contains(sorunlar, s => s.Satir == 7 && s.Mesaj.Contains("'Konteyner' tanınmadı (Sandık / Trafo / Diğer özel yük)", StringComparison.Ordinal));
+        Assert.Contains(sorunlar, s => s.Satir == 8 && s.Mesaj.Contains("'X' tanınmadı (E ya da H)", StringComparison.Ordinal));
+        Assert.Contains((9, $"Adet 1–{YuklemePlaniKurali.ManuelAdetEnFazla} arasında olmalıdır."), sorunlar);
+        Assert.Contains(sorunlar, s => s.Satir == 10 && s.Mesaj.StartsWith("Girilen brüt ağırlık", StringComparison.Ordinal));
+        Assert.Contains((11, $"{PlanYukExcelDosyasi.Adet} tam sayı olmalıdır."), sorunlar);
+        Assert.DoesNotContain(sorunlar, s => s.Satir == 3);
+        Assert.Equal(sorunlar.OrderBy(s => s.Satir).ToList(), sorunlar);
+    }
+
+    /// <summary>Eksik başlık ve okunamayan dosya: dosya düzeyinde tek sorun. Başlık büyük/küçük harf ve "*" duyarsızdır.</summary>
+    [Fact]
+    public async Task ExcelYuk_EksikSutunVeOkunamayanDosya()
+    {
+        var dosya = ExcelYukDosyasi(["K-1", null, 1200, 800, 600, 300, 1]);
+        using (var wb = new XLWorkbook(dosya))
+        {
+            var ws = wb.Worksheet(PlanYukExcelDosyasi.YukSayfasi);
+            ws.Cell(1, 7).Value = "";                                   // Adet başlığı silindi
+            ws.Cell(1, 8).Value = "YUK TURU";                           // aksansız, büyük harf: eşlenir
+            var akis = new MemoryStream();
+            wb.SaveAs(akis);
+            akis.Position = 0;
+            var eksik = await ExcelOnizle(akis);
+            Assert.Empty(eksik.Yukler);
+            Assert.Equal(["Sütun bulunamadı: Adet. Başlıkları değiştirmeyin."], eksik.Sorunlar.Select(s => s.Mesaj));
+        }
+
+        var bozuk = await ExcelOnizle(new MemoryStream([1, 2, 3]));
+        Assert.Equal([YuklemePlaniKurali.ExcelDosyaOkunamadiMesaji], bozuk.Sorunlar.Select(s => s.Mesaj));
+        Assert.Empty(bozuk.Yukler);
+
+        // Dosya kuralları ekipman içe aktarımıyla aynıdır.
+        var dogrulayici = new PlanYukExcelOnizleQueryValidator();
+        Assert.True(dogrulayici.Validate(new PlanYukExcelOnizleQuery { DosyaAdi = "Y.XLSX", DosyaBoyutu = 10 }).IsValid);
+        Assert.False(dogrulayici.Validate(new PlanYukExcelOnizleQuery { DosyaAdi = "y.xls", DosyaBoyutu = 10 }).IsValid);
+        Assert.False(dogrulayici.Validate(new PlanYukExcelOnizleQuery { DosyaAdi = "y.xlsx", DosyaBoyutu = 0 }).IsValid);
+        Assert.False(dogrulayici.Validate(new PlanYukExcelOnizleQuery { DosyaAdi = "y.xlsx", DosyaBoyutu = EkipmanKitapligiKurali.DosyaEnFazlaBayt + 1 }).IsValid);
+    }
+
+    /// <summary>Dosyadaki yüklerin toplam adedi (birim sayısı) plan yük sınırını aşamaz; sınırda kabul edilir.</summary>
+    [Fact]
+    public async Task ExcelYuk_ToplamAdetSiniri()
+    {
+        object?[] Satir(int i) => [$"K-{i}", null, 1200, 800, 600, 300, YuklemePlaniKurali.ManuelAdetEnFazla];
+        var adet = YuklemePlaniKurali.EnFazlaYuk / YuklemePlaniKurali.ManuelAdetEnFazla;
+        var sinirda = await ExcelOnizle(ExcelYukDosyasi(Enumerable.Range(1, adet).Select(Satir).ToArray()));
+        Assert.Empty(sinirda.Sorunlar);
+        Assert.Equal(YuklemePlaniKurali.EnFazlaYuk, sinirda.Yukler.Sum(y => y.Adet));
+
+        var asan = await ExcelOnizle(ExcelYukDosyasi(Enumerable.Range(1, adet + 1).Select(Satir).ToArray()));
+        Assert.Empty(asan.Yukler);
+        Assert.Equal([YuklemePlaniKurali.ExcelYukSiniriMesaji], asan.Sorunlar.Select(s => s.Mesaj));
+    }
+
+    /// <summary>Şablon: Yukler ve Aciklama sayfaları; yük türleri lookup'tan yazılır; şablon ucu dosya döner.</summary>
+    [Fact]
+    public async Task ExcelYuk_SablonSayfalariVeIndirme()
+    {
+        var servis = DispatchProxy.Create<IYuklemePlaniService, ExcelOkuyanPlanServisi>();
+        var sonuc = await new PlanYukExcelQueryHandlers(servis, new PlanManuelYukDtoValidator()).Handle(new PlanYukSablonuQuery(), CancellationToken.None);
+        Assert.True(sonuc.IsSuccess);
+        Assert.Equal(DosyaIcerigi.ExcelTuru, sonuc.Value!.IcerikTuru);
+        Assert.StartsWith("Yukleme_Yukler_Sablon_", sonuc.Value.DosyaAdi, StringComparison.Ordinal);
+        using var wb = new XLWorkbook(new MemoryStream(sonuc.Value.Icerik));
+        var yukler = wb.Worksheet(PlanYukExcelDosyasi.YukSayfasi);
+        Assert.Equal(["Kod *", "Açıklama", "Boy (mm) *", "En (mm) *", "Yükseklik (mm) *", "Brüt (kg) *", "Adet *", "Yük türü",
+                "Döndürülebilir (E/H)", "Üstüne yük konabilir (E/H)", "Başka yükün üstüne konabilir (E/H)"],
+            Enumerable.Range(1, 11).Select(c => yukler.Cell(1, c).GetString()));
+        var aciklama = wb.Worksheet(PlanYukExcelDosyasi.AciklamaSayfasi);
+        Assert.Contains(aciklama.CellsUsed(), c => c.GetString().Contains("Sandık / Trafo / Diğer özel yük", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Kaydetme de projesiz plana izin verir (tek adımlı hesapla aynı kural): proje yoksa elle yük olmalıdır. Oluşturma en
+    /// az bir proje ister.
+    /// </summary>
+    [Fact]
+    public void KaydetDogrulamasi_ProjesizPlanElleYukle()
+    {
+        var dogrulayici = new YuklemePlaniKaydetCommandValidator();
+        var projesiz = GecerliKayit();
+        projesiz.ProjeIdleri = [];
+        projesiz.SandikYukleri = [];
+        Assert.True(dogrulayici.Validate(projesiz).IsValid);
+        projesiz.ManuelYukler = [];
+        Assert.Equal([YuklemePlaniKurali.ProjeYaDaYukGerekliMesaji], dogrulayici.Validate(projesiz).Errors.Select(e => e.ErrorMessage));
+    }
+
+    /// <summary>Excel izinleri: boş E/H yük türünün varsayılanı, girilen E/H bayraklı; üst yük sınırı varsayılandan.</summary>
+    [Fact]
+    public void ExcelYukIzinleri_BosVarsayilan_GirilenBayrakli()
+    {
+        Assert.Equal((YukIzinKurali.Varsayilan((int)YukTuru.Sandik, 500m), PlanYukIzni.Yok),
+            YuklemePlaniKurali.ExcelYukIzinleri((int)YukTuru.Sandik, 500m, null, null, null));
+        Assert.Equal((new PlanYukIzinleri(true, false, false, null), PlanYukIzni.Dondurme),
+            YuklemePlaniKurali.ExcelYukIzinleri((int)YukTuru.Trafo, 500m, true, null, null));
+        Assert.Equal((new PlanYukIzinleri(false, false, true, 500m), PlanYukIzni.UsteKonma | PlanYukIzni.AltaKalma),
+            YuklemePlaniKurali.ExcelYukIzinleri((int)YukTuru.Sandik, 500m, null, false, true));
+    }
+
+    /// <summary>
+    /// Sıkıştırma bombası: açılmış boyutu ya da büyük girdisinin sıkıştırma oranı sınırı aşan .xlsx açılmaz, "Dosya
+    /// okunamadı" sorunu döner (yük ve ekipman içe aktarımı aynı açıcıyı kullanır). Normal şablon, aranamayan akışla da açılır.
+    /// </summary>
+    [Fact]
+    public async Task ExcelYuk_SikistirmaBombasiAcilmaz_EkipmanDaAyniKural()
+    {
+        static MemoryStream Ekle(byte[] xlsx, int girdiSayisi, int girdiBayt)
+        {
+            var akis = new MemoryStream();
+            akis.Write(xlsx);
+            using (var arsiv = new System.IO.Compression.ZipArchive(akis, System.IO.Compression.ZipArchiveMode.Update, leaveOpen: true))
+            {
+                var sifirlar = new byte[64 * 1024];
+                for (var i = 0; i < girdiSayisi; i++)
+                {
+                    using var girdi = arsiv.CreateEntry($"xl/media/dolgu{i}.bin").Open();
+                    for (var yazilan = 0; yazilan < girdiBayt; yazilan += sifirlar.Length)
+                        girdi.Write(sifirlar, 0, Math.Min(sifirlar.Length, girdiBayt - yazilan));
+                }
+            }
+            akis.Position = 0;
+            return akis;
+        }
+
+        var sablon = ExcelYukDosyasi(["K-1", null, 1200, 800, 600, 300, 1]).ToArray();
+        // Oran: tek 2 MB'lık sıfır girdisi ~1000 kat sıkışır.
+        var oran = await ExcelOnizle(Ekle(sablon, 1, 2 * 1024 * 1024));
+        Assert.Equal([YuklemePlaniKurali.ExcelDosyaOkunamadiMesaji], oran.Sorunlar.Select(s => s.Mesaj));
+        Assert.Empty(oran.Yukler);
+        // Toplam: oran denetiminin altındaki (1 MB) girdilerin toplamı 100 MB'ı aşar.
+        var toplam = await ExcelOnizle(Ekle(sablon, 101, (int)YuklemeExcelOrtak.OranDenetimiAltSiniriBayt));
+        Assert.Equal([YuklemePlaniKurali.ExcelDosyaOkunamadiMesaji], toplam.Sorunlar.Select(s => s.Mesaj));
+
+        var ekipman = EkipmanExcelDosyasi.Oku(Ekle(EkipmanExcelDosyasi.Yaz(Tipler, []), 1, 2 * 1024 * 1024));
+        Assert.Contains("okunamadı", Assert.Single(ekipman.Sorunlar).Mesaj);
+        Assert.Empty(EkipmanExcelDosyasi.Oku(new MemoryStream(EkipmanExcelDosyasi.Yaz(Tipler, [LowbedKaydi()]))).Sorunlar);
+
+        // Küçük dolgu girdisi (oran yüksek ama 1 MB altı) ve aranamayan akış normal okunur.
+        var kucuk = await ExcelOnizle(new AranamayanAkis(Ekle(sablon, 1, 512 * 1024).ToArray()));
+        Assert.Empty(kucuk.Sorunlar);
+        Assert.Equal("K-1", Assert.Single(kucuk.Yukler).Kod);
+    }
+
+    /// <summary>Yalnız ileri okunabilen akış (aranamayan HTTP gövdesi benzeri).</summary>
+    private sealed class AranamayanAkis(byte[] icerik) : MemoryStream(icerik)
+    {
+        public override bool CanSeek => false;
+    }
+
+    /// <summary>
+    /// Formül, hata (#REF!) ve DOĞRU/YANLIŞ hücreleri 500 üretmez: formülde Excel'in sakladığı değer okunur; hata, mantıksal
+    /// ve tarih hücresi satır numaralı sorundur.
+    /// </summary>
+    [Fact]
+    public async Task ExcelYuk_FormulHataVeMantiksalHucreSorunOlur()
+    {
+        var dosya = ExcelYukDosyasi(
+            ["K-1", null, 1200, 800, 600, 300, 1],
+            ["K-2", null, 1200, 800, 600, 300, 1],
+            ["K-3", null, 1200, 800, 600, 300, 1],
+            ["K-4", null, 1200, 800, 600, 300, 1],
+            ["K-5", null, 1200, 800, 600, 300, 1]);
+        using (var wb = new XLWorkbook(dosya))
+        {
+            var ws = wb.Worksheet(PlanYukExcelDosyasi.YukSayfasi);
+            ws.Cell(3, 3).FormulaA1 = "1000+200";                      // formül: değeri okunur
+            ws.Cell(4, 6).Value = XLError.CellReference;              // #REF!
+            ws.Cell(5, 9).Value = true;                               // E/H sütununda DOĞRU
+            ws.Cell(6, 1).Value = false;                              // Kod sütununda YANLIŞ
+            ws.Cell(7, 2).Value = new DateTime(2026, 12, 4);          // Açıklama sütununda tarih
+            var akis = new MemoryStream();
+            wb.SaveAs(akis);
+            dosya = FormulDegeriEkle(akis, "1000+200", "1200");
+        }
+
+        var onizleme = await ExcelOnizle(dosya);
+        Assert.Empty(onizleme.Yukler);
+        var sorunlar = onizleme.Sorunlar.Select(s => (s.Satir, s.Mesaj)).ToList();
+        Assert.DoesNotContain(sorunlar, s => s.Satir == 3);
+        Assert.Contains((4, $"{PlanYukExcelDosyasi.Brut} sayı olmalıdır (ör. 1250 ya da 1.250,5)."), sorunlar);
+        Assert.Contains(sorunlar, s => s.Satir == 5 && s.Mesaj.StartsWith($"{PlanYukExcelDosyasi.Dondurulebilir}: hücrede DOĞRU/YANLIŞ", StringComparison.Ordinal));
+        Assert.Contains(sorunlar, s => s.Satir == 6 && s.Mesaj.StartsWith("Kod: hücrede DOĞRU/YANLIŞ", StringComparison.Ordinal));
+        Assert.Contains(sorunlar, s => s.Satir == 7 && s.Mesaj.StartsWith($"{PlanYukExcelDosyasi.Aciklama}: hücrede tarih", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Excel formülün son hesap değerini (<c>&lt;v&gt;</c>) dosyaya yazar, ClosedXML yazmaz; test dosyasına Excel'in yazacağı
+    /// değeri ekler.
+    /// </summary>
+    private static MemoryStream FormulDegeriEkle(MemoryStream xlsx, string formul, string deger)
+    {
+        var sonuc = new MemoryStream();
+        sonuc.Write(xlsx.ToArray());
+        using (var arsiv = new System.IO.Compression.ZipArchive(sonuc, System.IO.Compression.ZipArchiveMode.Update, leaveOpen: true))
+        {
+            foreach (var girdi in arsiv.Entries.Where(g => g.FullName.StartsWith("xl/worksheets/", StringComparison.Ordinal)).ToList())
+            {
+                string xml;
+                using (var okuyucu = new StreamReader(girdi.Open()))
+                    xml = okuyucu.ReadToEnd();
+                var formulEtiketi = $"<x:f>{formul}</x:f>";
+                if (!xml.Contains(formulEtiketi, StringComparison.Ordinal))
+                    continue;
+                var ad = girdi.FullName;
+                girdi.Delete();
+                using var yazici = new StreamWriter(arsiv.CreateEntry(ad).Open());
+                yazici.Write(xml.Replace(formulEtiketi, formulEtiketi + $"<x:v>{deger}</x:v>", StringComparison.Ordinal));
+            }
+        }
+        sonuc.Position = 0;
+        return sonuc;
+    }
+
+    /// <summary>Kod tekrarı Türkçe kültürle, büyük/küçük harf duyarsız denetlenir: "KIRMIZI-İ" ile "kırmızı-i" aynı koddur.</summary>
+    [Fact]
+    public async Task ExcelYuk_KodTekrariTurkceHarfDuyarsiz()
+    {
+        var onizleme = await ExcelOnizle(ExcelYukDosyasi(
+            ["KIRMIZI-İ", null, 1200, 800, 600, 300, 1],
+            ["kırmızı-i", null, 1200, 800, 600, 300, 1],
+            ["KIRMIZI-I", null, 1200, 800, 600, 300, 1]));
+        Assert.Empty(onizleme.Yukler);
+        Assert.Equal([(4, YuklemePlaniKurali.ExcelKodTekrariMesaji)], onizleme.Sorunlar.Select(s => (s.Satir, s.Mesaj)));
+    }
+
+    /// <summary>
+    /// Yanıt şişmez: sorun mesajına ve kod alanına giren hücre metni 50 karakterde kesilir; sorun listesi ilk 200 sorun ve
+    /// tek özet satırıdır.
+    /// </summary>
+    [Fact]
+    public async Task ExcelYuk_UzunMetinKisalir_SorunListesiSinirli()
+    {
+        var uzun = new string('x', 300);
+        var onizleme = await ExcelOnizle(ExcelYukDosyasi(
+            [uzun, null, 1200, 800, 600, 300, 1],
+            ["K-1", null, 1200, 800, 600, 300, 1, uzun]));
+        var kodSorunu = onizleme.Sorunlar.Single(s => s.Satir == 3);
+        Assert.Equal(new string('x', YuklemePlaniKurali.ExcelMetinOnizlemeEnFazla) + "…", kodSorunu.Kod);
+        var turSorunu = onizleme.Sorunlar.Single(s => s.Satir == 4).Mesaj;
+        Assert.Contains($"'{new string('x', YuklemePlaniKurali.ExcelMetinOnizlemeEnFazla)}…'", turSorunu, StringComparison.Ordinal);
+        Assert.DoesNotContain(uzun, turSorunu, StringComparison.Ordinal);
+
+        var cok = await ExcelOnizle(ExcelYukDosyasi(Enumerable.Range(1, 250)
+            .Select(i => new object?[] { $"K-{i}", null, 1200, 800, 600, 300, 1, "Konteyner" }).ToArray()));
+        Assert.Empty(cok.Yukler);
+        Assert.Equal(YuklemePlaniKurali.ExcelSorunEnFazla + 1, cok.Sorunlar.Count);
+        Assert.Equal(((int?)null, YuklemePlaniKurali.ExcelFazlaSorunMesaji(50)), (cok.Sorunlar[^1].Satir, cok.Sorunlar[^1].Mesaj));
+        Assert.Equal(3, cok.Sorunlar[0].Satir);
     }
 }

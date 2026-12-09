@@ -16,19 +16,22 @@ namespace _3K.Application.Features.SandikIslemleri.Queries
         private readonly ISahaTamamlamaService _sahaTamamlamaService;
         private readonly ISahaAktarimSilmeKorumaService _sahaAktarimSilmeKorumaService;
         private readonly IUnitOfWork _unitOfWork;
+        private readonly IReadQueryExecutor _readQueries;
 
         public GetProjeSandiklariQueryHandler(
             ISandikService sandikService,
             ILookupCacheService lookupCache,
             ISahaTamamlamaService sahaTamamlamaService,
             ISahaAktarimSilmeKorumaService sahaAktarimSilmeKorumaService,
-            IUnitOfWork unitOfWork)
+            IUnitOfWork unitOfWork,
+            IReadQueryExecutor readQueries)
         {
             _sandikService = sandikService;
             _lookupCache = lookupCache;
             _sahaTamamlamaService = sahaTamamlamaService;
             _sahaAktarimSilmeKorumaService = sahaAktarimSilmeKorumaService;
             _unitOfWork = unitOfWork;
+            _readQueries = readQueries;
         }
 
         public async Task<Result<IEnumerable<SandikDto>>> Handle(GetProjeSandiklariQuery request, CancellationToken cancellationToken)
@@ -74,6 +77,40 @@ namespace _3K.Application.Features.SandikIslemleri.Queries
             var satirTahsisMap = satirTahsisleri
                 .GroupBy(i => i.CekiSatiriId!.Value)
                 .ToDictionary(g => g.Key, g => (IReadOnlyCollection<SandikIcerik>)g.ToList());
+            // Projenin açık kalite onayları onaylayan adıyla tek sorguda; geçerlilik sandığın şimdiki durumuyla hesaplanır.
+            var kaliteOnaylari = (await _readQueries.ToListAsync(_unitOfWork.GetRepository<SandikKaliteOnayi>().Queryable()
+                    .Where(o => o.ProjeId == request.ProjeId && o.KaldirmaTarihi == null && o.SandikId.HasValue)
+                    .Select(o => new KaliteOnaySatiri(o.SandikId!.Value, o.KapanmaTarihi, o.OnayTarihi, o.OnaylayanKullanici.AdSoyad)),
+                    cancellationToken))
+                .GroupBy(o => o.SandikId)
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(o => o.OnayTarihi).First());
+            // Aktif madde tanımları (C-20, en fazla 20): "x/N" paydası ve sayılacak işaretler; pasif tanımın işareti sayılmaz.
+            var aktifMaddeTanimIdleri = await _readQueries.ToListAsync(_readQueries.AsNoTracking(
+                    _unitOfWork.GetRepository<KaliteKontrolMaddeTanimi>().Queryable())
+                .Where(t => t.AktifMi)
+                .Select(t => t.Id), cancellationToken);
+            // Açık kontrol maddeleri (C-20) sandığın son "Açıldı" olay tarihiyle tek sorguda (bağıntılı alt sorgu, sandık
+            // başına ayrı okuma yok); geçerlilik sandığın şimdiki durumuyla Core kuralından hesaplanır.
+            var acilmaOlaylari = _unitOfWork.GetRepository<SandikDurumOlayi>().Queryable();
+            var kaliteMaddeleri = sandikIdleri.Count == 0 || aktifMaddeTanimIdleri.Count == 0
+                ? []
+                : await _readQueries.ToListAsync(_readQueries.AsNoTracking(_unitOfWork.GetRepository<SandikKaliteKontrolMaddesi>().Queryable())
+                    .Where(m => m.KaldirmaTarihi == null && sandikIdleri.Contains(m.SandikId)
+                        && aktifMaddeTanimIdleri.Contains(m.MaddeTanimId))
+                    .Select(m => new KaliteMaddeSatiri(m.SandikId, m.Sonuc, m.KapanmaTarihi, m.IsaretTarihi,
+                        acilmaOlaylari
+                            .Where(o => o.SandikId == m.SandikId && o.Tur == SandikDurumOlayTuru.Acildi)
+                            .Max(o => (DateTime?)o.Tarih))),
+                    cancellationToken);
+            var kaliteMaddeleriMap = kaliteMaddeleri.ToLookup(m => m.SandikId);
+            // Grid'in kapattığı sandıklar (C-23) tek sorguda, kuralın sorgu karşılığıyla (bağıntılı alt sorgu).
+            var gridKapattiIdleri = sandikIdleri.Count == 0
+                ? []
+                : (await _readQueries.ToListAsync(_readQueries.AsNoTracking(_unitOfWork.GetRepository<Sandik>().Queryable())
+                    .Where(s => s.ProjeId == request.ProjeId)
+                    .Where(SandikGridKapanisKurali.GridKapattiIfadesi(_unitOfWork.GetRepository<SandikDurumOlayi>().Queryable()))
+                    .Select(s => s.Id), cancellationToken))
+                .ToHashSet();
 
             var result = sandiklar.Select(s =>
             {
@@ -99,6 +136,16 @@ namespace _3K.Application.Features.SandikIslemleri.Queries
                         : [i]).Eksik)
                     .Where(eksik => eksik > 0)
                     .ToList();
+                var kaliteOnayi = kaliteOnaylari.GetValueOrDefault(s.Id) is { } onay &&
+                    SandikKaliteOnayKurali.GecerliMi(kayitAcik: true, onay.KapanmaTarihi, s.DurumId, s.KapanmaTarihi)
+                        ? onay
+                        : null;
+                // Geçerli maddeler sonuca göre sayılır (C-21): "x/N" yalnız Uygun'u, kalite durumu Uygun değil'i kullanır.
+                var gecerliMaddeler = kaliteMaddeleriMap[s.Id]
+                    .Where(m => SandikKaliteMaddeKurali.GecerliMi(
+                        kayitAcik: true, m.KapanmaTarihi, m.IsaretTarihi, s.DurumId, s.KapanmaTarihi, m.SonAcilmaTarihi))
+                    .ToList();
+                var uygunsuzSayisi = gecerliMaddeler.Count(m => m.Sonuc == SandikKaliteMaddeSonucu.UygunDegil);
 
                 return new SandikDto
                 {
@@ -133,6 +180,14 @@ namespace _3K.Application.Features.SandikIslemleri.Queries
                     KapanmaTarihi = s.KapanmaTarihi,
                     EksikUrunSayisi = satirEksikleri.Count,
                     EksikAdet = satirEksikleri.Sum(),
+                    KaliteOnayliMi = kaliteOnayi != null,
+                    KaliteOnayTarihi = kaliteOnayi?.OnayTarihi,
+                    KaliteOnaylayanAdi = kaliteOnayi?.OnaylayanAdi,
+                    KaliteMaddeSayisi = gecerliMaddeler.Count(m => m.Sonuc == SandikKaliteMaddeSonucu.Uygun),
+                    KaliteUygunsuzSayisi = uygunsuzSayisi,
+                    KaliteDurumu = SandikKaliteDurumuKurali.Hesapla(s.DurumId, kaliteOnayi != null, uygunsuzSayisi),
+                    KaliteMaddeToplam = aktifMaddeTanimIdleri.Count,
+                    GridKapattiMi = gridKapattiIdleri.Contains(s.Id),
                     En = s.En,
                     Boy = s.Boy,
                     Yukseklik = s.Yukseklik,
@@ -152,5 +207,9 @@ namespace _3K.Application.Features.SandikIslemleri.Queries
                     !i.CekiSatiri.KaynakCekiSatiriId.HasValue);
         }
 
+        private sealed record KaliteOnaySatiri(int SandikId, DateTime? KapanmaTarihi, DateTime OnayTarihi, string OnaylayanAdi);
+
+        private sealed record KaliteMaddeSatiri(int SandikId, SandikKaliteMaddeSonucu Sonuc, DateTime? KapanmaTarihi,
+            DateTime IsaretTarihi, DateTime? SonAcilmaTarihi);
     }
 }

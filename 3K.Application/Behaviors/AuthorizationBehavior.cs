@@ -2,6 +2,7 @@ using MediatR;
 using _3K.Application.Common;
 using _3K.Core.Enums;
 using _3K.Core.Interfaces;
+using _3K.Core.Models;
 
 namespace _3K.Application.Behaviors
 {
@@ -59,9 +60,15 @@ namespace _3K.Application.Behaviors
             {
                 // Tanımlı işlemde boş politika, kayıt bulunamadığı veya başka bir projeye ait olduğu anlamına gelir.
                 return CreateFailureResult(RequestMenuPermissionResolver.HasServerDefinition(request)
-                    ? "Kayıt bulunamadı veya bu işlem için yetkiniz bulunmuyor."
+                    ? ProjeGorunurlukKurali.RetMesaji
                     : "Bu işlem için sunucu yetki tanımı bulunamadı.", 403);
             }
+
+            // Proje bağlamlı politikada yetersiz izin, kayıt yok/görünmez reddiyle aynı mesajı taşır; aksi halde mesaj farkı
+            // görünmeyen projenin varlığını ya da tipini ele verirdi (görünürlük kapısı, Y-21).
+            var yetersizIzinMesaji = RequestMenuPermissionResolver.ProjeBaglamli(request)
+                ? ProjeGorunurlukKurali.RetMesaji
+                : "Bu işlem için gerekli yetkileriniz bulunmuyor.";
 
             foreach (var group in policy.Groups)
             {
@@ -76,13 +83,13 @@ namespace _3K.Application.Behaviors
                     var granted = await _rolService.HasUserPermissionAsync(userId,
                         requirement.MenuKod, requirement.YetkiTipi, cancellationToken);
                     if (!granted && group.Match == MenuPermissionMatch.All)
-                        return CreateFailureResult("Bu işlem için gerekli yetkileriniz bulunmuyor.", 403);
+                        return CreateFailureResult(yetersizIzinMesaji, 403);
                     anyGranted |= granted;
                     if (granted && group.Match == MenuPermissionMatch.Any)
                         break;
                 }
                 if (!anyGranted)
-                    return CreateFailureResult("Bu işlem için gerekli yetkileriniz bulunmuyor.", 403);
+                    return CreateFailureResult(yetersizIzinMesaji, 403);
             }
 
             return await next();

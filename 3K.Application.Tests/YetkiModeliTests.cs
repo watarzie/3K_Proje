@@ -1,5 +1,6 @@
 using _3K.Application.Behaviors;
 using _3K.Application.Common;
+using _3K.Application.Features.RolIslemleri;
 using _3K.Application.Features.RolIslemleri.Commands;
 using _3K.Application.Features.RolIslemleri.Queries;
 using _3K.Core.Constants;
@@ -21,7 +22,7 @@ namespace _3K.Application.Tests;
 public class YetkiModeliTests
 {
     private const int FinansKok = 47, SekmePoFatura = 5240, SekmeGiderler = 5241, SekmeTanimlar = 5243;
-    private const int AmbalajKok = 46, AmbalajKayitDuzenle = 5100, AmbalajFormGoruntule = 5127;
+    private const int AmbalajKok = 46, AmbalajSekmeUretim = 5281;
 
     [Theory]
     [InlineData(1, false)]
@@ -91,10 +92,10 @@ public class YetkiModeliTests
         context.Kullanicilar = new OrtakMemorySet<Kullanici>([new() { Id = 7, RolId = 1 }]);
         context.MenuTanimlari = new OrtakMemorySet<MenuTanimi>([
             new() { Id = AmbalajKok, Kod = YetkiKodlari.Ambalaj.Listele },
-            new() { Id = AmbalajFormGoruntule, Kod = YetkiKodlari.Ambalaj.FormGoruntule, ParentId = AmbalajKok }
+            new() { Id = AmbalajSekmeUretim, Kod = YetkiKodlari.Ambalaj.SekmeUretim, ParentId = AmbalajKok }
         ]);
         context.RolYetkileri = new OrtakMemorySet<RolYetki>([
-            new() { RolId = 1, MenuTanimiId = AmbalajFormGoruntule, YetkiTipiId = (int)YetkiTipi.R }
+            new() { RolId = 1, MenuTanimiId = AmbalajSekmeUretim, YetkiTipiId = (int)YetkiTipi.R }
         ]);
         var result = await new AuthorizationBehavior<
             _3K.Application.Features.AmbalajIslemleri.Queries.GetAmbalajFormSurumleriQuery,
@@ -156,6 +157,41 @@ public class YetkiModeliTests
         Assert.Single(uow.Repo<YetkiDegisikligi>().Rows);
     }
 
+    // ===== Bütün projeleri görme izni (Madde 2, Y-18/Y-21): görünürlük dağıtır, aktörde yoksa verilemez =====
+
+    private const int TumProjelerId = 5277;
+
+    [Theory]
+    [InlineData(null, YetkiTipi.R, 1, false)]              // kapsamı sınırlı yönetici yeni R veremez (kendi rolüne de)
+    [InlineData(null, YetkiTipi.W, 2, false)]              // R'si olan W veremez
+    [InlineData(null, YetkiTipi.R, 2, true)]               // R'si olan R verebilir
+    [InlineData(null, YetkiTipi.W, 3, true)]
+    [InlineData(YetkiTipi.R, YetkiTipi.R, 1, true)]        // rol ekranı mevcut seviyeyi geri gönderir: değişiklik değil
+    [InlineData(YetkiTipi.R, YetkiTipi.W, 2, false)]       // R → W yükseltme aktörün W'sini ister
+    [InlineData(YetkiTipi.R, YetkiTipi.N, 1, true)]        // kaldırmak serbest
+    public async Task RolGuncelleme_TumProjelerIzni_AktorunSeviyesiniAsamaz(
+        YetkiTipi? mevcut, YetkiTipi istenen, int aktorSeviyesi, bool basarili)
+    {
+        var (uow, roles) = RoleFixture();
+        uow.Repo<MenuTanimi>().Rows.Add(new() { Id = TumProjelerId, Kod = YetkiKodlari.Proje.TumProjeler });
+        roles.Grants[YetkiKodlari.Proje.TumProjeler] = aktorSeviyesi;
+        if (mevcut is { } seviye)
+            roles.Seed(new RolYetki { RolId = 7, MenuTanimiId = TumProjelerId, YetkiTipiId = (int)seviye });
+
+        var result = await new RolGuncelleCommandHandler(uow, roles, new OrtakUser()).Handle(new()
+        {
+            Id = 7, Ad = "Test rolü", Yetkiler = [new() { MenuTanimiId = TumProjelerId, YetkiTipiId = (int)istenen }]
+        }, default);
+
+        Assert.Equal(basarili, result.IsSuccess);
+        if (basarili)
+            return;
+        Assert.Equal((403, YetkiAtamaKurallari.TumProjelerVermeMesaji), (result.StatusCode, result.Error!.Message));
+        // Ret durumunda izinler ve denetim kaydı yazılmaz.
+        Assert.Equal(0, roles.UpdateCount);
+        Assert.Empty(uow.Repo<YetkiDegisikligi>().Rows);
+    }
+
     [Fact]
     public async Task RolGuncelleme_AltSeviyeKokunSeviyesiyleKaydedilir()
     {
@@ -164,13 +200,13 @@ public class YetkiModeliTests
         {
             Id = 7, Ad = "Test rolü", Yetkiler = [
                 new() { MenuTanimiId = AmbalajKok, YetkiTipiId = 2 },
-                new() { MenuTanimiId = AmbalajKayitDuzenle, YetkiTipiId = 3 }
+                new() { MenuTanimiId = AmbalajSekmeUretim, YetkiTipiId = 3 }
             ]
         }, default);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(2, roles.Permissions.Single(x => x.MenuTanimiId == AmbalajKok).YetkiTipiId);
-        Assert.Equal(2, roles.Permissions.Single(x => x.MenuTanimiId == AmbalajKayitDuzenle).YetkiTipiId);
+        Assert.Equal(2, roles.Permissions.Single(x => x.MenuTanimiId == AmbalajSekmeUretim).YetkiTipiId);
         Assert.Equal(1, roles.UpdateCount);
     }
 
@@ -199,12 +235,12 @@ public class YetkiModeliTests
     }
 
     [Theory]
-    [InlineData(AmbalajKayitDuzenle, YetkiTipi.R)]
+    [InlineData(AmbalajSekmeUretim, YetkiTipi.R)]
     [InlineData(SekmeTanimlar, YetkiTipi.W)]
     public async Task RolGuncelleme_FinansVeAmbalajKodlariDigerMenulerGibiRVeyaWAlir(int menuId, YetkiTipi seviye)
     {
         var (uow, roles) = RoleFixture();
-        var kokId = menuId == AmbalajKayitDuzenle ? AmbalajKok : FinansKok;
+        var kokId = menuId == AmbalajSekmeUretim ? AmbalajKok : FinansKok;
         var result = await new RolGuncelleCommandHandler(uow, roles, new OrtakUser()).Handle(new()
         {
             Id = 7, Ad = "Test rolü", Yetkiler = [
@@ -240,7 +276,7 @@ public class YetkiModeliTests
         roles.Grants[YetkiKodlari.RolYonetimi] = 2;
         var result = await new RolGuncelleCommandHandler(uow, roles, new OrtakUser()).Handle(new()
         {
-            Id = 7, Ad = "Yeni ad", Yetkiler = [new() { MenuTanimiId = AmbalajKayitDuzenle, YetkiTipiId = 3 }]
+            Id = 7, Ad = "Yeni ad", Yetkiler = [new() { MenuTanimiId = AmbalajSekmeUretim, YetkiTipiId = 3 }]
         }, default);
 
         Assert.Equal(403, result.StatusCode);
@@ -252,7 +288,7 @@ public class YetkiModeliTests
 
     [Theory]
     [InlineData(99999, 3, "Bilinmeyen izin.")]
-    [InlineData(AmbalajKayitDuzenle, 4, "Yinelenen veya geçersiz izin.")]
+    [InlineData(AmbalajSekmeUretim, 4, "Yinelenen veya geçersiz izin.")]
     public async Task RolGuncelleme_GecersizVeyaBilinmeyenIzniReddeder(int menuId, int seviye, string hata)
     {
         var (uow, roles) = RoleFixture();
@@ -276,8 +312,8 @@ public class YetkiModeliTests
         {
             Id = 7, Ad = "Yeni ad", Yetkiler =
             [
-                new() { MenuTanimiId = AmbalajKayitDuzenle, YetkiTipiId = 3 },
-                new() { MenuTanimiId = AmbalajKayitDuzenle, YetkiTipiId = 3 }
+                new() { MenuTanimiId = AmbalajSekmeUretim, YetkiTipiId = 3 },
+                new() { MenuTanimiId = AmbalajSekmeUretim, YetkiTipiId = 3 }
             ]
         }, default);
 
@@ -451,7 +487,7 @@ public class YetkiModeliTests
         uow.Repo<MenuTanimi>().Rows.AddRange([
             new() { Id = AmbalajKok, Kod = YetkiKodlari.Ambalaj.Listele },
             new() { Id = FinansKok, Kod = YetkiKodlari.Finans.Modul },
-            new() { Id = AmbalajKayitDuzenle, Kod = YetkiKodlari.Ambalaj.KayitDuzenle, ParentId = AmbalajKok },
+            new() { Id = AmbalajSekmeUretim, Kod = YetkiKodlari.Ambalaj.SekmeUretim, ParentId = AmbalajKok },
             new() { Id = SekmePoFatura, Kod = YetkiKodlari.Finans.SekmePoFatura, ParentId = FinansKok },
             new() { Id = SekmeGiderler, Kod = YetkiKodlari.Finans.SekmeGiderler, ParentId = FinansKok },
             new() { Id = SekmeTanimlar, Kod = YetkiKodlari.Finans.SekmeTanimlar, ParentId = FinansKok }
@@ -474,6 +510,8 @@ public class YetkiModeliTests
             Task.FromResult(Permissions.Where(x => x.RolId == 0 || x.RolId == rolId).ToList());
         public Task YetkileriGuncelleAsync(int rolId, List<RolYetki> yetkiler, CancellationToken ct = default)
         { Permissions = yetkiler; UpdateCount++; return Task.CompletedTask; }
+        /// <summary>Rolün güncellemeden önceki izni (güncelleme sayılmaz).</summary>
+        public void Seed(RolYetki yetki) => Permissions.Add(yetki);
     }
 
     private sealed class RecordingNotifier(Action<IEnumerable<int>, string> onNotify) : ISseNotifier

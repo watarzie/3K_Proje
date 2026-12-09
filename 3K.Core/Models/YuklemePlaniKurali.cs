@@ -45,7 +45,68 @@ public static class YuklemePlaniKurali
     public static string OtomatikPlanAdi(IEnumerable<string> projeNolari)
     {
         var ad = string.Join(", ", projeNolari);
+        if (ad.Length == 0)
+            return ProjesizPlanAdi;
         return ad.Length <= AdEnFazla ? ad : string.Concat(ad.AsSpan(0, AdEnFazla - 1), "…");
+    }
+
+    /// <summary>
+    /// Proje seçilmeden yalnız elle ya da Excel'le girilen yüklerle hesaplanan planın adı (saha isteği, 4 Aralık 2026).
+    /// Projesiz hesap her seferinde yeni plan açar; aynı ekranda yeniden hesap plan kimliğiyle aynı plana revizyon yazar.
+    /// </summary>
+    public const string ProjesizPlanAdi = "Projesiz yükler";
+
+    /// <summary>Tek adımlı hesapta ve kaydetmede proje de yük de yoksa verilen ret.</summary>
+    public const string ProjeYaDaYukGerekliMesaji = "Proje seçin ya da yük ekleyin.";
+
+    /// <summary>
+    /// Proje seçimi boş olabilir mi: projesiz plan ancak en az bir elle (Excel dahil) yükle hesaplanır/kaydedilir.
+    /// </summary>
+    public static bool ProjeYaDaYukVar(IReadOnlyCollection<int>? projeIdleri, int elleYukSayisi) =>
+        projeIdleri is { Count: > 0 } || elleYukSayisi > 0;
+
+    /// <summary>Excel yük dosyasında okunacak en fazla satır (boş satırlar dahil); üstü okunmadan reddedilir.</summary>
+    public const int ExcelYukSatirEnFazla = 5000;
+
+    public static readonly string ExcelSatirSiniriMesaji =
+        $"Yükler sayfasında en fazla {ExcelYukSatirEnFazla} satır okunur; boş satırların altındaki hücreleri temizleyin.";
+
+    /// <summary>Excel'deki yüklerin toplam adedi (birim sayısı) plan yük sınırını aşamaz.</summary>
+    public static readonly string ExcelYukSiniriMesaji = $"Dosyadaki yüklerin toplam adedi en fazla {EnFazlaYuk} olabilir.";
+
+    public const string ExcelDosyaOkunamadiMesaji = "Dosya okunamadı; şablondaki .xlsx biçimini kullanın.";
+    public const string ExcelYukYokMesaji = "Dosyada yük yok.";
+    public const string ExcelKodTekrariMesaji = "Kod tekrar ediyor; Adet sütununu kullanın.";
+
+    /// <summary>Excel önizlemesinde en fazla dönen sorun; fazlası tek özet satırıyla bildirilir (yanıt şişmesin).</summary>
+    public const int ExcelSorunEnFazla = 200;
+
+    public static string ExcelFazlaSorunMesaji(int kalan) => $"… ve {kalan} sorun daha.";
+
+    /// <summary>Sorun mesajına ya da kod alanına giren hücre metninin en fazla uzunluğu; fazlası "…" ile kesilir.</summary>
+    public const int ExcelMetinOnizlemeEnFazla = 50;
+
+    /// <summary>Kullanıcının hücreye yazdığı metni sorun bildiriminde kısaltır (çok uzun hücre yanıtı şişirmesin).</summary>
+    public static string ExcelMetniKisalt(string metin) =>
+        metin.Length <= ExcelMetinOnizlemeEnFazla ? metin : string.Concat(metin.AsSpan(0, ExcelMetinOnizlemeEnFazla), "…");
+
+    /// <summary>
+    /// Excel'den gelen yükün izinleri: boş E/H yük türünün varsayılanıdır (<see cref="YukIzinKurali.Varsayilan"/>);
+    /// girilen E/H "elle değişti" bayrağıyla döner ki hesapta varsayılana geri dönmesin. Üst yük sınırı Excel'de yoktur,
+    /// varsayılandan gelir.
+    /// </summary>
+    public static (PlanYukIzinleri Izinler, PlanYukIzni ElleDegisen) ExcelYukIzinleri(
+        int yukTuruId, decimal? brutKg, bool? dondurulebilir, bool? usteKonabilir, bool? altaKalabilir)
+    {
+        var varsayilan = YukIzinKurali.Varsayilan(yukTuruId, brutKg);
+        var bayrak = (dondurulebilir.HasValue ? PlanYukIzni.Dondurme : PlanYukIzni.Yok) |
+                     (usteKonabilir.HasValue ? PlanYukIzni.UsteKonma : PlanYukIzni.Yok) |
+                     (altaKalabilir.HasValue ? PlanYukIzni.AltaKalma : PlanYukIzni.Yok);
+        return (new PlanYukIzinleri(
+            dondurulebilir ?? varsayilan.DondurulebilirMi,
+            usteKonabilir ?? varsayilan.UsteKonabilirMi,
+            altaKalabilir ?? varsayilan.AltaKalabilirMi,
+            varsayilan.UstYukSiniriKg), bayrak);
     }
 
     /// <summary>Sandığın plandaki kodu: proje numarası ve sandık numarası (ör. PA600-35-01).</summary>

@@ -31,7 +31,8 @@ internal sealed class BarkodUrunAramaService(AppDbContext context) : IBarkodUrun
     private const string Kirmizi = "#D32F2F";
     private const string ElleEklenenDurum = "Elle eklenen";
 
-    public async Task<BarkodUrunAramaSonucu> AraAsync(BarkodUrunAramaKriteri kriter, CancellationToken cancellationToken)
+    public async Task<BarkodUrunAramaSonucu> AraAsync(
+        BarkodUrunAramaKriteri kriter, ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken)
     {
         var aranan = BarkodUrunAramaKurali.Normalize(kriter.Barkod) ?? throw new IsKuraliException("Aranacak barkodu girin.");
         var sinir = BarkodUrunAramaKurali.EnFazlaSatir;
@@ -50,6 +51,7 @@ internal sealed class BarkodUrunAramaService(AppDbContext context) : IBarkodUrun
             .Include(cs => cs.GridDurumLookup)
             .Include(cs => cs.UcKDurumLookup)
             .Include(cs => cs.SandikIcerikleri).ThenInclude(si => si.Sandik)
+            .Gorunenler(kapsam)
             .Where(cs => cs.BarkodNo.Trim().ToUpper() == aranan)
             .Where(cs => tip == null || cs.Ceki.Proje.ProjeTipiId == tip)
             .Where(cs => proje == null || cs.Ceki.Proje.ProjeNo.ToUpper().Contains(proje) || cs.Ceki.Proje.Musteri.ToUpper().Contains(proje))
@@ -64,6 +66,7 @@ internal sealed class BarkodUrunAramaService(AppDbContext context) : IBarkodUrun
             .Include(si => si.Sandik).ThenInclude(s => s.Proje).ThenInclude(p => p.ProjeTipiLookup)
             .Include(si => si.Sandik).ThenInclude(s => s.Proje).ThenInclude(p => p.DurumLookup)
             .Include(si => si.BirimLookup)
+            .ProjesiGorunenler(kapsam, si => si.Sandik.Proje)
             .Where(si => si.CekiSatiriId == null && si.BarkodNo != null && si.BarkodNo.Trim().ToUpper() == aranan)
             .Where(si => tip == null || si.Sandik.Proje.ProjeTipiId == tip)
             .Where(si => proje == null || si.Sandik.Proje.ProjeNo.ToUpper().Contains(proje) || si.Sandik.Proje.Musteri.ToUpper().Contains(proje))

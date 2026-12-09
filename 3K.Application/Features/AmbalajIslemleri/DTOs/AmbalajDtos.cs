@@ -5,10 +5,6 @@ namespace _3K.Application.Features.AmbalajIslemleri.DTOs
     public sealed class AmbalajUretimKaydiDto
     {
         public bool M3HesaplanabilirMi { get; set; } = true;
-        public bool OlcuBilgisiGorunurMu { get; set; } = true;
-        public bool M3BilgisiGorunurMu { get; set; } = true;
-        public bool SarfBilgisiGorunurMu { get; set; } = true;
-        public bool KaynakBilgisiGorunurMu { get; set; } = true;
         public int Id { get; set; }
         public Guid IsAkisKimligi { get; set; }
         public int? ProjeId { get; set; }

@@ -30,6 +30,30 @@ internal static class ProjeCekiModelBuilderExtensions
             .HasForeignKey(p => p.ProjeTipiId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        // Hatırlanan proje müdürü yazılışları (20261205_01_Proje_Mudurleri.sql): anahtar benzersizdir; kullanıcı silinince
+        // yazılışları da silinir. Bir kullanıcının birden çok yazılışı olabilir.
+        modelBuilder.Entity<ProjeMuduruYazilisi>(entity =>
+        {
+            entity.ToTable("ProjeMuduruYazilislari");
+            entity.Property(x => x.Ad).HasMaxLength(ProjeMuduruAdKurali.EnFazlaUzunluk).IsRequired();
+            entity.Property(x => x.AdAnahtari).HasMaxLength(ProjeMuduruAdKurali.EnFazlaUzunluk).IsRequired();
+            // Npgsql, uint + IsRowVersion eşleşmesini PostgreSQL xmin sistem kolonuna map eder.
+            entity.Property(x => x.Version).IsRowVersion();
+            entity.HasIndex(x => x.AdAnahtari).IsUnique();
+            entity.HasOne(x => x.Kullanici)
+                .WithMany()
+                .HasForeignKey(x => x.KullaniciId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // --- Proje.ProjeMuduruKullaniciId → Kullanici.Id --- Kullanıcı silinince proje müdürsüz kalır; çeki revizyonu bağı
+        // değiştirmez.
+        modelBuilder.Entity<Proje>()
+            .HasOne(p => p.ProjeMuduruKullanici)
+            .WithMany()
+            .HasForeignKey(p => p.ProjeMuduruKullaniciId)
+            .OnDelete(DeleteBehavior.SetNull);
+
         // Fotoğraf bağlantıları (20261018_01_Proje_Fotograf_Baglantilari.sql): proje silinince bağlantıları da silinir.
         modelBuilder.Entity<ProjeFotografBaglantisi>(entity =>
         {

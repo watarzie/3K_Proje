@@ -45,10 +45,16 @@ internal static class SevkSeferiOkuyucu
         DateTime? baslangic,
         DateTime? bitis,
         int? projeTipiId,
+        ProjeGorunurlukKapsami kapsam,
         CancellationToken cancellationToken,
         IReadOnlyCollection<int>? sevkiyatIdleri = null)
     {
-        var query = unitOfWork.GetRepository<Sevkiyat>().Queryable().Where(s => s.Sandiklar.Any());
+        // Y-21: sevk seferi projeler arası bir kaptır; satırlar yalnız görünen projelerden okunur. Sefer listesi, detayı,
+        // istatistik ve raporlar bu satırlardan kurulduğu için sınırlı kullanıcı yalnız en az bir görünen projesi olan
+        // seferi ve o seferin yalnız görünen projelerini görür.
+        var query = unitOfWork.GetRepository<Sevkiyat>().Queryable()
+            .Where(s => s.Sandiklar.Any())
+            .ProjesiGorunenler(kapsam, s => s.Proje);
         if (sevkiyatIdleri != null)
             query = query.Where(s => sevkiyatIdleri.Contains(s.Id));
         if (baslangic.HasValue)

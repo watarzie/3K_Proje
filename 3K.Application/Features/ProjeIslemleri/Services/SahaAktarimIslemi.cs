@@ -249,11 +249,22 @@ internal sealed class SahaAktarimIslemi(
                 OlcuResmiNo = tekKaynakMi ? varsayilanKaynakProje.OlcuResmiNo : null,
                 NakilOlcuResmiNo = tekKaynakMi ? varsayilanKaynakProje.NakilOlcuResmiNo : null,
                 SonMontajResmiNo = tekKaynakMi ? varsayilanKaynakProje.SonMontajResmiNo : null,
-                ProjeMuduru = tekKaynakMi ? varsayilanKaynakProje.ProjeMuduru : null
+                // Tek kaynaklı saha kaynağın müdürünü (kullanıcı; ham ad iziyle birlikte) devralır; çok kaynaklı saha müdürsüzdür
+                // (S-28). Mevcut sahaya eklemede sahanın müdürü değişmez.
+                ProjeMuduru = tekKaynakMi ? varsayilanKaynakProje.ProjeMuduru : null,
+                ProjeMuduruKullaniciId = tekKaynakMi ? varsayilanKaynakProje.ProjeMuduruKullaniciId : null
             };
 
             await projeRepo.AddAsync(yeniProje);
             await unitOfWork.SaveChangesAsync(cancellationToken);
+
+            // Devralınan müdür bağı da bir atamadır: elle atama ve çeki yüklemesi gibi hareket geçmişine yazılır (S-28, Y-19).
+            if (yeniProje.ProjeMuduruKullaniciId is int mudurId &&
+                (await unitOfWork.GetRepository<Kullanici>().FindAsync(k => k.Id == mudurId)).FirstOrDefault() is { } mudur)
+            {
+                await hareketService.HareketKaydetAsync(ProjeMuduruHareketi.Atandi(
+                    yeniProje, mudurId, mudur.AdSoyad, eskiAdSoyad: null, currentUserService.UserId ?? 0, "saha kaynak projesi"));
+            }
         }
 
         var kaynakCekiId = kaynakCekiIdler.Count == 1 ? kaynakCekiIdler[0] : (int?)null;

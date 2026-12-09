@@ -1,4 +1,5 @@
 using _3K.Application.Common;
+using _3K.Core.Models;
 
 namespace _3K.Application.Features.GridIslemleri.DTOs
 {
@@ -20,6 +21,8 @@ namespace _3K.Application.Features.GridIslemleri.DTOs
         public int EksikGelenSatir { get; init; }
         /// <summary>Bugün yapılan mal kabul kaydı sayısı (canlı ve arşiv hareketleri).</summary>
         public int BugunMalKabul { get; init; }
+        /// <summary>Yolda irsaliyesiz sevk kaydı sayısı (<c>GridIrsaliyeKurali.IrsaliyesizKayitIfadesi</c>); bütün proje tipleri.</summary>
+        public int IrsaliyesizSevkSayisi { get; init; }
     }
 
     /// <summary>Grid'e gelmiş tek çeki satırı (satır bazlı; sandık dağılımına bölünmez).</summary>
@@ -57,6 +60,27 @@ namespace _3K.Application.Features.GridIslemleri.DTOs
         /// <summary>Normal projenin kök satırı aktif saha aktarımına bağlıysa true; satır listeden düşmez, rozetle gösterilir.</summary>
         public bool SahayaAktarildiMi { get; init; }
         public string? GridAciklama { get; init; }
+        /// <summary>
+        /// Şimdi yeni sevkle irsaliyeye girebilir miktar (GridIrsaliyeGirebilirKurali; mevcut tekil Grid sevk kurallarıyla);
+        /// engel varsa 0.
+        /// </summary>
+        public decimal IrsaliyeyeGirebilirMiktar { get; init; }
+        /// <summary>Yeni sevkin engeli (kısa Türkçe neden); yoksa boş.</summary>
+        public string? IrsaliyeEngeli { get; init; }
+        /// <summary>Yolda irsaliyesiz sevk kayıtlarının (<c>GridIrsaliyeKurali.IrsaliyesizKayitIfadesi</c>) toplam miktarı; irsaliyeye bağlanabilir.</summary>
+        public decimal IrsaliyesizYoldaMiktar { get; init; }
+        /// <summary>
+        /// İrsaliyesiz sevk kayıtlarının kimlikleri (kimlik sırasıyla; yoksa boş): irsaliye isteğinin <c>kayitIdler</c>'ine
+        /// konur. Yeni sevki engelli satır da bu kayıtlarla irsaliyeye girebilir.
+        /// </summary>
+        public IReadOnlyList<int> IrsaliyesizKayitIdler { get; init; } = [];
+        /// <summary>
+        /// Aynı irsaliyesiz kayıtlar miktarlarıyla (kimlik sırasıyla): irsaliye isteğinin <c>kayitlar</c>'ında kayıttan en çok
+        /// bu miktar seçilebilir; daha azı seçilirse gönderilmeyen kısmın sevki geri alınır ve Grid'de bekler (GN-43).
+        /// </summary>
+        public IReadOnlyList<GridIrsaliyesizKayit> IrsaliyesizKayitlar { get; init; } = [];
+        /// <summary>Satırın aktif partisinin etkin kayıtları (Grid/3K ürün listeleriyle aynı model).</summary>
+        public IReadOnlyList<GridSatirSeferi> AktifSevkSeferleri { get; init; } = [];
     }
 
     /// <summary>Grid Sahası görünümü, mal kabul sekmesi: uygulanan tarih aralığı, sayfalı hareketler ve personel özeti.</summary>

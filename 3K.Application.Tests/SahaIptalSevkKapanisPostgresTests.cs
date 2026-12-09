@@ -387,7 +387,7 @@ public sealed class SahaIptalSevkKapanisPostgresTests
             .ToDictionaryAsync(p => p.ProjeNo, p => p.DurumId);
         var liste = await new ProjeListeleQueryHandler(
                 new ProjeRepository(okuma), new SahaProjeTamamlanmaRegresyonTests.LookupStub(), new SahaTamamlamaService(okuma),
-                OrtakRoller.TumIzinler(), new OrtakUser())
+                OrtakRoller.TumIzinler(), new OrtakUser(), SabitGorunurluk.Tumu)
             .Handle(new ProjeListeleQuery { ProjeTipiId = (int)ProjeTipi.Normal, PageSize = 100 }, CancellationToken.None);
 
         Assert.True(liste.IsSuccess, liste.Error?.Message);

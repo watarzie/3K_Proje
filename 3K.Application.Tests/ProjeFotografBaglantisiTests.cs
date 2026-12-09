@@ -192,7 +192,7 @@ public sealed class ProjeFotografBaglantisiTests
         {
             var sonuc = await new ProjeListeleQueryHandler(new SahaProjeTamamlanmaRegresyonTests.ProjeRepo(proje),
                     new SahaProjeTamamlanmaRegresyonTests.LookupStub(), new SahaProjeTamamlanmaRegresyonTests.SahaStub(),
-                    roller, new OrtakUser(kullanici))
+                    roller, new OrtakUser(kullanici), SabitGorunurluk.Tumu)
                 .Handle(new ProjeListeleQuery(), default);
             return Assert.Single(sonuc.Value!.Items).FotografBaglantilari;
         }

@@ -1,7 +1,10 @@
+using MediatR;
 using _3K.Application.Common;
 using _3K.Application.Features.GridIslemleri.DTOs;
 using _3K.Core.Constants;
 using _3K.Core.Enums;
+using _3K.Core.Interfaces;
+using _3K.Core.Models;
 
 namespace _3K.Application.Features.GridIslemleri.Queries
 {
@@ -9,8 +12,9 @@ namespace _3K.Application.Features.GridIslemleri.Queries
     /// Grid Sahası görünümü, ürünler: Grid sahasına gelmiş ürünler (Tam/Eksik Geldi) ve sahada sonuçlananlar (Trafo
     /// Sevk, Grid Kapandı), proje tipinden bağımsız tek listede. Varsayılan kapsam Grid'de bekleyenler (3K'ya ulaşmamış
     /// miktarı olanlar; Trafo Sevk'in Grid'e gelen payı dahil, Grid Kapandı hariç); "tümü" dört durumdaki her ürünü
-    /// gösterir. Sevk edilmiş sandık ya da proje satırları iki kapsamda da Grid iş listesindeki gibi dışarıdadır.
-    /// Salt okunurdur; ekran kodu <c>grid-saha-gorunumu</c> R.
+    /// gösterir; "irsaliyesiz" bunlardan irsaliyesiz sevk kaydı olanları. Sevk edilmiş sandık ya da proje satırları her
+    /// kapsamda Grid iş listesindeki gibi dışarıdadır. Her satır irsaliyeye girebilir miktarı, engeli, irsaliyesiz miktarı ve
+    /// aktif partinin sefer kayıtlarını taşır (Faz 5). Salt okunurdur; ekran kodu <c>grid-saha-gorunumu</c> R.
     /// </summary>
     public sealed class GetGridSahaUrunleriQuery
         : PaginatedQuery<Result<GridSahaUrunleriDto>>, ISecuredRequest, IRequiresMenuPermission
@@ -48,11 +52,49 @@ namespace _3K.Application.Features.GridIslemleri.Queries
         public const string Bekleyen = "bekleyen";
         /// <summary>Grid'e gelmiş ve sahada sonuçlanmış bütün ürünler (3K'ya gönderilmiş, trafoya giden ve Grid'de kapanan dahil).</summary>
         public const string Tumu = "tumu";
+        /// <summary>
+        /// "Tümü" kapsamındaki satırlardan irsaliyesiz sevk kaydı olanlar (Grid ürünler ekranından irsaliyesiz sevk edilmiş;
+        /// Grid Nakliye Faz 5).
+        /// </summary>
+        public const string Irsaliyesiz = "irsaliyesiz";
 
         public static bool Gecerli(string? deger) =>
-            string.IsNullOrWhiteSpace(deger) || deger.Trim().ToLowerInvariant() is Bekleyen or Tumu;
+            string.IsNullOrWhiteSpace(deger) || deger.Trim().ToLowerInvariant() is Bekleyen or Tumu or Irsaliyesiz;
 
         public static bool TumuMu(string? deger) => string.Equals(deger?.Trim(), Tumu, StringComparison.OrdinalIgnoreCase);
+
+        public static bool IrsaliyesizMi(string? deger) => string.Equals(deger?.Trim(), Irsaliyesiz, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Grid Sahası'nın irsaliyesiz sevkleri (Grid Nakliye Faz 5): yolda irsaliyesiz sevk kayıtları
+    /// (<c>GridIrsaliyeKurali.IrsaliyesizKayitIfadesi</c>: sefersiz, Yolda, teslim alınan 0, parti açık, projeli); bütün proje
+    /// tipleri (G-111), en yeni sevk önce, sunucuda sayfalı; arama proje no, barkod ve ürün açıklamasında (en çok 100).
+    /// İrsaliye penceresinin sepetine eklenir. Salt okunurdur; ekran kodu <c>grid-saha-gorunumu</c> R.
+    /// </summary>
+    public sealed class GetGridSahaIrsaliyesizSevklerQuery
+        : IRequest<Result<SayfaliSonuc<GridSevkKaydiModeli>>>, ISecuredRequest, IRequiresMenuPermission
+    {
+        public string RequiredMenuKod => YetkiKodlari.Sandik.GridSahaGorunumu;
+        public YetkiTipi RequiredYetkiTipi => YetkiTipi.R;
+
+        public string? Arama { get; set; }
+        public int? Sayfa { get; set; }
+        public int? Boyut { get; set; }
+    }
+
+    /// <summary>
+    /// İrsaliyesiz sevk listesini sefer servisinden okur (süzme, sıralama, sayfalama veritabanında); Y-21: yalnız görünen
+    /// projelerin kayıtları.
+    /// </summary>
+    public sealed class GetGridSahaIrsaliyesizSevklerQueryHandler(IGridSeferService seferler, IProjeGorunurlukService gorunurluk)
+        : IRequestHandler<GetGridSahaIrsaliyesizSevklerQuery, Result<SayfaliSonuc<GridSevkKaydiModeli>>>
+    {
+        public async Task<Result<SayfaliSonuc<GridSevkKaydiModeli>>> Handle(
+            GetGridSahaIrsaliyesizSevklerQuery request, CancellationToken cancellationToken) =>
+            Result<SayfaliSonuc<GridSevkKaydiModeli>>.Success(
+                await seferler.IrsaliyesizSevklerAsync(
+                    request.Arama, request.Sayfa, request.Boyut, await gorunurluk.KapsamAsync(cancellationToken), cancellationToken));
     }
 
     /// <summary>Grid Sahası ürün listesinin sıralama alanları (istemciden gelen değer bu kümeyle sınırlıdır).</summary>

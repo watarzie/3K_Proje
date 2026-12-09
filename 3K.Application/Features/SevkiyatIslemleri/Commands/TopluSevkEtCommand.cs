@@ -23,7 +23,10 @@ public sealed class TopluSevkEtCommand : IRequest<Result<TopluSevkSonucDto>>, IS
 
     DateTime? ISevkSeferiBilgisi.SeferSevkTarihi => SevkTarihi;
 
-    public IReadOnlyCollection<int> PermissionSandikIds => Projeler.SelectMany(p => p.SandikIds).ToArray();
+    // Yetki çözümü RequestMenuPermissionResolver'daki açık toplu sevk kuralındadır (gövde proje kimlikleri dahil); bozuk
+    // gövdede (null öğe) bu özellik istisna atmaz.
+    public IReadOnlyCollection<int> PermissionSandikIds =>
+        (Projeler ?? []).Where(p => p?.SandikIds != null).SelectMany(p => p.SandikIds).ToArray();
     public ProjectMenuOperation PermissionOperation => ProjectMenuOperation.Shipment;
     public YetkiTipi RequiredYetkiTipi => YetkiTipi.W;
 }

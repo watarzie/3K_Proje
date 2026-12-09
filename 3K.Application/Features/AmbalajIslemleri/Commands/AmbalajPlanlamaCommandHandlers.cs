@@ -18,7 +18,6 @@ public sealed class AmbalajPlanKaydetCommandHandler
 {
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentUserService _currentUser;
-    private readonly IRolService _roller;
     private readonly IAmbalajKaynakSenkronizasyonService _senkronizasyon;
     private readonly IFinansUretimAktarimService _finans;
     private readonly AmbalajKritikIslemDenetimi _denetim;
@@ -26,14 +25,12 @@ public sealed class AmbalajPlanKaydetCommandHandler
     public AmbalajPlanKaydetCommandHandler(
         IUnitOfWork unitOfWork,
         ICurrentUserService currentUser,
-        IRolService roller,
         IAmbalajKaynakSenkronizasyonService senkronizasyon,
         IFinansUretimAktarimService finans,
         AmbalajKritikIslemDenetimi denetim)
     {
         _unitOfWork = unitOfWork;
         _currentUser = currentUser;
-        _roller = roller;
         _senkronizasyon = senkronizasyon;
         _finans = finans;
         _denetim = denetim;
@@ -162,10 +159,9 @@ public sealed class AmbalajPlanKaydetCommandHandler
 
         var tipMetni = _unitOfWork.GetRepository<LookupProjeTipi>().Queryable()
             .Where(x => x.Id == proje.ProjeTipiId).Select(x => x.Deger).FirstOrDefault() ?? "-";
-        var izin = await AmbalajYetkilendirmeYardimcisi.GorunumYetkileriniGetirAsync(_roller, _currentUser, cancellationToken);
-        return Result<AmbalajPlanlamaPlanDto>.Success(AmbalajAlanMaskesi.Maskele(
+        return Result<AmbalajPlanlamaPlanDto>.Success(
             AmbalajPlanlamaYardimcisi.PlanDtoOlustur(proje, tipMetni, sandiklar, tumKayitlar,
-                AmbalajCekiSandiklari.ProjeIcinGetir(_unitOfWork, proje.Id), request.Grup), izin));
+                AmbalajCekiSandiklari.ProjeIcinGetir(_unitOfWork, proje.Id), request.Grup));
     }
 }
 
@@ -174,7 +170,6 @@ public sealed class AmbalajKarariKaydetCommandHandler
 {
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentUserService _currentUser;
-    private readonly IRolService _roller;
     private readonly IAmbalajKaynakSenkronizasyonService _senkronizasyon;
     private readonly IFinansUretimAktarimService _finans;
     private readonly AmbalajKritikIslemDenetimi _denetim;
@@ -182,14 +177,12 @@ public sealed class AmbalajKarariKaydetCommandHandler
     public AmbalajKarariKaydetCommandHandler(
         IUnitOfWork unitOfWork,
         ICurrentUserService currentUser,
-        IRolService roller,
         IAmbalajKaynakSenkronizasyonService senkronizasyon,
         IFinansUretimAktarimService finans,
         AmbalajKritikIslemDenetimi denetim)
     {
         _unitOfWork = unitOfWork;
         _currentUser = currentUser;
-        _roller = roller;
         _senkronizasyon = senkronizasyon;
         _finans = finans;
         _denetim = denetim;
@@ -266,10 +259,9 @@ public sealed class AmbalajKarariKaydetCommandHandler
         var kayitlar = kayitRepo.Queryable().Where(k => k.ProjeId == proje.Id).ToList();
         var tipMetni = _unitOfWork.GetRepository<LookupProjeTipi>().Queryable()
             .Where(x => x.Id == proje.ProjeTipiId).Select(x => x.Deger).FirstOrDefault() ?? "-";
-        var izin = await AmbalajYetkilendirmeYardimcisi.GorunumYetkileriniGetirAsync(_roller, _currentUser, cancellationToken);
-        return Result<AmbalajPlanlamaPlanDto>.Success(AmbalajAlanMaskesi.Maskele(
+        return Result<AmbalajPlanlamaPlanDto>.Success(
             AmbalajPlanlamaYardimcisi.PlanDtoOlustur(proje, tipMetni, sandiklar, kayitlar,
-                AmbalajCekiSandiklari.ProjeIcinGetir(_unitOfWork, proje.Id)), izin));
+                AmbalajCekiSandiklari.ProjeIcinGetir(_unitOfWork, proje.Id)));
     }
 }
 
@@ -278,20 +270,17 @@ public sealed class AmbalajPlanKalemKaydetCommandHandler
 {
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentUserService _currentUser;
-    private readonly IRolService _roller;
     private readonly IFinansUretimAktarimService _finans;
     private readonly AmbalajKritikIslemDenetimi _denetim;
 
     public AmbalajPlanKalemKaydetCommandHandler(
         IUnitOfWork unitOfWork,
         ICurrentUserService currentUser,
-        IRolService roller,
         IFinansUretimAktarimService finans,
         AmbalajKritikIslemDenetimi denetim)
     {
         _unitOfWork = unitOfWork;
         _currentUser = currentUser;
-        _roller = roller;
         _finans = finans;
         _denetim = denetim;
     }
@@ -325,11 +314,7 @@ public sealed class AmbalajPlanKalemKaydetCommandHandler
         AmbalajPlanKalemKaydetCommand request,
         CancellationToken cancellationToken)
     {
-        // RR Q1 (A): ölçü görme izni olmayan kullanıcıya ölçüler maskeli gelir; mevcut kaydı düzenlerken
-        // kayıtlı ölçüler korunur, istekteki ölçü alanları yok sayılır.
-        var izin = await AmbalajYetkilendirmeYardimcisi.GorunumYetkileriniGetirAsync(_roller, _currentUser, cancellationToken);
-        var olcuKorunur = request.KalemId.HasValue && !izin.OlcuGorunur;
-        var hata = Dogrula(request, olcuKorunur);
+        var hata = Dogrula(request);
         if (hata != null) return Result<AmbalajPlanlamaKalemDto>.Failure(hata);
         if (!_currentUser.IslemKullaniciId.HasValue)
             return Result<AmbalajPlanlamaKalemDto>.Failure("Kullanıcı bilgisi alınamadı.", 401);
@@ -384,7 +369,7 @@ public sealed class AmbalajPlanKalemKaydetCommandHandler
                                            !k.IptalMi && k.SandikNo.ToUpper() == sandikNo.ToUpper()))
             return Result<AmbalajPlanlamaKalemDto>.Failure("Bu projede aynı sandık numarasıyla aktif bir üretim kaydı zaten var.", 409);
 
-        AlanlariUygula(kayit, request, sandikNo, olcuKorunur);
+        AlanlariUygula(kayit, request, sandikNo);
         kayit.UpdatedDate = request.KalemId.HasValue ? TurkeyTime.Now : null;
         kayit.UpdatedBy = request.KalemId.HasValue ? _currentUser.IslemKullaniciId.Value.ToString() : null;
         kayitRepo.Update(kayit);
@@ -394,11 +379,10 @@ public sealed class AmbalajPlanKalemKaydetCommandHandler
             _currentUser.IslemKullaniciId.Value, request.Aciklama);
         await AmbalajFinansSenkronizasyonu.KaydetVeAktarAsync(
             _unitOfWork, _finans, kayit, proje, cancellationToken);
-        return Result<AmbalajPlanlamaKalemDto>.Success(
-            AmbalajAlanMaskesi.Maskele(AmbalajPlanlamaYardimcisi.KalemDtoOlustur(kayit), izin));
+        return Result<AmbalajPlanlamaKalemDto>.Success(AmbalajPlanlamaYardimcisi.KalemDtoOlustur(kayit));
     }
 
-    private static string? Dogrula(AmbalajPlanKalemKaydetCommand request, bool olcuKorunur)
+    private static string? Dogrula(AmbalajPlanKalemKaydetCommand request)
     {
         if (request.Tur is not (1 or 2 or 3)) return "Sandık grubu geçersizdir.";
         if (request.Tur != 3 && request.IcSandikSablonId.HasValue)
@@ -408,7 +392,7 @@ public sealed class AmbalajPlanKalemKaydetCommandHandler
         if (request.Tur != 3 && IcSandikKatlanirKurali.SandikTipiMi(request.SandikTipi))
             return IcSandikKatlanirKurali.YalnizIcSandikMesaji;
         if (request.Adet <= 0) return "Adet sıfırdan büyük olmalıdır.";
-        if (!olcuKorunur && (request.Boy <= 0 || request.En <= 0 || request.Yukseklik <= 0))
+        if (request.Boy <= 0 || request.En <= 0 || request.Yukseklik <= 0)
             return "Boy, en ve yükseklik zorunludur.";
         if (string.IsNullOrWhiteSpace(request.TalimatVeren)) return "Talimat veren kişi zorunludur.";
         if (request.TalimatVeren.Trim().Length > 200)
@@ -419,8 +403,7 @@ public sealed class AmbalajPlanKalemKaydetCommandHandler
     private static void AlanlariUygula(
         AmbalajUretimKaydi kayit,
         AmbalajPlanKalemKaydetCommand request,
-        string sandikNo,
-        bool olcuKorunur)
+        string sandikNo)
     {
         kayit.Tur = AmbalajPlanlamaYardimcisi.GrupTuru(request.Tur);
         kayit.UstKayitId = request.UstKalemId;
@@ -431,12 +414,9 @@ public sealed class AmbalajPlanKalemKaydetCommandHandler
         kayit.SandikCinsi = AmbalajPlanlamaYardimcisi.SandikCinsiCoz(request.SandikTipi);
         kayit.DigerSandikCinsi = null;
         kayit.Adet = request.Adet;
-        if (!olcuKorunur)
-        {
-            kayit.Boy = request.Boy;
-            kayit.En = request.En;
-            kayit.Yukseklik = request.Yukseklik;
-        }
+        kayit.Boy = request.Boy;
+        kayit.En = request.En;
+        kayit.Yukseklik = request.Yukseklik;
         kayit.KullanimAmaci = AmbalajUretimYardimcilari.Temizle(request.KullanimAmaci);
         kayit.TalimatVeren = AmbalajUretimYardimcilari.Temizle(request.TalimatVeren);
         kayit.Aciklama = AmbalajUretimYardimcilari.Temizle(request.Aciklama);
@@ -524,13 +504,11 @@ public sealed class AmbalajIcSandikSablonuEkleCommandHandler
 {
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentUserService _currentUser;
-    private readonly IRolService _roller;
 
-    public AmbalajIcSandikSablonuEkleCommandHandler(IUnitOfWork unitOfWork, ICurrentUserService currentUser, IRolService roller)
+    public AmbalajIcSandikSablonuEkleCommandHandler(IUnitOfWork unitOfWork, ICurrentUserService currentUser)
     {
         _unitOfWork = unitOfWork;
         _currentUser = currentUser;
-        _roller = roller;
     }
 
     public async Task<Result<AmbalajIcSandikSablonDto>> Handle(
@@ -553,9 +531,7 @@ public sealed class AmbalajIcSandikSablonuEkleCommandHandler
         };
         await repo.AddAsync(entity);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        var izin = await AmbalajYetkilendirmeYardimcisi.GorunumYetkileriniGetirAsync(_roller, _currentUser, cancellationToken);
-        return Result<AmbalajIcSandikSablonDto>.Success(
-            AmbalajAlanMaskesi.Maskele(AmbalajIcSandikSablonKullanimi.Dto(entity, 0), izin));
+        return Result<AmbalajIcSandikSablonDto>.Success(AmbalajIcSandikSablonKullanimi.Dto(entity, 0));
     }
 }
 
@@ -585,8 +561,7 @@ internal static class IcSandikSablonDogrulama
 
 public sealed class AmbalajIcSandikSablonuGuncelleCommandHandler(
     IUnitOfWork unitOfWork,
-    ICurrentUserService currentUser,
-    IRolService roller)
+    ICurrentUserService currentUser)
     : IRequestHandler<AmbalajIcSandikSablonuGuncelleCommand, Result<AmbalajIcSandikSablonDto>>
 {
     public async Task<Result<AmbalajIcSandikSablonDto>> Handle(
@@ -596,12 +571,8 @@ public sealed class AmbalajIcSandikSablonuGuncelleCommandHandler(
         var repo = unitOfWork.GetRepository<AmbalajIcSandikSablonu>();
         var entity = await repo.GetByIdAsync(request.SablonId);
         if (entity == null) return Result<AmbalajIcSandikSablonDto>.Failure("İç sandık şablonu bulunamadı.", 404);
-        var izin = await AmbalajYetkilendirmeYardimcisi.GorunumYetkileriniGetirAsync(roller, currentUser, cancellationToken);
-        // RR Q1 (A): ölçü görme izni olmayan kullanıcıya ölçüler maskeli gelir; kayıtlı ölçüler korunur.
-        var boy = izin.OlcuGorunur ? request.Boy : entity.Boy;
-        var en = izin.OlcuGorunur ? request.En : entity.En;
-        var yukseklik = izin.OlcuGorunur ? request.Yukseklik : entity.Yukseklik;
-        var hata = IcSandikSablonDogrulama.Hata(repo.Queryable(), entity.Id, request.Ad, request.SandikTipi, boy, en, yukseklik);
+        var hata = IcSandikSablonDogrulama.Hata(repo.Queryable(), entity.Id, request.Ad, request.SandikTipi,
+            request.Boy, request.En, request.Yukseklik);
         if (hata is { } h) return Result<AmbalajIcSandikSablonDto>.Failure(h.Mesaj, h.Kod);
         var yeniCins = AmbalajPlanlamaYardimcisi.SandikCinsiCoz(request.SandikTipi);
         // Kullanılan tip İç Sandık Katlanır'a geçemez ya da ondan çıkamaz: bağlı kayıtların cinsi ve tarife eşleşmelerinin
@@ -615,21 +586,19 @@ public sealed class AmbalajIcSandikSablonuGuncelleCommandHandler(
         entity.Ad = request.Ad.Trim();
         entity.SandikCinsi = yeniCins;
         entity.DigerSandikCinsi = null;
-        entity.Boy = boy;
-        entity.En = en;
-        entity.Yukseklik = yukseklik;
+        entity.Boy = request.Boy;
+        entity.En = request.En;
+        entity.Yukseklik = request.Yukseklik;
         entity.UpdatedDate = TurkeyTime.Now;
         entity.UpdatedBy = currentUser.IslemKullaniciId?.ToString();
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        return Result<AmbalajIcSandikSablonDto>.Success(AmbalajAlanMaskesi.Maskele(
-            AmbalajIcSandikSablonKullanimi.Dto(entity, kullanim), izin));
+        return Result<AmbalajIcSandikSablonDto>.Success(AmbalajIcSandikSablonKullanimi.Dto(entity, kullanim));
     }
 }
 
 public sealed class AmbalajIcSandikSablonuDurumCommandHandler(
     IUnitOfWork unitOfWork,
-    ICurrentUserService currentUser,
-    IRolService roller)
+    ICurrentUserService currentUser)
     : IRequestHandler<AmbalajIcSandikSablonuDurumCommand, Result<AmbalajIcSandikSablonDto>>
 {
     public async Task<Result<AmbalajIcSandikSablonDto>> Handle(
@@ -645,9 +614,8 @@ public sealed class AmbalajIcSandikSablonuDurumCommandHandler(
             entity.UpdatedBy = currentUser.IslemKullaniciId?.ToString();
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
-        var izin = await AmbalajYetkilendirmeYardimcisi.GorunumYetkileriniGetirAsync(roller, currentUser, cancellationToken);
-        return Result<AmbalajIcSandikSablonDto>.Success(AmbalajAlanMaskesi.Maskele(
-            AmbalajIcSandikSablonKullanimi.Dto(entity, AmbalajIcSandikSablonKullanimi.Sayi(unitOfWork, entity.Id)), izin));
+        return Result<AmbalajIcSandikSablonDto>.Success(
+            AmbalajIcSandikSablonKullanimi.Dto(entity, AmbalajIcSandikSablonKullanimi.Sayi(unitOfWork, entity.Id)));
     }
 }
 
@@ -685,7 +653,6 @@ public sealed class AmbalajBagimsizSandikKaydetCommandHandler
 
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentUserService _currentUser;
-    private readonly IRolService _roller;
     private readonly IAmbalajKaynakSenkronizasyonService _senkronizasyon;
     private readonly IFinansUretimAktarimService _finans;
     private readonly AmbalajKritikIslemDenetimi _denetim;
@@ -693,14 +660,12 @@ public sealed class AmbalajBagimsizSandikKaydetCommandHandler
     public AmbalajBagimsizSandikKaydetCommandHandler(
         IUnitOfWork unitOfWork,
         ICurrentUserService currentUser,
-        IRolService roller,
         IAmbalajKaynakSenkronizasyonService senkronizasyon,
         IFinansUretimAktarimService finans,
         AmbalajKritikIslemDenetimi denetim)
     {
         _unitOfWork = unitOfWork;
         _currentUser = currentUser;
-        _roller = roller;
         _senkronizasyon = senkronizasyon;
         _finans = finans;
         _denetim = denetim;
@@ -735,10 +700,7 @@ public sealed class AmbalajBagimsizSandikKaydetCommandHandler
         AmbalajBagimsizSandikKaydetCommand request,
         CancellationToken cancellationToken)
     {
-        // RR Q1 (A): ölçü görme izni yoksa mevcut kaydın (veya dönüştürülen kaynak kaydın) ölçüleri korunur.
-        var izin = await AmbalajYetkilendirmeYardimcisi.GorunumYetkileriniGetirAsync(_roller, _currentUser, cancellationToken);
-        var olcuKorunur = !izin.OlcuGorunur && (request.SandikId.HasValue || request.KaynakSandikId.HasValue);
-        var hata = await DogrulaAsync(request, olcuKorunur);
+        var hata = await DogrulaAsync(request);
         if (hata != null) return Result<AmbalajBagimsizSandikDto>.Failure(hata);
         if (!_currentUser.IslemKullaniciId.HasValue)
             return Result<AmbalajBagimsizSandikDto>.Failure("Kullanıcı bilgisi alınamadı.", 401);
@@ -777,9 +739,15 @@ public sealed class AmbalajBagimsizSandikKaydetCommandHandler
         }
 
         AmbalajUretimKaydi? ustKayit = null;
+        // İç sandığın üst kaydı dış kolinin bu projedeki kaydıdır; başka projeye taşınmış kayıt üst yapılmaz (iç sandık
+        // o projenin üretim formuyla finansa giderdi). Önce plan kaydı seçilir; dış koli Özel Sandıklar'da İlave'ye
+        // dönüştürülmüşse plan kaydı yoktur ve eskisi gibi o kayıt üst olur (iç sandığı Özel Sandıklar'dan aktarılır).
         if (request.UstKaynakSandikId.HasValue)
-            ustKayit = repo.Queryable().FirstOrDefault(k =>
-                k.KaynakKayitId == request.UstKaynakSandikId.Value && !k.IptalMi);
+            ustKayit = repo.Queryable()
+                .Where(k => k.KaynakKayitId == request.UstKaynakSandikId.Value && !k.IptalMi && k.ProjeId == proje.Id)
+                .OrderBy(k => k.BagimsizKayitMi)
+                .ThenBy(k => k.Id)
+                .FirstOrDefault();
 
         var tur = AmbalajPlanlamaYardimcisi.OzelTurCoz(request.Tur);
         var sandikNo = SandikNoBelirle(kayit ?? new AmbalajUretimKaydi(), request, ustKayit, repo);
@@ -818,8 +786,8 @@ public sealed class AmbalajBagimsizSandikKaydetCommandHandler
         kayit.Tur = tur;
         kayit.UstKayitId = request.Tur == 3 ? ustKayit?.Id : null;
         kayit.IcSandikSablonId = request.Tur == 3 ? request.IcSandikSablonId : null;
-        // Özel sandık normal plan sandıkları gibi üretim formu oluşturulunca üretime alınır ve finansa o zaman
-        // aktarılır; kaydetmek tek başına iş kaydı açmaz. Mevcut kaydın üretime alınma durumu korunur.
+        // Kaydetmek tek başına iş kaydı açmaz: özel sandık Özel Sandıklar'daki "Finansa aktar" ile, iç sandık ayrıca
+        // üst sandığının üretim formu oluşturulunca finansa aktarılır. Mevcut kaydın üretime alınma durumu korunur.
         if (yeniKayitMi) kayit.UretimeAlindi = false;
         kayit.AmbalajaDahil = true;
         kayit.SandikNo = sandikNo;
@@ -831,12 +799,9 @@ public sealed class AmbalajBagimsizSandikKaydetCommandHandler
             : AmbalajPlanlamaYardimcisi.SandikCinsiCoz(request.SandikTipi);
         kayit.DigerSandikCinsi = null;
         kayit.Adet = request.Adet;
-        if (!olcuKorunur)
-        {
-            kayit.Boy = request.Boy;
-            kayit.En = request.En;
-            kayit.Yukseklik = request.Yukseklik;
-        }
+        kayit.Boy = request.Boy;
+        kayit.En = request.En;
+        kayit.Yukseklik = request.Yukseklik;
         kayit.TalimatVeren = AmbalajUretimYardimcilari.Temizle(request.TalimatVeren);
         kayit.Aciklama = AmbalajUretimYardimcilari.Temizle(request.Aciklama);
         if (kayit.UretimeAlindi) kayit.UretimTarihi ??= TurkeyTime.Now;
@@ -852,11 +817,11 @@ public sealed class AmbalajBagimsizSandikKaydetCommandHandler
         await AmbalajFinansSenkronizasyonu.KaydetVeAktarAsync(
             _unitOfWork, _finans, kayit, proje, cancellationToken);
 
-        return Result<AmbalajBagimsizSandikDto>.Success(AmbalajAlanMaskesi.Maskele(
-            AmbalajPlanlamaYardimcisi.BagimsizDtoOlustur(kayit, proje, ustKayit, kaynakSandik), izin));
+        return Result<AmbalajBagimsizSandikDto>.Success(
+            AmbalajPlanlamaYardimcisi.BagimsizDtoOlustur(kayit, proje, ustKayit, kaynakSandik));
     }
 
-    private async Task<string?> DogrulaAsync(AmbalajBagimsizSandikKaydetCommand request, bool olcuKorunur)
+    private async Task<string?> DogrulaAsync(AmbalajBagimsizSandikKaydetCommand request)
     {
         if (request.Tur is not (2 or 3 or 4 or 5)) return "Özel sandık türü geçersizdir.";
         if (request.Tur != 3 && request.IcSandikSablonId.HasValue)
@@ -905,11 +870,10 @@ public sealed class AmbalajBagimsizSandikKaydetCommandHandler
         if (!IcSandikKatlanirKurali.TurUygun(OzelSandikCinsi(request), AmbalajPlanlamaYardimcisi.OzelTurCoz(request.Tur)))
             return IcSandikKatlanirKurali.YalnizIcSandikMesaji;
         if (request.Adet <= 0) return "Adet sıfırdan büyük olmalıdır.";
-        if (!olcuKorunur && (request.Boy <= 0 || request.En <= 0 || request.Yukseklik <= 0))
+        if (request.Boy <= 0 || request.En <= 0 || request.Yukseklik <= 0)
             return "Boy, en ve yükseklik zorunludur.";
         // İlave/Saha/Yedek ahşap/kafes özel sandığın ölçüsü dış ölçüdür; iç ölçüye düşülemeyen ölçüyle m³ hesaplanamaz.
-        if (!olcuKorunur &&
-            AmbalajUretimPolitikasi.OzelSandikDisOlcuKullanirMi(AmbalajPlanlamaYardimcisi.OzelTurCoz(request.Tur)) &&
+        if (AmbalajUretimPolitikasi.OzelSandikDisOlcuKullanirMi(AmbalajPlanlamaYardimcisi.OzelTurCoz(request.Tur)) &&
             AmbalajUretimPolitikasi.M3HesaplanabilirMi(OzelSandikCinsi(request)) &&
             !AmbalajHesaplayici.KaynakDisOlculeriGecerli(request.Boy, request.En, request.Yukseklik))
             return $"Ahşap ve kafes özel sandıkta ölçüler dış ölçüdür; boy ve en {AmbalajHesaplayici.KaynakDisOlcuBoyEnFarki:0} mm'den, " +

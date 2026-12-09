@@ -94,46 +94,48 @@ public sealed class SandikAcilisKapanisPostgresTests
 
                 // Süzgeç Türkçe harf duyarsızdır (veritabanı ctype C olsa da): "pa-ol" ↔ "PA-OLAY", "ÖRNEK" ↔ "Örnek".
                 var kriter = new SandikDurumIstatistikKriteri(null, null, "pa-ol", "ÖRNEK müş");
-                var istatistik = await servis.IstatistikAsync(kriter, default);
+                var istatistik = await servis.IstatistikAsync(kriter, ProjeGorunurlukKapsami.Tumu, default);
                 Assert.Equal((2, 0, 2, 2, 1, 1, 0, 1, 1),
                     (istatistik.Ozet.KapanmaSayisi, istatistik.Ozet.TopluKapanmaSayisi, istatistik.Ozet.OtomatikKapanmaSayisi,
                      istatistik.Ozet.AcilmaSayisi, istatistik.Ozet.ElleAcilmaSayisi, istatistik.Ozet.OtomatikAcilmaSayisi,
                      istatistik.Ozet.GecmistenAktarilanAcilmaSayisi, istatistik.Ozet.AcilanSandikSayisi, istatistik.Ozet.ProjeSayisi));
-                Assert.Equal((1, 2, 4), (istatistik.Ozet.MusteriSayisi, istatistik.Ozet.KisiSayisi, istatistik.Ozet.OlaySayisi));
+                // Grid kaynaklı kapanma yok; Grid sayacı elle/otomatik kapanmaları saymaz.
+                Assert.Equal((1, 2, 4, 0), (istatistik.Ozet.MusteriSayisi, istatistik.Ozet.KisiSayisi, istatistik.Ozet.OlaySayisi,
+                    istatistik.Ozet.GridKapanmaSayisi));
                 Assert.Equal([("Sebepsiz – Otomatik", 1), ("Tadilat", 1)], istatistik.Sebepler.Select(s => (s.Sebep, s.Sayi)));
                 var enCok = Assert.Single(istatistik.EnCokAcilanlar);
                 Assert.Equal(("7", "Örnek Müşteri", 2, 1, 2),
                     (enCok.SandikNo, enCok.Musteri, enCok.AcilmaSayisi, enCok.ElleAcilmaSayisi, enCok.KapanmaSayisi));
 
                 // Sayfalı tablolar veritabanında gruplanır ve sıralanır.
-                var projeler = await servis.ProjelerAsync(kriter, null, null, default);
+                var projeler = await servis.ProjelerAsync(kriter, ProjeGorunurlukKapsami.Tumu, null, null, default);
                 var projeSatiri = Assert.Single(projeler.Items);
                 Assert.Equal((projeId, "PA-OLAY", 2, 2, 1, 1),
                     (projeSatiri.ProjeId, projeSatiri.ProjeNo, projeSatiri.KapanmaSayisi, projeSatiri.AcilmaSayisi,
                      projeSatiri.ElleAcilmaSayisi, projeSatiri.AcilanSandikSayisi));
                 Assert.Equal((1, SayfaKurali.VarsayilanBoyut, 1, 1, false), (projeler.PageNumber, projeler.PageSize, projeler.TotalCount, projeler.TotalPages, projeler.HasNextPage));
-                var musteri = Assert.Single((await servis.MusterilerAsync(kriter, 1, 25, default)).Items);
+                var musteri = Assert.Single((await servis.MusterilerAsync(kriter, ProjeGorunurlukKapsami.Tumu, 1, 25, default)).Items);
                 Assert.Equal(("Örnek Müşteri", 1, 2, 2, 1), (musteri.Musteri, musteri.ProjeSayisi, musteri.KapanmaSayisi, musteri.AcilmaSayisi, musteri.ElleAcilmaSayisi));
                 // Kullanıcısız (arka plan) olaylar ayrı satırdır.
                 Assert.Equal([("Bilinmiyor / sistem", 2, 1), ("Depo Sorumlusu", 0, 1)],
-                    (await servis.KisilerAsync(kriter, 1, 25, default)).Items.Select(k => (k.KullaniciAdi, k.KapatmaSayisi, k.GeriAcmaSayisi)));
+                    (await servis.KisilerAsync(kriter, ProjeGorunurlukKapsami.Tumu, 1, 25, default)).Items.Select(k => (k.KullaniciAdi, k.KapatmaSayisi, k.GeriAcmaSayisi)));
                 // Olaylar en yeniden eskiye, sayfa sayfa: 4 olay, 3'lük sayfalar; sınır dışı sayfa son sayfaya çekilir.
-                var ilkSayfa = await servis.OlaylarAsync(kriter, 1, 3, default);
+                var ilkSayfa = await servis.OlaylarAsync(kriter, ProjeGorunurlukKapsami.Tumu, 1, 3, default);
                 Assert.Equal((3, 4, 2, true, false), (ilkSayfa.Items.Count, ilkSayfa.TotalCount, ilkSayfa.TotalPages, ilkSayfa.HasNextPage, ilkSayfa.HasPreviousPage));
-                var sonSayfa = await servis.OlaylarAsync(kriter, 9, 3, default);
+                var sonSayfa = await servis.OlaylarAsync(kriter, ProjeGorunurlukKapsami.Tumu, 9, 3, default);
                 Assert.Equal((2, 1, true), (sonSayfa.PageNumber, sonSayfa.Items.Count, sonSayfa.HasPreviousPage));
                 Assert.Equal("Kapandı", sonSayfa.Items[0].TurMetni);
                 Assert.Equal(gecmis.Select(g => g.Id), ilkSayfa.Items.Concat(sonSayfa.Items).Select(o => o.Id));
                 // Boyut üst sınırı aşılamaz.
-                Assert.Equal(SayfaKurali.EnFazlaBoyut, (await servis.OlaylarAsync(kriter, 1, 10_000, default)).PageSize);
+                Assert.Equal(SayfaKurali.EnFazlaBoyut, (await servis.OlaylarAsync(kriter, ProjeGorunurlukKapsami.Tumu, 1, 10_000, default)).PageSize);
 
                 // Süzgeç dışı proje ve gelecek tarih aralığı boş döner.
-                Assert.Equal(0, (await servis.IstatistikAsync(new(null, null, "yok", null), default)).Ozet.KapanmaSayisi);
+                Assert.Equal(0, (await servis.IstatistikAsync(new(null, null, "yok", null), ProjeGorunurlukKapsami.Tumu, default)).Ozet.KapanmaSayisi);
                 var yarin = TurkeyTime.Now.Date.AddDays(1);
-                var bos = await servis.OlaylarAsync(new(yarin, yarin.AddDays(3), null, null), null, null, default);
+                var bos = await servis.OlaylarAsync(new(yarin, yarin.AddDays(3), null, null), ProjeGorunurlukKapsami.Tumu, null, null, default);
                 Assert.Equal((0, 0, 1), (bos.Items.Count, bos.TotalCount, bos.PageNumber));
 
-                using var excel = new XLWorkbook(new MemoryStream(await servis.ExcelOlusturAsync(new(null, null, null, null), default)));
+                using var excel = new XLWorkbook(new MemoryStream(await servis.ExcelOlusturAsync(new(null, null, null, null), ProjeGorunurlukKapsami.Tumu, default)));
                 Assert.Equal(["Özet", "Sebepler", "Kişiler", "Projeler", "Müşteriler", "En Çok Açılanlar", "Olaylar"],
                     excel.Worksheets.Select(w => w.Name));
                 // Başlık satırı ve 4 olay.
@@ -198,6 +200,13 @@ public sealed class SandikAcilisKapanisPostgresTests
                 Assert.All(sandiklar, s => Assert.Equal((int)SandikDurum.Kapandi, s.DurumId));
                 Assert.All(sandiklar, s => Assert.NotNull(s.KapanmaTarihi));
                 Assert.All(olaylar, o => Assert.Equal(sandiklar[0].ProjeId, o.ProjeId));
+            }
+
+            // Özet sayaçları kaynağa göre ayrıdır: toplu 2, otomatik 1, Grid 0 (Grid kaynaklı vaka GridSandikKapatmaPostgresTests'te).
+            await using (var db = new AppDbContext(options))
+            {
+                var ozet = (await new SandikDurumIstatistikService(db).IstatistikAsync(new(null, null, null, null), ProjeGorunurlukKapsami.Tumu, default)).Ozet;
+                Assert.Equal((3, 2, 1, 0), (ozet.KapanmaSayisi, ozet.TopluKapanmaSayisi, ozet.OtomatikKapanmaSayisi, ozet.GridKapanmaSayisi));
             }
         });
     }

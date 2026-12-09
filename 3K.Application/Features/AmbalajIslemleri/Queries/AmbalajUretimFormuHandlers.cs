@@ -11,19 +11,13 @@ namespace _3K.Application.Features.AmbalajIslemleri.Queries
     {
         private readonly IUnitOfWork _unitOfWork;
         private readonly IAmbalajRaporDosyaService _dosyaService;
-        private readonly IRolService _roles;
-        private readonly ICurrentUserService _user;
 
         public GetAmbalajUretimFormuDosyasiQueryHandler(
             IUnitOfWork unitOfWork,
-            IAmbalajRaporDosyaService dosyaService,
-            IRolService roles,
-            ICurrentUserService user)
+            IAmbalajRaporDosyaService dosyaService)
         {
             _unitOfWork = unitOfWork;
             _dosyaService = dosyaService;
-            _roles = roles;
-            _user = user;
         }
 
         public async Task<Result<DosyaIcerigi>> Handle(
@@ -38,8 +32,6 @@ namespace _3K.Application.Features.AmbalajIslemleri.Queries
             if (!guncel.IsSuccess)
                 return Result<DosyaIcerigi>.Failure(guncel.Error!.Message, guncel.StatusCode);
             var form = guncel.Value!;
-            AmbalajYasamDongusuYardimcisi.Maskele(
-                form, await AmbalajYetkilendirmeYardimcisi.GorunumYetkileriniGetirAsync(_roles, _user, cancellationToken));
 
             var guvenliProjeNo = string.Concat((form.ProjeNo.Length == 0 ? "bagimsiz" : form.ProjeNo)
                 .Select(character => Path.GetInvalidFileNameChars().Contains(character) ? '-' : character));

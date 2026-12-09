@@ -83,7 +83,7 @@ public sealed class GenelAramaTests
             {
                 await using var db = new AppDbContext(options);
                 using var uow = new UnitOfWork(db, NullLogger<UnitOfWork>.Instance);
-                var sonuc = await new GenelAramaQueryHandler(uow, new EntityFrameworkReadQueryExecutor(), roller, new OrtakUser())
+                var sonuc = await new GenelAramaQueryHandler(uow, new EntityFrameworkReadQueryExecutor(), roller, new OrtakUser(), SabitGorunurluk.Tumu)
                     .Handle(new GenelAramaQuery { Q = q }, default);
                 Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
                 return sonuc.Value!;

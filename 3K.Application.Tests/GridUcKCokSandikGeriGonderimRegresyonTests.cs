@@ -184,7 +184,7 @@ public sealed class GridUcKCokSandikGeriGonderimRegresyonTests
 
         public async Task<List<_3K.Application.Features.UcKIslemleri.DTOs.UcKUrunDto>> UcKUrunleriAsync()
         {
-            var sonuc = await new _3K.Application.Features.UcKIslemleri.Queries.GetUcKUrunlerQueryHandler(Uow, _lookup, _saha)
+            var sonuc = await new _3K.Application.Features.UcKIslemleri.Queries.GetUcKUrunlerQueryHandler(Uow, _lookup, _saha, new OrtakSatirSeferOkuyucu())
                 .Handle(new _3K.Application.Features.UcKIslemleri.Queries.GetUcKUrunlerQuery { ProjeId = ProjeId }, default);
             Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
             return sonuc.Value!;
@@ -202,7 +202,7 @@ public sealed class GridUcKCokSandikGeriGonderimRegresyonTests
 
         public async Task<List<GridUrunDto>> GridUrunleriAsync()
         {
-            var sonuc = await new GetGridUrunlerQueryHandler(Uow, _lookup, _saha)
+            var sonuc = await new GetGridUrunlerQueryHandler(Uow, _lookup, _saha, new OrtakSatirSeferOkuyucu())
                 .Handle(new GetGridUrunlerQuery { ProjeId = ProjeId }, default);
             Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
             return sonuc.Value!;
@@ -220,11 +220,11 @@ public sealed class GridUcKCokSandikGeriGonderimRegresyonTests
                 }, default);
 
         public Task<Result> TopluGridSevkAsync() =>
-            new GridTopluSevkCommandHandler(Uow, _user, _durum, _hareket, _lookup, _saha)
+            new GridTopluSevkCommandHandler(Uow, _user, _durum, _hareket, _lookup, _saha, new OrtakSevkBaglami())
                 .Handle(new GridTopluSevkCommand { ProjeId = ProjeId, CekiSatiriIdler = [Satir.Id], Aciklama = "Toplu sevk" }, default);
 
         public Task<Result> GridSevkAsync(GridDurum durum, decimal? gridGelen, decimal sevk) =>
-            new GridDurumGuncelleCommandHandler(Uow, _user, _durum, _hareket, _lookup, _saha)
+            new GridDurumGuncelleCommandHandler(Uow, _user, _durum, _hareket, _lookup, _saha, new OrtakSevkBaglami())
                 .Handle(new GridDurumGuncelleCommand
                 {
                     ProjeId = ProjeId,

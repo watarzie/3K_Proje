@@ -5,6 +5,7 @@ using _3K.Core.Helpers;
 using _3K.Core.Entities;
 using _3K.Core.Enums;
 using _3K.Core.Interfaces;
+using _3K.Core.Models;
 using _3K.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using _3K.Core.Common;
@@ -15,7 +16,7 @@ namespace _3K.Infrastructure.Services.Raporlar;
 /// <summary>Depoda aktif görünen sandıkların raporları: genel (proje tipine göre) ve proje bazlı.</summary>
 internal sealed class DepoSandikRaporService(AppDbContext context) : IDepoSandikRaporService
 {
-    public async Task<byte[]> DepoSandikRaporuPdfOlusturAsync(int? projeTipiId = null)
+    public async Task<byte[]> DepoSandikRaporuPdfOlusturAsync(ProjeGorunurlukKapsami kapsam, int? projeTipiId = null)
     {
         if (projeTipiId.HasValue && !Enum.IsDefined(typeof(ProjeTipi), projeTipiId.Value))
             throw new IsKuraliException("Geçersiz proje tipi filtresi.");
@@ -29,7 +30,9 @@ internal sealed class DepoSandikRaporService(AppDbContext context) : IDepoSandik
             .Include(s => s.DepoLokasyonLookup)
             .Include(s => s.SandikIcerikleri)
                 .ThenInclude(si => si.CekiSatiri)
-            .Where(s => s.DurumId != (int)SandikDurum.Sevkedildi);
+            .Where(s => s.DurumId != (int)SandikDurum.Sevkedildi)
+            // Y-21: rapor ve lokasyon toplamları yalnız görünen projelerin sandıklarından.
+            .Gorunenler(kapsam);
 
         if (projeTipiId.HasValue)
             sandikQuery = sandikQuery.Where(s => s.Proje.ProjeTipiId == projeTipiId.Value);

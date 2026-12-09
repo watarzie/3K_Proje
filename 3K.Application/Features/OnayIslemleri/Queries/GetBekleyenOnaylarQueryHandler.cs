@@ -11,15 +11,18 @@ namespace _3K.Application.Features.OnayIslemleri.Queries
         private readonly IOnayIslemRepository _onayRepository;
         private readonly ICurrentUserService _currentUserService;
         private readonly IOnayYetkiService _onayYetkiService;
+        private readonly IProjeGorunurlukService _gorunurluk;
 
         public GetBekleyenOnaylarQueryHandler(
             IOnayIslemRepository onayRepository,
             ICurrentUserService currentUserService,
-            IOnayYetkiService onayYetkiService)
+            IOnayYetkiService onayYetkiService,
+            IProjeGorunurlukService gorunurluk)
         {
             _onayRepository = onayRepository;
             _currentUserService = currentUserService;
             _onayYetkiService = onayYetkiService;
+            _gorunurluk = gorunurluk;
         }
 
         public async Task<Result<List<OnayBekleyenIslemDto>>> Handle(
@@ -33,9 +36,11 @@ namespace _3K.Application.Features.OnayIslemleri.Queries
             var erisimKapsami = await _onayYetkiService.GetErisimKapsamiAsync(
                 kullaniciId.Value,
                 cancellationToken);
+            // Y-21: yalnız görünen projelerin (ve projesiz) bekleyen işlemleri.
             var bekleyenler = await _onayRepository.GetYetkiliBekleyenlerAsync(
                 kullaniciId.Value,
                 erisimKapsami,
+                await _gorunurluk.KapsamAsync(cancellationToken),
                 cancellationToken);
 
             return Result<List<OnayBekleyenIslemDto>>.Success(

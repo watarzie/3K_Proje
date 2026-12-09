@@ -1068,6 +1068,182 @@ public sealed class UcKKaynakTransferStokIadeKatalogTests
         Assert.Equal(1, kurgu.Uow.SaveCount);
     }
 
+    /// <summary>
+    /// U-260 (3K Sahası): her karşılama hareketinin açıklamasının en sonuna o işlemle satırın 3K'daki miktarına eklenen
+    /// adet "Karşılanan" ekiyle yazılır: Tam Geldi'de sandığa alınan sevk miktarı, Eksik/Projeden/Stoktan'da girilen adet,
+    /// Tedarikçiden'de stoğa giden fazla hariç karşılanan, Fazla Geldi'de normal teslim. Ek yalnız sondan okunur.
+    /// </summary>
+    [Theory]
+    [InlineData("tam", UcKDurum.TamGeldi, 2.5)]
+    [InlineData("eksik", UcKDurum.EksikGeldi, 1.25)]
+    [InlineData("stok", UcKDurum.StoktanKarsilandi, 1.25)]
+    [InlineData("tedarikci", UcKDurum.TedarikcidenGeldi, 1.25)]
+    [InlineData("tedarikci-fazla", UcKDurum.TedarikcidenGeldi, 1.25)]
+    [InlineData("proje", UcKDurum.ProjedenKarsilandi, 1.25)]
+    [InlineData("fazla", UcKDurum.FazlaGeldi, 1)]
+    public async Task KarsilamaHareketi_IslemdekiArtisKarsilananEkiyleEnSonaYazilir(string vaka, UcKDurum tip, double beklenen)
+    {
+        using var kurgu = vaka switch
+        {
+            "tam" or "eksik" => new Kurgu(4m, 4m),
+            "stok" => new Kurgu(3.5m, 3.5m, "Türbin pompası"),
+            "proje" => new Kurgu(5m, 5m, "Pompa", "PA-HEDEF"),
+            "fazla" => new Kurgu(3m, 3m, "Fazla ürün", "PA-FAZLA"),
+            _ => new Kurgu(2.75m, 2.75m, "Conta", "PA-TED")
+        };
+        var oncekiGelen = kurgu.Satir.KumulatifToplam;
+        Result sonuc;
+        switch (vaka)
+        {
+            case "tam":
+                kurgu.AcikPartiKur(2.5m);
+                sonuc = await kurgu.KarsilaAsync(UcKDurum.TamGeldi);
+                break;
+            case "eksik":
+                kurgu.AcikPartiKur(3.5m);
+                sonuc = await kurgu.KarsilaAsync(UcKDurum.EksikGeldi, 1.25m);
+                break;
+            case "stok":
+                kurgu.EksikPartiKur(2.25m, 1.25m);
+                oncekiGelen = kurgu.Satir.KumulatifToplam;
+                var stok = kurgu.StokEkle("Türbin pompası", 1.25m);
+                sonuc = await kurgu.KarsilaAsync(UcKDurum.StoktanKarsilandi, 1.25m, stokKaydiId: stok.Id);
+                break;
+            case "tedarikci":
+                kurgu.EksikPartiKur(1.5m, 1.25m);
+                oncekiGelen = kurgu.Satir.KumulatifToplam;
+                sonuc = await kurgu.KarsilaAsync(UcKDurum.TedarikcidenGeldi, 1.25m);
+                break;
+            case "tedarikci-fazla":
+                // 2 geldi: 1,25 karşılandı, 0,75 stoğa gitti; ek yalnız karşılananı yazar.
+                kurgu.EksikPartiKur(1.5m, 1.25m);
+                oncekiGelen = kurgu.Satir.KumulatifToplam;
+                sonuc = await kurgu.KarsilaAsync(UcKDurum.TedarikcidenGeldi, 2m, stogaAktar: true);
+                break;
+            case "proje":
+                kurgu.EksikPartiKur(2m, 3m);
+                oncekiGelen = kurgu.Satir.KumulatifToplam;
+                var donor = kurgu.DonorEkle("PA-KAYNAK", istenen: 5m, gelen: 3.75m, projeKarsilanan: 0.5m, projeGonderilen: 0.25m, gridSevk: 4m);
+                sonuc = await kurgu.KarsilaAsync(UcKDurum.ProjedenKarsilandi, 1.25m, kaynakCekiSatiriId: donor.Id, kaynakProjeNo: "PA-KAYNAK");
+                break;
+            default:
+                // Fazla Geldi: aktif partinin kalan 1 adedi normal teslim, 0,75 stoğa.
+                kurgu.Satir.GridDurumuId = (int)GridDurum.TamGeldi;
+                kurgu.Satir.GridGelenAdet = 3m;
+                kurgu.Satir.GridSevkDurumuId = (int)GridSevkDurum.SevkEdildi;
+                kurgu.Satir.GridSevkMiktari = 2m;
+                kurgu.Satir.GelenMiktar = 2m;
+                kurgu.Satir.AktifGridSevkKarsilananMiktari = 1m;
+                kurgu.Satir.AktifGridSevkPartisiErkenSonuclandirildiMi = false;
+                kurgu.Icerik.KonulanAdet = 2m;
+                kurgu.Icerik.EksikAdet = 1m;
+                kurgu.Icerik.AktifGridSevkKarsilananMiktari = 1m;
+                oncekiGelen = kurgu.Satir.KumulatifToplam;
+                sonuc = await kurgu.KarsilaAsync(UcKDurum.FazlaGeldi, 0.75m, stogaAktar: true);
+                break;
+        }
+
+        Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
+        var hareket = Assert.Single(kurgu.Hareket.Rows);
+        var miktar = (decimal)beklenen;
+        Assert.Equal(((int)IslemTipi.UcKDurumGuncellendi, "CekiSatiri", ((int)tip).ToString()),
+            (hareket.IslemTipiId!.Value, hareket.ReferansTipi, hareket.YeniDeger));
+        Assert.EndsWith(_3K.Core.Models.UcKKarsilamaAciklamaKurali.KarsilananEki(miktar), hareket.Aciklama);
+        Assert.Equal(miktar, _3K.Core.Models.UcKKarsilamaAciklamaKurali.KarsilananMiktariniAyristir(hareket.Aciklama));
+        // Ek satırın 3K'daki miktarının (K-001) bu işlemdeki artışıdır.
+        Assert.Equal(miktar, kurgu.Satir.KumulatifToplam - oncekiGelen);
+    }
+
+    /// <summary>
+    /// U-260: Gelmedi ve Geri Gönderildi karşılama değildir, ek yazmaz; yalnız stoğa giden fazlası olan (normal teslimi 0)
+    /// Fazla Geldi de ek yazmaz. Reddedilen işlem hiç hareket yazmaz.
+    /// </summary>
+    [Fact]
+    public async Task KarsilamaHareketi_GelmediGeriVeNormalTeslimsizFazlaEkYazmaz_RetteHareketYok()
+    {
+        using (var gelmedi = new Kurgu(4m, 4m))
+        {
+            gelmedi.AcikPartiKur(2.5m);
+            Assert.True((await gelmedi.KarsilaAsync(UcKDurum.Gelmedi)).IsSuccess);
+            EkYok(Assert.Single(gelmedi.Hareket.Rows));
+        }
+
+        using (var geri = new Kurgu(5m, 5m))
+        {
+            geri.Satir.GridDurumuId = (int)GridDurum.TamGeldi;
+            geri.Satir.GridGelenAdet = 5m;
+            geri.Satir.GridSevkDurumuId = (int)GridSevkDurum.SevkEdildi;
+            geri.Satir.GridSevkMiktari = 3.5m;
+            geri.Satir.GelenMiktar = 3.5m;
+            geri.Satir.AktifGridSevkKarsilananMiktari = 3.5m;
+            geri.Satir.AktifGridSevkPartisiErkenSonuclandirildiMi = false;
+            geri.Icerik.KonulanAdet = 3.5m;
+            geri.Icerik.EksikAdet = 1.5m;
+            geri.Icerik.AktifGridSevkKarsilananMiktari = 3.5m;
+            var sonuc = await geri.KarsilaAsync(UcKDurum.GeriGonderildi, 0.75m, geriSebepId: 1);
+            Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
+            EkYok(Assert.Single(geri.Hareket.Rows));
+        }
+
+        using (var fazla = new Kurgu(2m, 2m))
+        {
+            // Aktif parti tamamen teslim alınmış: Fazla Geldi'nin normal teslimi 0, bütün adet stoğa gider.
+            fazla.AcikPartiKur(2m);
+            fazla.Satir.GelenMiktar = 2m;
+            fazla.Satir.AktifGridSevkKarsilananMiktari = 2m;
+            fazla.Icerik.KonulanAdet = 2m;
+            fazla.Icerik.EksikAdet = 0m;
+            fazla.Icerik.AktifGridSevkKarsilananMiktari = 2m;
+            var sonuc = await fazla.KarsilaAsync(UcKDurum.FazlaGeldi, 0.5m, stogaAktar: true);
+            Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
+            Assert.Equal(2m, fazla.Satir.GelenMiktar);
+            Assert.Equal(0.5m, Assert.Single(fazla.Uow.Repo<StokKaydi>().Rows).Miktar);
+            EkYok(Assert.Single(fazla.Hareket.Rows));
+        }
+
+        using (var ret = new Kurgu(2m, 2m))
+        {
+            ret.AcikPartiKur(2m);
+            Assert.False((await ret.KarsilaAsync(UcKDurum.FazlaGeldi, 0.5m, stogaAktar: false)).IsSuccess);
+            Assert.Empty(ret.Hareket.Rows);
+        }
+
+        static void EkYok(HareketGecmisi hareket)
+        {
+            Assert.DoesNotContain("Karşılanan:", hareket.Aciklama);
+            Assert.Null(_3K.Core.Models.UcKKarsilamaAciklamaKurali.KarsilananMiktariniAyristir(hareket.Aciklama));
+        }
+    }
+
+    /// <summary>U-260: toplu tedarikçi her satırın hareketine o satırda karşılanan kalanı yazar (satır başına ayrı ek).</summary>
+    [Fact]
+    public async Task TopluTedarikci_HerSatirinHareketineKendiKalaniKarsilananEkiyleYazilir()
+    {
+        using var kurgu = new Kurgu(3m, 3m);
+        kurgu.EksikPartiKur(1m, 2m);
+        var (ikinci, ikinciIcerik) = kurgu.EksikSatirEkle(id: 25, icerikId: 41, istenen: 1.5m, fizikselGelen: 0.25m);
+        var handler = new UcKTopluTedarikciCommandHandler(
+            kurgu.Uow, kurgu.User, kurgu.Durum, kurgu.Hareket, kurgu.Saha);
+
+        var sonuc = await handler.Handle(new UcKTopluTedarikciCommand
+        {
+            ProjeId = kurgu.Proje.Id,
+            Secimler =
+            [
+                new() { CekiSatiriId = kurgu.Satir.Id, SandikIcerikId = kurgu.Icerik.Id },
+                new() { CekiSatiriId = ikinci.Id, SandikIcerikId = ikinciIcerik.Id }
+            ],
+            Aciklama = "Kalanı tedarikçiden tamamla"
+        }, default);
+
+        Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
+        Assert.Equal([(kurgu.Satir.Id.ToString(), (decimal?)2m), (ikinci.Id.ToString(), 1.25m)],
+            kurgu.Hareket.Rows.Select(h => (h.ReferansId!, _3K.Core.Models.UcKKarsilamaAciklamaKurali.KarsilananMiktariniAyristir(h.Aciklama))));
+        // Mevcut metindeki "Tedarikçi" sözcüğünde birleşik nokta (U+0307) vardır; sıralı (ordinal) karşılaştırılır.
+        Assert.All(kurgu.Hareket.Rows, h => Assert.StartsWith("Toplu Tedari", h.Aciklama, StringComparison.Ordinal));
+        Assert.Equal((2m, 1.25m), (kurgu.Satir.TedarikciKarsilanan, ikinci.TedarikciKarsilanan));
+    }
+
     [Fact]
     public void TopluSecimHelper_AcikSecimleriOnceliklendirirVeBilesikAnahtarlaTekillestirir()
     {
@@ -1340,6 +1516,56 @@ public sealed class UcKKaynakTransferStokIadeKatalogTests
             Icerik.KonulanAdet = fizikselGelen;
             Icerik.EksikAdet = Math.Max(Icerik.TahsisMiktari - fizikselGelen, 0);
             Icerik.AktifGridSevkKarsilananMiktari = fizikselGelen;
+        }
+
+        /// <summary>
+        /// Aynı proje ve sandıkta ikinci bir satır: Grid Eksik Geldi, aktif parti erken sonuçlanmış (fiziksel gelen kadar),
+        /// kalan yeniden sevk borcu açık; toplu işlemlerin satır başına davranışını sınamak için.
+        /// </summary>
+        public (CekiSatiri Satir, SandikIcerik Icerik) EksikSatirEkle(int id, int icerikId, decimal istenen, decimal fizikselGelen)
+        {
+            var satir = new CekiSatiri
+            {
+                Id = id,
+                CekiId = Ceki.Id,
+                Ceki = Ceki,
+                SiraNo = 2,
+                BarkodNo = "BC-" + id,
+                Aciklama = "İKİNCİ MALZEME",
+                IstenenAdet = istenen,
+                BirimId = (int)Birim.Adet,
+                CekideGecenSandikNo = Sandik.SandikNo,
+                FiiliSandikNo = Sandik.SandikNo,
+                GridDurumuId = (int)GridDurum.EksikGeldi,
+                GridGelenAdet = fizikselGelen,
+                GridSevkDurumuId = (int)GridSevkDurum.YenidenSevkGerekli,
+                GridSevkMiktari = fizikselGelen,
+                GelenMiktar = fizikselGelen,
+                AktifGridSevkKarsilananMiktari = fizikselGelen,
+                AktifGridSevkPartisiErkenSonuclandirildiMi = true,
+                YenidenSevkGerekliAdet = istenen - fizikselGelen,
+                UcKDurumuId = (int)UcKDurum.EksikGeldi,
+                UcKKarsilamaTipiId = (int)UcKDurum.EksikGeldi
+            };
+            var icerik = new SandikIcerik
+            {
+                Id = icerikId,
+                CekiSatiriId = satir.Id,
+                CekiSatiri = satir,
+                SandikId = Sandik.Id,
+                Sandik = Sandik,
+                TahsisMiktari = istenen,
+                KonulanAdet = fizikselGelen,
+                EksikAdet = istenen - fizikselGelen,
+                AktifGridSevkKarsilananMiktari = fizikselGelen,
+                BirimId = (int)Birim.Adet
+            };
+            Ceki.CekiSatirlari.Add(satir);
+            satir.SandikIcerikleri.Add(icerik);
+            Sandik.SandikIcerikleri.Add(icerik);
+            Uow.Repo<CekiSatiri>().Rows.Add(satir);
+            Uow.Repo<SandikIcerik>().Rows.Add(icerik);
+            return (satir, icerik);
         }
 
         public StokKaydi StokEkle(string ad, decimal miktar)

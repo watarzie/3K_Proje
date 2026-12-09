@@ -36,7 +36,7 @@ public sealed class AmbalajOzelSandikFinansCommandHandler(
                 return Result<AmbalajBagimsizSandikDto>.Failure("Özel sandık bulunamadı.", 404);
             if (!await AmbalajYetkilendirmeYardimcisi.KaynakMudahalesineYetkiliMiAsync(kayit, roller, currentUser, token))
                 return Result<AmbalajBagimsizSandikDto>.Failure(
-                    "Kaynak modülden gelen kayda müdahale için Ambalaj Üretim Listesi yazma yetkisi gereklidir.", 403);
+                    "Kaynak modülden gelen kayda müdahale için Ambalaj Üretim sekmesi yazma yetkisi gereklidir.", 403);
 
             var hata = request.Aktar ? AktarimEngeli(kayit) : GeriAlmaEngeli(kayit);
             if (hata != null) return Result<AmbalajBagimsizSandikDto>.Failure(hata, 409);
@@ -44,19 +44,13 @@ public sealed class AmbalajOzelSandikFinansCommandHandler(
             var eski = AmbalajUretimYardimcilari.Snapshot(kayit);
             if (request.Aktar)
             {
-                kayit.UretimeAlindi = true;
-                kayit.UretimTarihi ??= TurkeyTime.Now;
-                // Girilen tarih finans kaleminin finans tarihidir; boşsa aktarım günü (üretim tarihi) kullanılır.
-                if (request.FinansTarihi.HasValue) kayit.FinansTarihi = request.FinansTarihi.Value.Date;
-                if (kayit.UretimDurumu == AmbalajUretimDurumu.Planlandi) kayit.UretimDurumu = AmbalajUretimDurumu.Uretimde;
+                // Üretim formuyla iç sandık aktarımı da aynı kuralı kullanır.
+                AmbalajOzelSandikAktarimi.AktarimAlanlariniUygula(kayit, request.FinansTarihi);
             }
             else
             {
-                kayit.UretimeAlindi = false;
-                kayit.UretimTarihi = null;
-                kayit.FinansTarihi = null;
-                kayit.UretimDurumu = AmbalajUretimDurumu.Planlandi;
-                kayit.TamamlanmaTarihi = null;
+                // Üretimi plana geri almayla (A7) aynı alan kuralı: özel sandıkta seçim de kalkar, tarihler temizlenir.
+                kayit.UretimiPlanaGeriAl();
             }
             kayit.UpdatedDate = TurkeyTime.Now;
             kayit.UpdatedBy = currentUser.IslemKullaniciId?.ToString();
@@ -72,13 +66,12 @@ public sealed class AmbalajOzelSandikFinansCommandHandler(
             var kaynak = kayit.KaynakKayitId.HasValue
                 ? await unitOfWork.GetRepository<Sandik>().GetByIdAsync(kayit.KaynakKayitId.Value)
                 : null;
-            var izin = await AmbalajYetkilendirmeYardimcisi.GorunumYetkileriniGetirAsync(roller, currentUser, token);
-            return Result<AmbalajBagimsizSandikDto>.Success(AmbalajAlanMaskesi.Maskele(
+            return Result<AmbalajBagimsizSandikDto>.Success(
                 AmbalajPlanlamaYardimcisi.BagimsizDtoOlustur(kayit, proje, ust, kaynak) with
                 {
                     OlusturmaTarihi = kayit.CreatedDate,
                     FinansaAktarimTarihi = kayit.UretimeAlindi ? TurkeyTime.Now : null
-                }, izin));
+                });
         }, cancellationToken);
 
     private static string? AktarimEngeli(AmbalajUretimKaydi kayit)

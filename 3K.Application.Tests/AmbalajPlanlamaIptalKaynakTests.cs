@@ -5,7 +5,6 @@ using _3K.Application.Features.AmbalajIslemleri.DTOs;
 using _3K.Application.Features.AmbalajIslemleri.Queries;
 using _3K.Core.Entities;
 using _3K.Core.Enums;
-using _3K.Core.Constants;
 using _3K.Core.Interfaces;
 using _3K.Core.Models;
 
@@ -87,18 +86,23 @@ public sealed class AmbalajPlanlamaIptalKaynakTests
         Assert.True(iptalManuel.IptalMi); Assert.Equal(0, f.Uow.SaveCount);
     }
 
+    /// <summary>
+    /// Durum görünürlüğü izni kalktı: iptal kayıt gösterilmez, aktif halefler (tamamlanan dahil) her durumda görünür ve
+    /// toplamlara girer.
+    /// </summary>
     [Fact]
-    public async Task AktifHalefinDurumIzniYoksa_IptalKayitVeyaPlansizTahminleGosterilmez()
+    public async Task IptalKayitGosterilmez_AktifHalefHerDurumdaGorunur()
     {
         var f = new Fixture(); f.Source(11); f.Source(12);
         f.Record(1, 11, iptal: true);
         f.Record(2, 11).UretimDurumu = AmbalajUretimDurumu.Tamamlandi;
         f.Record(3, 12).UretimDurumu = AmbalajUretimDurumu.Uretimde;
-        var ozet = await f.List(allowed: [2]); var plan = await f.Plan([2]);
+        var ozet = await f.List(); var plan = await f.Plan();
 
-        Assert.Equal(2m, ozet.FilteredSummary!.ToplamHacimM3);
-        Assert.Equal(2m, Assert.Single(ozet.Items).ProjeSandiklariHacimM3);
-        Assert.Equal(12, Assert.Single(plan.Kalemler).KaynakSandikId);
+        Assert.Equal(4m, ozet.FilteredSummary!.ToplamHacimM3);
+        Assert.Equal(4m, Assert.Single(ozet.Items).ProjeSandiklariHacimM3);
+        Assert.Equal(new int?[] { 11, 12 }, plan.Kalemler.Select(k => k.KaynakSandikId).Order().ToArray());
+        Assert.DoesNotContain(plan.Kalemler, k => k.Id == 1);
         Assert.Equal(0, f.Uow.SaveCount);
     }
 
@@ -108,7 +112,7 @@ public sealed class AmbalajPlanlamaIptalKaynakTests
         var f = new Fixture(); f.Source(11); f.Source(12);
         var iptal = f.Record(1, 11, iptal: true); var aktif = f.Record(2, 12);
         aktif.UretimeAlindi = true;
-        var result = await new AmbalajPlanKaydetCommandHandler(f.Uow, new OrtakUser(), OrtakRoller.TumIzinler(), new Sync(), new Finans(),
+        var result = await new AmbalajPlanKaydetCommandHandler(f.Uow, new OrtakUser(), new Sync(), new Finans(),
                 new AmbalajKritikIslemDenetimi(f.Uow, OrtakRoller.TumIzinler(), new OrtakUser()))
             .Handle(new() { ProjeId = 10, SeciliKaynakSandikIds = [12] }, default);
         Assert.True(result.IsSuccess, result.Error?.Message);
@@ -140,25 +144,15 @@ public sealed class AmbalajPlanlamaIptalKaynakTests
                 Boy = 2000, En = 1000, Yukseklik = 1200, HesaplananToplamM3 = 2m, CreatedDate = new(2026, 2, 1) };
             Uow.Repo<AmbalajUretimKaydi>().Rows.Add(row); return row;
         }
-        /// <summary>İzinli durum listesi verilmezse bütün durumlar görünür.</summary>
-        private static OrtakRoller Roller(int[]? izinliDurumlar) => izinliDurumlar == null
-            ? OrtakRoller.TumIzinler()
-            : OrtakRoller.Haric(new[]
-                {
-                    YetkiKodlari.Ambalaj.BekleyenGoruntule,
-                    YetkiKodlari.Ambalaj.UretimdeGoruntule,
-                    YetkiKodlari.Ambalaj.TamamlananGoruntule
-                }.Where((_, sira) => !izinliDurumlar.Contains(sira + 1)).ToArray());
-
-        public async Task<AmbalajPlanlamaProjeleriSayfasiDto> List(int group = 1, int[]? allowed = null)
+        public async Task<AmbalajPlanlamaProjeleriSayfasiDto> List(int group = 1)
         {
-            var result = await new GetAmbalajPlanlamaProjeleriQueryHandler(Uow, Roller(allowed), new OrtakUser())
+            var result = await new GetAmbalajPlanlamaProjeleriQueryHandler(Uow)
                 .Handle(new() { Grup = group }, default);
             Assert.True(result.IsSuccess, result.Error?.Message); return result.Value!;
         }
-        public async Task<AmbalajPlanlamaPlanDto> Plan(int[]? allowed = null)
+        public async Task<AmbalajPlanlamaPlanDto> Plan()
         {
-            var result = await new GetAmbalajPlanlamaPlanQueryHandler(Uow, Roller(allowed), new OrtakUser())
+            var result = await new GetAmbalajPlanlamaPlanQueryHandler(Uow)
                 .Handle(new() { ProjeId = 10 }, default);
             Assert.True(result.IsSuccess, result.Error?.Message); return result.Value!;
         }
