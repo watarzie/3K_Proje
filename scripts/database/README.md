@@ -10,6 +10,7 @@
 | `uygulandi/YYYY-AA/` | Canlıda çalışmış betikler, canlıya alındıkları aya göre. Silinmez; geçmiş ve testler için kalır. |
 | `geri-alma/` | Bir betiğin yedek ve geri alma eşleri; ana betikle aynı tarih önekini taşır (`20261112_01_Yedek.sql`). |
 | `kontrol/` | Salt okunur sorgular: `Betik_Durumu.sql` hangi betiğin bu veritabanında uygulandığını gösterir. `Tum_Projeler_Izni_Olmayan_Roller.sql` `proje-tum-projeler` (5277) R'si olmayan, yani yalnız müdürü oldukları projeleri gören rolleri ve bu rollerde hiçbir projenin müdürü olmadığı için hiçbir projeyi göremeyecek kullanıcı sayısını listeler (Y-21; 48 uygulandıktan sonra, yeni API'den önce ve rol yönetiminde 5277 değişince). Numaralı sıraya girmez, `Betik_Durumu.sql`'de listelenmez. |
+| `tek-seferlik/` | Belirli bir kaydı düzelten/silen tek seferlik veri betikleri (ör. `20261207_01_PA711_08_Proje_Silme.sql`: yanlış yüklenen PA711-08'i bütün kırılımlarıyla siler). Dağıtım sırasına girmez, `Betik_Durumu.sql`'de listelenmez; yıkıcıdır, onay ayarı ister, kendi kaydını `BetikKayitlari`'na yazar. Çalıştırma adımları betiğin başındadır. |
 | `roller/` | Veritabanı rolleri ve izinleri. Şema değiştirmez, numaralı sıraya girmez, `Betik_Durumu.sql`'de listelenmez (bkz. "Uygulama rolü"). |
 
 **Canlıya alım akışı:**
