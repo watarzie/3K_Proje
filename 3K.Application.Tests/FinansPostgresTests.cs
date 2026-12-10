@@ -171,7 +171,8 @@ public sealed class FinansPostgresTests
     /// <summary>
     /// Ambalaj → Finans → İş Takibi gerçek akışı (canlı PA600-25: Ambalaj 11,068 m³, Finans miktarı 11,07 m³): sandığın
     /// Ambalaj m³'ü Finans kaydına aynen aktarılır; aylık Ana ambalaj satırının miktarı bu m³'lerin yuvarlanmamış toplamıdır,
-    /// net ve KDV PO kalemleri gibi sandık başına hesaplanıp toplanır.
+    /// net ve KDV PO kalemleri gibi sandık başına hesaplanıp toplanır. Yeni kaydın neti görünen 3 basamaklı m³'le hesaplanır
+    /// (PA600-27, 10.12.2026); saklanan m³ 6 basamak kalır.
     /// </summary>
     [PostgresRaporFact, Trait("Category", "Postgres")]
     public async Task AnaAmbalaj_AmbalajM3uAylikMiktaraYuvarlanmadanGelir_NetSandikBasinaHesaplanir()
@@ -197,11 +198,47 @@ public sealed class FinansPostgresTests
 
             var kayitlar = await db.Set<FinansIsKaydi>().AsNoTracking().ToListAsync();
             Assert.Equal(3, kayitlar.Count);
-            Assert.All(kayitlar, x => Assert.Equal((0.553416m, 561m, 310.47m), (x.ToplamM3, x.BirimFiyatSnapshot, FinansTutarKurallari.IsNet(x))));
+            Assert.All(kayitlar, x => Assert.Equal((0.553416m, 561m, (short)3, 310.23m), (x.ToplamM3, x.BirimFiyatSnapshot, x.M3FiyatBasamagi, FinansTutarKurallari.IsNet(x))));
             var satir = Assert.Single((await finans.AylikOzet.AylikOzetSayfaliAsync(2026, 9, new(), Ct)).Items);
             Assert.Equal((FinansIsTuru.AnaAmbalaj, 3m, 1.660248m, 1.660248m), (satir.IsTuru, satir.SandikAdedi, satir.Miktar, satir.AhsapM3));
-            // 3 × Para(561 × 0,553416) = 931,41; yuvarlanmış miktarla 1,66 × 561 = 931,26 olurdu.
-            Assert.Equal((561m, 931.41m, 186.27m), (satir.BirimFiyat, satir.NetTutar, satir.KdvTutari));
+            // 3 × Para(561 × 0,553) = 930,69; yuvarlanmış toplam miktarla 1,66 × 561 = 931,26 olurdu.
+            Assert.Equal((561m, 930.69m, 186.15m), (satir.BirimFiyat, satir.NetTutar, satir.KdvTutari));
+        });
+    }
+
+    /// <summary>
+    /// <see cref="FinansSorgulari.IsNetIfadesi"/> PostgreSQL'de C# kuralıyla (<see cref="FinansTutarKurallari.IsNet"/>) aynı:
+    /// m³ kaydın basamağına (3 yeni, 6 eski) yarımları sıfırdan uzağa yuvarlanır; malzemeli dalda kontra ve ahşap m³ ayrı
+    /// yuvarlanır. Derlenen ifade bankacı yuvarlaması yaptığı için yarım değerler yalnız gerçek PostgreSQL'de sınanır.
+    /// </summary>
+    [PostgresRaporFact, Trait("Category", "Postgres")]
+    public async Task IsNetIfadesi_M3BasamagiVeYarimDegerde_KuralIleAyni()
+    {
+        await InDatabase(async options =>
+        {
+            await using var db = new AppDbContext(options);
+            FinansIsKaydi M3(decimal m3, decimal fiyat, short basamak, decimal? ahsapM3 = null, decimal? kontraM3 = null, decimal? ahsapFiyat = null)
+            {
+                var w = Work($"m3 {m3} / {basamak}", fiyat);
+                w.FiyatlandirmaBirimiSnapshot = FinansFiyatlandirmaBirimi.Metrekup;
+                (w.BirimM3, w.ToplamM3, w.M3FiyatBasamagi) = (m3, m3, basamak);
+                (w.AhsapM3, w.KontraM3, w.AhsapBirimFiyatSnapshot) = (ahsapM3, kontraM3, ahsapFiyat);
+                return w;
+            }
+            var kayitlar = new[]
+            {
+                M3(11.0812m, 561m, 3), M3(11.0812m, 561m, 6), M3(1.0005m, 100m, 3), M3(1.0005m, 100m, 6),
+                M3(1.6789m, 300m, 3, 0.4444m, 1.2345m, 150m), M3(1.6789m, 300m, 6, 0.4444m, 1.2345m, 150m),
+                // Kontra elle girilmemiş: 1,6789 − 0,4445 = 1,2344 → 1,234; ahşap 0,4445 → 0,445.
+                M3(1.6789m, 300m, 3, 0.4445m, null, 150m)
+            };
+            db.AddRange(kayitlar);
+            await db.SaveChangesAsync();
+
+            var sqlNetler = await db.Set<FinansIsKaydi>().AsNoTracking().OrderBy(x => x.Id).Select(FinansSorgulari.IsNetIfadesi).ToListAsync();
+
+            Assert.Equal([6216.44m, 6216.55m, 100.10m, 100.05m, 437.10m, 437.01m, 436.95m], sqlNetler);
+            Assert.Equal(kayitlar.Select(FinansTutarKurallari.IsNet), sqlNetler);
         });
     }
 

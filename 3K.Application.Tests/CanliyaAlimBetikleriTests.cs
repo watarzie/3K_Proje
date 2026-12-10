@@ -25,7 +25,7 @@ namespace _3K.Application.Tests;
 /// 46 <c>bekleyen/20261204_02_Sandik_Malzeme_Kullanimi.sql</c>, 47 <c>bekleyen/20261204_03_UcK_Saha_Gorunumu_Yetkisi.sql</c>,
 /// 48 <c>bekleyen/20261205_01_Proje_Mudurleri.sql</c>, 49 <c>bekleyen/20261206_01_Sandik_Kalite_Kontrol_Maddeleri.sql</c>,
 /// 50 <c>bekleyen/20261206_02_Sandik_Kalite_Sonucu_Gunluk_Takip.sql</c>, 51 <c>bekleyen/20261208_01_Ambalaj_Sekme_Yetkisine_Gecis.sql</c>,
-/// 52 <c>bekleyen/20261208_02_Grid_Sandik_Kalite_Onayi_Yetkisi.sql</c>)
+/// 52 <c>bekleyen/20261208_02_Grid_Sandik_Kalite_Onayi_Yetkisi.sql</c>, 53 <c>bekleyen/20261210_01_Finans_M3_Fiyat_Basamagi.sql</c>)
 /// önceki sürümün şemasında çalıştırılır. Sonuç şeması EF modeliyle
 /// aynıdır (kolon, kısıt, ON DELETE kuralı, indeks). Betiklerin tekrarı hiçbir şeyi değiştirmez: var olan taşıma izi ve
 /// verilmiş izinler korunur. Salt okunur durum sorgusu (<c>kontrol/Betik_Durumu.sql</c>) klasördeki her betiği listeler
@@ -102,6 +102,9 @@ public sealed class CanliyaAlimBetikleriTests
     /// <summary>52: Grid'den sandık kalite onayı işlem izni (5286, kök düzeyde, rotasız); şema değişikliği yok.</summary>
     private const string GridKaliteOnayiBetigi = "20261208_02_Grid_Sandik_Kalite_Onayi_Yetkisi";
 
+    /// <summary>53: Finans m³ tutar basamağı (FinansIsKayitlari.M3FiyatBasamagi; aktif PO'lu kayıt 6, diğerleri 3).</summary>
+    private const string M3FiyatBasamagiBetigi = "20261210_01_Finans_M3_Fiyat_Basamagi";
+
     /// <summary>51'in eklediği Ambalaj düğümleri: Id, kod, etiket, sıra.</summary>
     private static readonly (int Id, string Kod, string LabelKey, int Sira)[] AmbalajSekmeDugumleri =
     [
@@ -112,7 +115,7 @@ public sealed class CanliyaAlimBetikleriTests
         (5285, YetkiKodlari.Ambalaj.KritikIslem, "MENU.AMBALAJ_KRITIK_ISLEM", 5)
     ];
 
-    /// <summary>Canlıda çalıştırma sırası (scripts/database/README.md, sıra 22–29, 34, 30–33, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51 ve 52).</summary>
+    /// <summary>Canlıda çalıştırma sırası (scripts/database/README.md, sıra 22–29, 34, 30–33, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52 ve 53).</summary>
     private static readonly string[] Betikler =
         [.. new[]
         {
@@ -127,7 +130,7 @@ public sealed class CanliyaAlimBetikleriTests
         $"bekleyen/{GridIrsaliyeBetigi}.sql", $"bekleyen/{SandikKaliteOnayiBetigi}.sql", $"bekleyen/{GridIrsaliyeSahadanBetigi}.sql",
         $"bekleyen/{GridSandikKapatBetigi}.sql", $"bekleyen/{SandikMalzemeBetigi}.sql", $"bekleyen/{UcKSahaBetigi}.sql",
         $"bekleyen/{ProjeMudurleriBetigi}.sql", $"bekleyen/{KaliteKontrolMaddeleriBetigi}.sql", $"bekleyen/{KaliteSonucuBetigi}.sql",
-        $"bekleyen/{AmbalajSekmeBetigi}.sql", $"bekleyen/{GridKaliteOnayiBetigi}.sql"];
+        $"bekleyen/{AmbalajSekmeBetigi}.sql", $"bekleyen/{GridKaliteOnayiBetigi}.sql", $"bekleyen/{M3FiyatBasamagiBetigi}.sql"];
 
     /// <summary>Kayıt bloğu taşıyan betikler, ad sırasıyla (kayıt tablosu da ada göre okunur).</summary>
     private static readonly string[] KayitYazanlar =
@@ -135,7 +138,7 @@ public sealed class CanliyaAlimBetikleriTests
             .Append(IcSandikTipiBetigi).Append(OzelIsAgirlikBetigi).Append(AracSoforBetigi).Append(GridSeferleriBetigi).Append(GridIrsaliyeBetigi).Append(SandikKaliteOnayiBetigi)
             .Append(GridIrsaliyeSahadanBetigi).Append(GridSandikKapatBetigi).Append(SandikMalzemeBetigi).Append(UcKSahaBetigi)
             .Append(ProjeMudurleriBetigi).Append(KaliteKontrolMaddeleriBetigi).Append(KaliteSonucuBetigi).Append(AmbalajSekmeBetigi)
-            .Append(GridKaliteOnayiBetigi).Order(StringComparer.Ordinal)];
+            .Append(GridKaliteOnayiBetigi).Append(M3FiyatBasamagiBetigi).Order(StringComparer.Ordinal)];
 
     private static bool KayitYazar(string betik) => KayitYazanlar.Contains(betik);
 
@@ -201,6 +204,7 @@ public sealed class CanliyaAlimBetikleriTests
         DROP TABLE "LookupYukTurleri";
         ALTER TABLE "AmbalajIcSandikSablonlari" DROP COLUMN "Aktif";
         ALTER TABLE "FinansIsKayitlari" DROP COLUMN "NetKg", DROP COLUMN "GrossKg";
+        ALTER TABLE "FinansIsKayitlari" DROP COLUMN "M3FiyatBasamagi";
         DROP TABLE "GridIrsaliyeEkleri";
         DROP TABLE "GridSevkKayitlari";
         DROP TABLE "GridSeferleri";
@@ -275,7 +279,7 @@ public sealed class CanliyaAlimBetikleriTests
                 await CalistirAsync(db, betik);
 
             Assert.All(await BetikDurumuAsync(db), x => Assert.Equal("uygulanmış", x.Value));
-            // Betik kaydı: 30–52 kendi satırını yazar (kaynak "kayıt"); kayıt bloğundan önceki 22–29 izden tanınır.
+            // Betik kaydı: 30–53 kendi satırını yazar (kaynak "kayıt"); kayıt bloğundan önceki 22–29 izden tanınır.
             var kayitlar = await BetikKayitlariAsync(db);
             Assert.Equal(KayitYazanlar, kayitlar.Keys);
             Assert.All(await BetikKaynagiAsync(db), x => Assert.Equal(KayitYazar(x.Key) ? "kayıt" : "iz", x.Value));
@@ -806,6 +810,92 @@ public sealed class CanliyaAlimBetikleriTests
             Assert.Equal([(SistemRolleri.AdminId, (int)YetkiTipi.W)], await IzinlerAsync(db, YetkiKodlari.Sandik.GridSandikKaliteOnayi));
             Assert.Equal(1, await db.MenuTanimlari.CountAsync(m => m.Kod == YetkiKodlari.Sandik.GridSandikKaliteOnayi));
             Assert.Equal(dugum.Sira, (await db.MenuTanimlari.AsNoTracking().SingleAsync(m => m.Id == 5286)).Sira);
+            Assert.Equal(kayitlar, await BetikKayitlariAsync(db));
+        });
+    }
+
+    /// <summary>
+    /// 53: kolonun eklendiği çalıştırmada aktif (iptal edilmemiş) PO kalemi olan kayıt eski kuralda (6), PO'suz ya da
+    /// yalnız iptal edilmiş PO'lu kayıt yeni kuralda (3) kalır; kolon varsayılanı 3'tür ve 3/6 dışı değer reddedilir.
+    /// Tekrar çalıştırma veriyi yeniden yazmaz: sonradan yeni kuralla PO açılan kayıt 6'ya çevrilmez, kayıt çoğalmaz.
+    /// </summary>
+    [PostgresRaporFact, Trait("Category", "Postgres")]
+    public async Task Postgres_Betik53_AktifPoluKayitEskiKuraldaKalirTekrardaVeriDegismez()
+    {
+        await FinansPostgresTests.InDatabase(async options =>
+        {
+            await using var db = new AppDbContext(options);
+            await db.Database.OpenConnectionAsync();
+            FinansIsKaydi Kayit(string ad) => new()
+            {
+                IsAdi = ad, ProjeNo = "PA600-27", Musteri = "QA", IsTuru = FinansIsTuru.AnaAmbalaj, KaynakTuru = "Manuel",
+                KaynakAktif = true, Adet = 1, Birim = "m³", BirimM3 = 11.0812m, ToplamM3 = 11.0812m,
+                FiyatlandirmaBirimiSnapshot = FinansFiyatlandirmaBirimi.Metrekup, BirimFiyatSnapshot = 561m, ParaBirimiSnapshot = "EUR",
+                KdvOraniSnapshot = 20, UretimTarihi = new(2026, 12, 1), FinansTarihi = new(2026, 12, 1), FinansDonemi = new(2026, 12, 1),
+                KayitTarihi = new(2026, 12, 1)
+            };
+            FinansSiparis Po(string no, bool iptal, params FinansIsKaydi[] isler)
+            {
+                var po = new FinansSiparis { KayitNo = $"SIP-{no}", PoNumarasi = no, SiparisTarihi = new(2026, 12, 2), ParaBirimi = "EUR", IptalEdildi = iptal };
+                foreach (var isKaydi in isler)
+                    po.Kalemler.Add(new FinansSiparisKalemi
+                    {
+                        FinansIsKaydi = isKaydi, Adet = 1, M3 = 11.0812m, FiyatlandirmaBirimiSnapshot = FinansFiyatlandirmaBirimi.Metrekup,
+                        BirimFiyatSnapshot = 561m, ParaBirimiSnapshot = "EUR", KdvOraniSnapshot = 20,
+                        NetTutarSnapshot = 6216.55m, KdvTutariSnapshot = 1243.31m, ToplamTutarSnapshot = 7459.86m
+                    });
+                return po;
+            }
+            var posuz = Kayit("PO'suz");
+            var aktifPolu = Kayit("Aktif PO'lu");
+            var iptalPolu = Kayit("Yalnız iptal PO'lu");
+            var ikisi = Kayit("İptal ve aktif PO'lu");
+            db.AddRange(Po("PO-AKTIF", false, aktifPolu, ikisi), Po("PO-IPTAL", true, iptalPolu, ikisi));
+            db.Add(posuz);
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+            // Önceki sürüm: kolon yok.
+            await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "FinansIsKayitlari" DROP COLUMN "M3FiyatBasamagi" """);
+            Assert.Equal("UYGULANMAMIŞ", (await BetikDurumuAsync(db))[M3FiyatBasamagiBetigi]);
+
+            var betik = $"bekleyen/{M3FiyatBasamagiBetigi}.sql";
+            // Betiğin başındaki yorumdaki salt okunur önizleme: 2 kayıt eski kuralda kalır, 2 kayıt yeni kurala geçer ve ikisinin
+            // de neti 6.216,55'ten 6.216,44'e iner (toplam −0,22); onayı düşecek kayıt yok.
+            var metin = await File.ReadAllTextAsync(Betik(betik));
+            var onizlemeBasi = metin.IndexOf("/*", StringComparison.Ordinal) + 2;
+            await using (var onizleme = db.Database.GetDbConnection().CreateCommand())
+            {
+                onizleme.CommandText = metin[onizlemeBasi..metin.IndexOf("*/", onizlemeBasi, StringComparison.Ordinal)];
+                await using var okuyucu = await onizleme.ExecuteReaderAsync();
+                Assert.True(await okuyucu.ReadAsync());
+                Assert.Equal(("EUR", 2L, 2L, 2L, -0.22m, 0L), (okuyucu.GetString(0), okuyucu.GetInt64(1), okuyucu.GetInt64(2),
+                    okuyucu.GetInt64(3), okuyucu.GetDecimal(4), okuyucu.GetInt64(5)));
+                Assert.False(await okuyucu.ReadAsync());
+            }
+            await CalistirAsync(db, betik);
+
+            async Task<short[]> Basamaklar() => await db.Set<FinansIsKaydi>().AsNoTracking()
+                .Where(x => new[] { posuz.Id, aktifPolu.Id, iptalPolu.Id, ikisi.Id }.Contains(x.Id))
+                .OrderBy(x => x.Id == posuz.Id ? 0 : x.Id == aktifPolu.Id ? 1 : x.Id == iptalPolu.Id ? 2 : 3)
+                .Select(x => x.M3FiyatBasamagi).ToArrayAsync();
+            Assert.Equal(new short[] { 3, 6, 3, 6 }, await Basamaklar());
+            Assert.Equal("uygulanmış", (await BetikDurumuAsync(db))[M3FiyatBasamagiBetigi]);
+
+            // Kolon varsayılanı 3; 3/6 dışı değer kısıtla reddedilir.
+            Assert.Equal("3", await db.Database.SqlQueryRaw<string>("""
+                SELECT column_default AS "Value" FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'FinansIsKayitlari' AND column_name = 'M3FiyatBasamagi'
+                """).SingleAsync());
+            await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlRawAsync(
+                """UPDATE "FinansIsKayitlari" SET "M3FiyatBasamagi" = 4 WHERE "Id" = {0}""", posuz.Id));
+
+            // Tekrar: PO'suz kayda yeni kuralla PO açılır (aktif PO'lu olur); basamağı 3 kalır, kayıt çoğalmaz.
+            db.Add(Po("PO-YENI", false, await db.Set<FinansIsKaydi>().SingleAsync(x => x.Id == posuz.Id)));
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+            var kayitlar = await BetikKayitlariAsync(db);
+            await CalistirAsync(db, betik);
+            Assert.Equal(new short[] { 3, 6, 3, 6 }, await Basamaklar());
             Assert.Equal(kayitlar, await BetikKayitlariAsync(db));
         });
     }

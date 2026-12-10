@@ -56,6 +56,7 @@ internal static class FinansModelEslemeleri
             Birim = entity.Birim,
             BirimM3 = entity.BirimM3,
             ToplamM3 = entity.ToplamM3,
+            M3FiyatBasamagi = entity.M3FiyatBasamagi,
             AhsapM3 = hacim.Ahsap,
             KontraM3 = hacim.Kontra,
             HacimManuel = entity.HacimManuel,

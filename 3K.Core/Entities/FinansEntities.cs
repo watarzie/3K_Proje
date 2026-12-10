@@ -89,6 +89,13 @@ namespace _3K.Core.Entities
         public string Birim { get; set; } = "Adet";
         public decimal BirimM3 { get; set; }
         public decimal ToplamM3 { get; set; }
+        /// <summary>
+        /// m³ fiyatlandırmasında tutar çarpımına giren m³'ün ondalık basamağı (<see cref="Models.FinansTutarKurallari.FiyatM3"/>).
+        /// 3: ekranda görünen 3 basamaklı m³ (10.12.2026'dan beri her yeni kayıt); 6: saklanan m³'ün tamamı (aktif PO'su
+        /// olan eski kayıtlar, neti PO'da sabitlendiği için; 20261210_01 betiği). Saklanan m³ değişmez; kayıt
+        /// güncellenirken basamak değişmez.
+        /// </summary>
+        public short M3FiyatBasamagi { get; set; } = Models.FinansTutarKurallari.YeniM3FiyatBasamagi;
         public int? FinansUrunId { get; set; }
         public FinansFiyatlandirmaBirimi FiyatlandirmaBirimiSnapshot { get; set; }
         public decimal BirimFiyatSnapshot { get; set; }

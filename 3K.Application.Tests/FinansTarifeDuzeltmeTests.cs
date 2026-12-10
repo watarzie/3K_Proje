@@ -101,6 +101,26 @@ public sealed class FinansTarifeDuzeltmeTests
         Assert.Equal(33.34m, FinansTarifeDuzeltmeKurali.YeniNet(adetli, 11.1133m));
     }
 
+    /// <summary>Düzeltilen neti iş bedeliyle aynı m³ yuvarlaması verir: yeni kayıt görünen 3 basamaklı m³'le (PA600-27).</summary>
+    [Theory]
+    [InlineData(3, 6216.44, 459.30)]
+    [InlineData(6, 6216.55, 459.23)]
+    public void Yeni_net_kaydin_m3_basamagini_kullanir(short basamak, decimal tekTarife, decimal malzemeli)
+    {
+        var kalem = Kalem();
+        kalem.ToplamM3 = 11.0812m;
+        kalem.M3FiyatBasamagi = basamak;
+        Assert.Equal(tekTarife, FinansTarifeDuzeltmeKurali.YeniNet(kalem, 561m));
+
+        // Kontra 1,2345 m³ × 300 (düzeltilen sürüm 12) + ahşap 0,4444 m³ × 200; basamak 3'te 1,235 ve 0,444.
+        var malzemeliKalem = MalzemeliKalem();
+        malzemeliKalem.ToplamM3 = 1.6789m;
+        malzemeliKalem.AhsapM3 = 0.4444m;
+        malzemeliKalem.KontraM3 = 1.2345m;
+        malzemeliKalem.M3FiyatBasamagi = basamak;
+        Assert.Equal(malzemeli, FinansTarifeDuzeltmeKurali.YeniNet(malzemeliKalem, 300m, 12));
+    }
+
     [Fact]
     public void Negatif_fiyat_aralik_disi_kdv_ve_ayni_deger_reddedilir_yalniz_kdv_duzeltmesi_gecerlidir()
     {

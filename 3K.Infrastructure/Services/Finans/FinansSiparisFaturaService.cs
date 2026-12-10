@@ -442,9 +442,14 @@ internal sealed class FinansSiparisFaturaService(
             activeLines.Count > 0,
             "Sipariş");
         var pricingQuantity = FinansTutarKurallari.FiyatlandirmaMiktari(pricingUnit, distribution.Adet, distribution.M3);
+        // m³ dağıtımı işin m³ basamağıyla fiyatlanır; kalan m³'ün tamamı kalan neti alır (IsNet ile aynı kural).
         var requestedNet = requested.NetTutar ?? (work.AhsapBirimFiyatSnapshot.HasValue
             ? MalzemeliSiparisNet(work, activeLines, distribution.M3)
-            : FinansTutarKurallari.Hesapla(pricingQuantity, unitPrice, vat).Net);
+            : pricingUnit == FinansFiyatlandirmaBirimi.Metrekup
+                ? FinansTutarKurallari.M3DagitimNeti(unitPrice, distribution.M3, work.M3FiyatBasamagi,
+                    work.ToplamM3 - activeLines.Sum(x => x.M3),
+                    FinansTutarKurallari.IsNet(work) - activeLines.Sum(x => x.NetTutarSnapshot))
+                : FinansTutarKurallari.Hesapla(pricingQuantity, unitPrice, vat).Net);
         FinansTutarKurallari.Kapasite(requestedNet, activeLines.Sum(x => x.NetTutarSnapshot), FinansTutarKurallari.IsNet(work), "Sipariş");
         if (existing is not null)
         {
@@ -767,7 +772,12 @@ internal sealed class FinansSiparisFaturaService(
                 activeInvoiceLines.Count > 0,
                 "Fatura");
             var pricingQuantity = FinansTutarKurallari.FiyatlandirmaMiktari(line.FiyatlandirmaBirimiSnapshot, distribution.Adet, distribution.M3);
-            var requestedNet = requested.NetTutar ?? FinansTutarKurallari.Hesapla(pricingQuantity, line.BirimFiyatSnapshot, line.KdvOraniSnapshot).Net;
+            // m³ faturası PO kalemindeki işin m³ basamağıyla fiyatlanır; kalan m³'ün tamamı PO kaleminin kalan netini alır.
+            var requestedNet = requested.NetTutar ?? (line.FiyatlandirmaBirimiSnapshot == FinansFiyatlandirmaBirimi.Metrekup
+                ? FinansTutarKurallari.M3DagitimNeti(line.BirimFiyatSnapshot, distribution.M3, line.FinansIsKaydi.M3FiyatBasamagi,
+                    line.M3 - activeInvoiceLines.Sum(x => x.M3),
+                    line.NetTutarSnapshot - activeInvoiceLines.Sum(x => x.NetTutarSnapshot))
+                : FinansTutarKurallari.Hesapla(pricingQuantity, line.BirimFiyatSnapshot, line.KdvOraniSnapshot).Net);
             FinansTutarKurallari.Kapasite(requestedNet, activeInvoiceLines.Sum(x => x.NetTutarSnapshot), line.NetTutarSnapshot, "Fatura");
             var money = FinansTutarKurallari.FaturaKalemiTutari(requestedNet, line.KdvOraniSnapshot, line.NetTutarSnapshot,
                 line.KdvTutariSnapshot, activeInvoiceLines.Sum(x => x.NetTutarSnapshot), activeInvoiceLines.Sum(x => x.KdvTutariSnapshot));

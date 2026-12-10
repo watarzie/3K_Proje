@@ -893,7 +893,8 @@ public sealed class FinansModuluTests
     /// <summary>
     /// Ana ambalaj satırının miktarı sandık m³'lerinin yuvarlanmamış toplamıdır (Ambalaj listesi ve "Ahşap m³" ile aynı);
     /// net ve KDV, PO kalemleri gibi sandık başına hesaplanıp toplanır. Miktar ikiye yuvarlanınca satır 1,66 m³ gösterip
-    /// 1,660248 m³'ün netini taşıyordu (canlı PA600-25: 11,07 m³ ↔ Ambalaj 11,068 m³).
+    /// 1,660248 m³'ün netini taşıyordu (canlı PA600-25: 11,07 m³ ↔ Ambalaj 11,068 m³). Sandığın neti görünen 3 basamaklı
+    /// m³'le hesaplanır (PA600-27, 10.12.2026): yuvarlama sandık başınadır, toplam m³ yuvarlanıp çarpılmaz.
     /// </summary>
     [Fact]
     public void Aylik_ana_ambalaj_miktari_sandik_m3_toplamidir_yuvarlanmaz_net_sandik_basina_hesaplanir()
@@ -912,14 +913,14 @@ public sealed class FinansModuluTests
             sandik.SiparisKalemleri.Add(new FinansSiparisKalemi
             {
                 FinansSiparis = siparis, FinansIsKaydi = sandik, M3 = sandik.ToplamM3,
-                FiyatlandirmaBirimiSnapshot = FinansFiyatlandirmaBirimi.Metrekup, NetTutarSnapshot = 310.47m
+                FiyatlandirmaBirimiSnapshot = FinansFiyatlandirmaBirimi.Metrekup, NetTutarSnapshot = 310.23m
             });
 
         var satir = Assert.Single(FinansAylikOzetService.AylikModelleriOlustur(sandiklar, new Dictionary<int, string>()));
 
         Assert.Equal((1.660248m, 1.660248m, 1.106832m), (satir.Miktar, satir.AhsapM3, satir.SiparisMiktari));
-        // 3 × Para(561 × 0,553416 = 310,466376) = 931,41; yuvarlanmış miktarla 1,66 × 561 = 931,26 olurdu.
-        Assert.Equal((931.41m, 186.27m, 1117.68m), (satir.NetTutar, satir.KdvTutari, satir.ToplamTutar));
+        // 3 × Para(561 × 0,553) = 3 × 310,23 = 930,69; yuvarlanmış toplam miktarla 1,66 × 561 = 931,26 olurdu.
+        Assert.Equal((930.69m, 186.15m, 1116.84m), (satir.NetTutar, satir.KdvTutari, satir.ToplamTutar));
     }
 
     [PostgresRaporFact, Trait("Category", "Postgres")]

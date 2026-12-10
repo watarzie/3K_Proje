@@ -53,8 +53,8 @@ public static class FinansTarifeDuzeltmeKurali
     public static decimal YeniNet(FinansIsKaydi kalem, decimal yeniBirimFiyat, int? surumId = null)
     {
         if (!kalem.AhsapBirimFiyatSnapshot.HasValue)
-            return FinansTutarKurallari.Para(yeniBirimFiyat *
-                FinansTutarKurallari.FiyatlandirmaMiktari(kalem.FiyatlandirmaBirimiSnapshot, kalem.Adet, kalem.ToplamM3));
+            return FinansTutarKurallari.Para(yeniBirimFiyat * FinansTutarKurallari.FiyatlandirmaMiktari(
+                kalem.FiyatlandirmaBirimiSnapshot, kalem.Adet, FinansTutarKurallari.FiyatM3(kalem.ToplamM3, kalem.M3FiyatBasamagi)));
         var kontra = surumId is null || kalem.TarifeIdSnapshot == surumId ? yeniBirimFiyat : kalem.BirimFiyatSnapshot;
         var ahsap = surumId is not null && kalem.AhsapTarifeIdSnapshot == surumId ? yeniBirimFiyat : kalem.AhsapBirimFiyatSnapshot.Value;
         return FinansTutarKurallari.MalzemeliNet(kalem, kontra, ahsap);

@@ -8,6 +8,65 @@ koşum sayıları tarihsel kayıttır; depo dışında yönetilen 02–04 SQL'le
 bugünkü halini veya canlıda elle uygulanmasını doğrulamaz. Bu geçiş için
 ayrı staging provası ve DBA doğrulaması gerekir.
 
+<a id="finans-m3-fiyat-basamagi"></a>
+
+## Finans m³ tutarı görünen 3 basamaklı m³ ile (betik 53) — 10 Aralık 2026
+
+Bu değişiklik henüz commit edilmedi. Ön yüz ayrı depoda aynı işte güncellendi, o değişiklik de commit edilmedi. Şema betiği: `scripts/database/bekleyen/20261210_01_Finans_M3_Fiyat_Basamagi.sql` (README sıra 53). Finans tarifesi bu kataloğun kapsamı dışında olduğu için kural kodu verilmedi. Katalogda yalnız Y-17'ye (PO öncesi onayın düşmesi) not eklendi.
+
+**Davranış.** Kullanıcı kararı (10.12.2026, canlı PA600-27). Saklanan m³ 11,081200, ekranda 11,081 ve fiyat 561'di. Sistem 6.216,55 hesaplıyordu, kullanıcı 6.216,44 bekliyordu.
+- **Net formülü.** m³ ile fiyatlanan iş kaydının neti `Para(fiyat × FiyatM3(m³, basamak))` ile hesaplanır (`FinansTutarKurallari.FiyatM3`). m³ kaydın basamağına yuvarlanır, yarımlar sıfırdan uzağa gider (`MidpointRounding.AwayFromZero`). Yuvarlama sandık (iş kaydı) başına ve yalnız tutar çarpımında yapılır; toplam m³ yuvarlanıp çarpılmaz. Saklanan m³ 6 basamak kalır, Ambalaj ile Finans'ta aynıdır.
+- **Malzemeli kayıt.** Malzemeli (kontrplak) kayıtta kontra ve ahşap m³ ayrı ayrı yuvarlanır (`MalzemeliNet`). Kontra elle girilmediyse toplam − ahşap farkı yuvarlanır.
+- **Basamak.** `FinansIsKaydi.M3FiyatBasamagi` (smallint, yalnız 3 ya da 6, `CK_FinansIsKayitlari_M3FiyatBasamagi`):
+  - 3 (`YeniM3FiyatBasamagi`, yeni kural): her yeni kayıt (kolon ve uygulama varsayılanı) ile betiğin kolonu eklediği çalıştırmada aktif (iptal edilmemiş) PO kalemi olmayan kayıtlar.
+  - 6 (`EskiM3FiyatBasamagi`, eski kural): o anda aktif PO kalemi olan kayıtlar. Neti PO'da sabitlendiği için kuruş farkıyla "Kısmi Sipariş"e düşmesin diye tam m³ ile kalır.
+  - Basamak kayıt güncellenirken değişmez. PO'su sonradan iptal edilen eski kayıt 6'da kalır.
+- **SQL ve tarife düzeltme.** SQL ikizi `FinansSorgulari.IsNetIfadesi` aynı yuvarlamayı kaydın sütunuyla yapar (PostgreSQL `round` yarımı sıfırdan uzağa yuvarlar). Tarife düzeltmenin yeni neti (`FinansTarifeDuzeltmeKurali.YeniNet`) de kaydın basamağını kullanır.
+- **PO ve fatura dağıtımı.** m³ ile PO kalemi ve m³ ile fatura kalemi `FinansTutarKurallari.M3DagitimNeti` ile fiyatlanır (`FinansSiparisFaturaService`; PO'da işin, faturada PO kalemindeki işin basamağıyla). Kısmi m³ `Para(birim fiyat × FiyatM3(m³, basamak))` olur. Kalan m³'ün tamamı, tolerans 0,000001 (`FinansMiktarKurallari.Tolerance`) içinde, kalan neti birebir alır. Böylece tam m³ dağıtımı kapasiteyi aşıp 409 almaz ve iş "Kısmi Sipariş"te kalmaz. Malzemeli işin kısmi PO'su eskisi gibi iş netinin m³ oranıyla (`MalzemeliSiparisNet`) hesaplanır; iş neti artık yuvarlanmış m³'ten gelir.
+- **Ön yüz.** Tutar önizlemeleri aynı yuvarlamayı yapar (`features/finans-yonetimi/ortak/finans-hacim.ts`: `finansM3FiyatBasamagi`, `finansM3Yuvarla`, `finansM3Neti`):
+  - Kayıt detayındaki hacim önizlemesi kaydın `m3FiyatBasamagi` alanını kullanır; alan gelmezse 3 kullanılır.
+  - Münferit iş formu yeni kayıt olduğu için 3 kullanır.
+  - DTO'ya `FinansIsKaydiModel.M3FiyatBasamagi` / `m3FiyatBasamagi` eklendi.
+- **Y-17 etkisi.** Onaylı ama PO'suz m³ kaleminin neti betik 53 ile kuruş farkıyla değişirse PO öncesi onayı düşer (onay geçerliliği `PoOnayNetTutar == IsNet`). Betiğin başındaki salt okunur önizleme sorgusu bu kalemleri `po_onayi_dusecek` olarak sayar.
+
+**Testler.**
+- [FinansTutarKurallariTests](../../3K.Application.Tests/FinansTutarKurallariTests.cs) (yeni, veritabanısız):
+  - `M3_is_bedeli_kaydin_basamagina_yuvarlanan_m3_ile_hesaplanir`: 11,0812 m³ × 561 için basamak 3'te 6.216,44, basamak 6'da 6.216,55.
+  - `Yarim_m3_is_bedelinde_sifirdan_uzaga_yuvarlanir`: 1,0005 m³ × 100 için 100,10 ve 100,05.
+  - `Malzemeli_net_kontra_ve_ahsap_m3_u_ayri_ayri_yuvarlar`: elle kontra girilmiş ve girilmemiş iki durum.
+  - `M3_dagitim_neti_kalan_m3_un_tamaminda_kalan_neti_verir`: kısmi dağıtım, kalanın tamamı ve kalandan tolerans içinde eksik gelen m³.
+  - `Fiyat_m3_u_yarimlari_sifirdan_uzaga_yuvarlar`.
+  - `Yeni_kayit_m3_u_uc_basamakla_fiyatlar`.
+- [FinansTarifeDuzeltmeTests](../../3K.Application.Tests/FinansTarifeDuzeltmeTests.cs) `Yeni_net_kaydin_m3_basamagini_kullanir` (yeni): tek tarifeli ve malzemeli kalem, basamak 3 ve 6.
+- [FinansModuluTests](../../3K.Application.Tests/FinansModuluTests.cs) `Aylik_ana_ambalaj_miktari_sandik_m3_toplamidir_yuvarlanmaz_net_sandik_basina_hesaplanir` (beklenti güncellendi): 3 × Para(561 × 0,553) = 930,69 (eskiden 931,41).
+- PostgreSQL (`[PostgresRaporFact]`):
+  - [FinansPostgresTests](../../3K.Application.Tests/FinansPostgresTests.cs) `IsNetIfadesi_M3BasamagiVeYarimDegerde_KuralIleAyni` (yeni): SQL ifadesi C# kuralıyla basamak 3/6, yarım değer ve malzemeli dalda aynıdır. Derlenen ifade bankacı yuvarlaması yaptığı için bu yalnız gerçek PostgreSQL'de sınanır.
+  - [FinansPostgresTests](../../3K.Application.Tests/FinansPostgresTests.cs) `AnaAmbalaj_AmbalajM3uAylikMiktaraYuvarlanmadanGelir_NetSandikBasinaHesaplanir` (beklenti güncellendi): yeni kaydın basamağı 3, neti 310,23, aylık net 930,69.
+  - [FinansPoAkisPostgresTests](../../3K.Application.Tests/FinansPoAkisPostgresTests.cs) `M3_po_ve_fatura_gorunen_m3_le_fiyatlanir_kalan_m3_kalan_neti_kapatir` (yeni): kısmi m³ PO ve fatura görünen m³'le fiyatlanır, kalanın tamamı kalan netle kapanır. Aktif PO'lu eski kayıt (basamak 6) tam m³ netini korur ve "Kısmi Sipariş"e düşmez.
+  - [CanliyaAlimBetikleriTests](../../3K.Application.Tests/CanliyaAlimBetikleriTests.cs) `Postgres_Betik53_AktifPoluKayitEskiKuraldaKalirTekrardaVeriDegismez` (yeni):
+    - Aktif PO'lu kayıt 6 olur; PO'suz ya da yalnız iptal edilmiş PO'lu kayıt 3 olur.
+    - Kolon varsayılanı 3'tür, 3/6 dışı değer reddedilir.
+    - Betik tekrar çalıştırılınca veri yeniden yazılmaz (sonradan PO açılan kayıt 6'ya çevrilmez) ve betik kaydı çoğalmaz.
+    - Betiğin yorumundaki önizleme sorgusu çalıştırılır: 2 kayıt eski kuralda kalır, 2 kayıt yeni kurala geçer, neti değişen 2 kayıt vardır, toplam fark −0,22'dir ve onayı düşecek kayıt yoktur.
+    - `kontrol/Betik_Durumu.sql` betikten önce `UYGULANMAMIŞ`, sonra `uygulanmış` gösterir.
+  - Betik 53 betik listesine ve şema karşılaştırmasına da eklendi.
+- Ön yüz spec'leri (ayrı depo):
+  - `finans-yonetimi/ortak/finans-hacim.spec.ts`: yarım değer, 6 basamak, varsayılan basamak, net.
+  - `finans-kayit-detay.component.spec.ts`: basamak 3/6 ve malzemeli.
+  - `finans-munferit-isler.component.spec.ts`: m³ tarifesinde 3 basamak.
+
+**Koşum (10.12.2026, Release, izole PostgreSQL `postgres-test`):** 134 başarılı, 0 başarısız, 0 atlanan. Filtre:
+
+```
+FullyQualifiedName~FinansTutarKurallari|FullyQualifiedName~FinansModulu|FullyQualifiedName~FinansPoAkis|FullyQualifiedName~FinansTarife|FullyQualifiedName~CanliyaAlimBetikleri|FullyQualifiedName~FinansPostgresTests
+```
+
+Ön yüz: `ng test --include='src/app/features/finans-yonetimi/**/*.spec.ts'` 237/237. Tam paket koşulmadı.
+
+Ön yüzde aynı üç spec dosyası `--include` ile koşulur.
+
+Koşulmayan: tam paketler. Betik 53 ve önizleme sorgusu canlı veritabanının kopyasında (`3K_Db_Canli`) denenmedi; testte yalnız izole veritabanındaki örnek kayıtlarla sınanır.
+
 ## 3K Sahası yalnız sandık dışı miktar (U-257, U-258) — 10 Aralık 2026
 
 Değişiklik henüz commit edilmedi; ön yüz ayrı işte güncelleniyor. Sözleşmenin şekli değişmedi, şema betiği yok.
@@ -1246,7 +1305,7 @@ Koşum (Release, bu doküman güncellemesi sırasında): `ProjedenKarsilamaKayna
 Bu sürümün betikleri önceki sürümün (master) şemasında ve eski Finans yetki ağacında ad sırasıyla çalıştırıldığında şema EF modeliyle aynı olur; betiklerin hepsi tekrar çalıştırıldığında hiçbir şey değişmez. Tekrar çalıştırma sorunları giderildi: `20261008_03` eski alt kodları `20261013_02` sildikten sonra hata veriyordu (eski kod kontrolü artık yalnız eklenecek sekme varken yapılır); `20261013_02` onay ayarı oturumda açıkken tekrar çalıştırılınca `20261013_03`'ün alt sekme düğümlerini silebiliyordu (`finans-sekme-*` düğümleri silinmez) ve Admin'in düşürülmüş sekme iznini W'ye geri yükseltiyordu (silinecek kod yoksa seviye değişmez); `20261008_03`, `20261008_05`, `20261013_03` ve `20261014_01` tekrarında yöneticinin sonradan kaldırdığı izni (rol ekranı N'yi satır silerek kaydeder) geri veriyordu (izin artık yalnız düğüm o çalıştırmada eklenince verilir).
 
 - [CanliyaAlimBetikleriTests](../../3K.Application.Tests/CanliyaAlimBetikleriTests.cs): `Postgres_Betikler_CanliSirasiylaSemayiModeleGetirir_TekrarindaYoneticiKararlariniKorur` — master şeması (bu sürümün tablo/kolon/kısıt/indeksleri kaldırılmış) + canlı Finans ağacı; `20261013_02` önce onaysız (hata, hiçbir şey değişmez), sonra oturumda onayla; sonuç şeması EF modeliyle kolon/kısıt/indeks düzeyinde aynı (varsayılan değer hariç); Finans altında yalnız 8 sekme + vade, sekmeler altında yalnız 8 alt sekme; Sevkiyatlar ve fotoğraf düğümleri Projeler altında. Salt okunur durum sorgusu `scripts/database/kontrol/Betik_Durumu.sql` klasördeki her betiği listeler; öncesinde 9–18 `UYGULANMAMIŞ`, 1–8 uygulanmış (4 tespit edilemez), sonrasında hepsi uygulanmış. Ardından yönetici kararları (Sevkiyatlar, fotoğraf, alt sekme, Admin sekme/alt sekme/vade izni kaldırma, Admin Panel W → R) ve onay açıkken bütün betiklerin tekrarı: menü ve rol izinleri aynı kalır.
-- `Postgres_Sifirlama_TekBasinaSemayiModeleGetirir_SonrakiBetiklerDegistirmez`: güncel şemada sıfırlama (`20260929_01`) durmadan çalışır (dışarıdan Finans/Ambalaj'a yabancı anahtar yok) ve tek başına EF modeliyle aynı şemayı kurar (2026-10-15'ten beri ahşap/kontra ve malzemeli tarife kolonları dahil); ardından `20261008_02` ve `20261013_01` çalıştırılsa da şema değişmez.
+- `Postgres_Sifirlama_TekBasinaSemayiModeleGetirir_SonrakiBetiklerDegistirmez` (**güncel depoda yok:** `20260929_01_Finans_Ambalaj_Sifirlama.sql` 18.10.2026'da `da54f6f` ile, bu test 23.10.2026'da `9b9ca93` ile kaldırıldı; aşağıdaki metin ve bu bölümdeki 143/143 koşumu yalnız 14.10.2026 için tarihsel kayıttır): güncel şemada sıfırlama (`20260929_01`) durmadan çalışır (dışarıdan Finans/Ambalaj'a yabancı anahtar yok) ve tek başına EF modeliyle aynı şemayı kurar (2026-10-15'ten beri ahşap/kontra ve malzemeli tarife kolonları dahil); ardından `20261008_02` ve `20261013_01` çalıştırılsa da şema değişmez.
 - [FinansSekmeYetkileriTests](../../3K.Application.Tests/FinansSekmeYetkileriTests.cs): `Postgres_GocBetigi_…` — sekme düğümleri varken eksik eski kod durdurmaz; eklenecek sekme varken durdurur.
 
 Koşum (Release, PostgreSQL izole sunucuda): `CanliyaAlimBetikleriTests|FinansSekmeYetkileriTests|TopluSevkEtTests|ProjeFotografBaglantisiTests` 143/143, 0 atlanan. Betikler canlı veritabanının kopyasında denenmedi; sıra 1–8'in canlıda uygulanmış olduğu varsayıldı.

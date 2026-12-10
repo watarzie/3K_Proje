@@ -42,6 +42,19 @@ public static class FinansTutarKurallari
         return new FinansTutar(net, kdv, net + kdv);
     }
 
+    /// <summary>Yeni kuralda tutar çarpımına giren m³ basamağı: ekranda görünen 3 basamaklı m³.</summary>
+    public const short YeniM3FiyatBasamagi = 3;
+
+    /// <summary>Eski kural: saklanan 6 basamaklı m³'ün tamamı (aktif PO'su olan eski kayıtlar).</summary>
+    public const short EskiM3FiyatBasamagi = 6;
+
+    /// <summary>
+    /// Tutar çarpımına giren m³: saklanan m³ kaydın basamağına, yarımlar sıfırdan uzağa yuvarlanır. Saklanan m³ 6
+    /// basamaklı olduğu için 6 basamakta değer aynen kalır (eski kural). Yuvarlama sandık (iş kaydı) başınadır; toplam
+    /// m³ yuvarlanıp çarpılmaz. SQL karşılığı <c>FinansSorgulari.IsNetIfadesi</c> içindeki <c>round</c>'dur.
+    /// </summary>
+    public static decimal FiyatM3(decimal m3, int basamak) => decimal.Round(m3, basamak, MidpointRounding.AwayFromZero);
+
     /// <summary>Fiyatlandırma biriminin esas aldığı miktar: adet, m³ ya da sabit/toplam tutar için 1.</summary>
     public static decimal FiyatlandirmaMiktari(FinansFiyatlandirmaBirimi birim, decimal adet, decimal m3) => birim switch
     {
@@ -66,18 +79,30 @@ public static class FinansTutarKurallari
 
     /// <summary>
     /// İşin net bedeli: elle girilmiş net tutar; malzemeli fiyatta (kontrplak) kontra m³ × kontra tarifesi +
-    /// ahşap m³ × ahşap tarifesi; diğerlerinde birim fiyat × fiyatlandırma miktarı. SQL karşılığı FinansSorgulari.IsNetIfadesi.
+    /// ahşap m³ × ahşap tarifesi; diğerlerinde birim fiyat × fiyatlandırma miktarı. m³ kaydın basamağına yuvarlanarak
+    /// çarpılır (<see cref="FiyatM3"/>). SQL karşılığı FinansSorgulari.IsNetIfadesi.
     /// </summary>
     public static decimal IsNet(FinansIsKaydi work) => work.ManuelNetTutar ?? (work.AhsapBirimFiyatSnapshot.HasValue
         ? MalzemeliNet(work, work.BirimFiyatSnapshot, work.AhsapBirimFiyatSnapshot.Value)
-        : Para(work.BirimFiyatSnapshot * FiyatlandirmaMiktari(work.FiyatlandirmaBirimiSnapshot, work.Adet, work.ToplamM3)));
+        : Para(work.BirimFiyatSnapshot * FiyatlandirmaMiktari(work.FiyatlandirmaBirimiSnapshot, work.Adet,
+            FiyatM3(work.ToplamM3, work.M3FiyatBasamagi))));
 
     /// <summary>
-    /// Malzemeli net: kontra m³ × kontra fiyatı + ahşap m³ × ahşap fiyatı. Hacim henüz elle girilmediyse kayıt m³'ünün
-    /// tamamı kontra sayılır (kontrplak sandık; <see cref="FinansHacimKurallari"/>).
+    /// Malzemeli net: kontra m³ × kontra fiyatı + ahşap m³ × ahşap fiyatı; kontra ve ahşap m³ ayrı ayrı kaydın basamağına
+    /// yuvarlanır. Hacim henüz elle girilmediyse kayıt m³'ünün tamamı kontra sayılır (kontrplak sandık;
+    /// <see cref="FinansHacimKurallari"/>).
     /// </summary>
     public static decimal MalzemeliNet(FinansIsKaydi work, decimal kontraFiyati, decimal ahsapFiyati) =>
-        Para(kontraFiyati * (work.KontraM3 ?? work.ToplamM3 - (work.AhsapM3 ?? 0m)) + ahsapFiyati * (work.AhsapM3 ?? 0m));
+        Para(kontraFiyati * FiyatM3(work.KontraM3 ?? work.ToplamM3 - (work.AhsapM3 ?? 0m), work.M3FiyatBasamagi)
+            + ahsapFiyati * FiyatM3(work.AhsapM3 ?? 0m, work.M3FiyatBasamagi));
+
+    /// <summary>
+    /// m³ dağıtımının (PO kalemi ya da fatura kalemi) neti: dağıtım kalan m³'ün tamamını alıyorsa kalan net birebir verilir
+    /// (kuruş yuvarlaması kapasiteyi aşmaz, iş kısmi kalmaz); değilse birim fiyat × kaydın basamağına yuvarlanan dağıtım
+    /// m³'ü (<see cref="FiyatM3"/>).
+    /// </summary>
+    public static decimal M3DagitimNeti(decimal birimFiyat, decimal m3, int basamak, decimal kalanM3, decimal kalanNet)
+        => m3 + FinansMiktarKurallari.Tolerance >= kalanM3 ? kalanNet : Para(birimFiyat * FiyatM3(m3, basamak));
 
     public static decimal SiparisNet(FinansIsKaydi work) => work.SiparisKalemleri.Where(x => !x.FinansSiparis.IptalEdildi).Sum(x => x.NetTutarSnapshot);
 

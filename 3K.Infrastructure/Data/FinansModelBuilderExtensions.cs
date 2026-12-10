@@ -80,6 +80,8 @@ internal static class FinansModelBuilderExtensions
                 table.HasCheckConstraint("CK_FinansIsKayitlari_Fiyat", "\"BirimFiyatSnapshot\" >= 0 AND \"KdvOraniSnapshot\" >= 0 AND \"KdvOraniSnapshot\" <= 100");
                 table.HasCheckConstraint("CK_FinansIsKayitlari_AhsapFiyat", "\"AhsapBirimFiyatSnapshot\" IS NULL OR \"AhsapBirimFiyatSnapshot\" >= 0");
                 table.HasCheckConstraint("CK_FinansIsKayitlari_Proje", "\"ProjeId\" IS NOT NULL OR NULLIF(BTRIM(\"ProjeNo\"), '') IS NOT NULL");
+                // 3 = görünen 3 basamaklı m³ (yeni kural), 6 = saklanan m³'ün tamamı (aktif PO'lu eski kayıt).
+                table.HasCheckConstraint("CK_FinansIsKayitlari_M3FiyatBasamagi", "\"M3FiyatBasamagi\" IN (3, 6)");
             });
             // Veritabanındaki dizin adı korunur.
             entity.HasIndex(x => new { x.KaynakTuru, x.KaynakKayitId, x.KaynakBileseni })
@@ -113,6 +115,7 @@ internal static class FinansModelBuilderExtensions
             entity.Property(x => x.ToplamM3).HasPrecision(18, 6);
             entity.Property(x => x.AhsapM3).HasPrecision(18, 6);
             entity.Property(x => x.KontraM3).HasPrecision(18, 6);
+            entity.Property(x => x.M3FiyatBasamagi).HasDefaultValue(_3K.Core.Models.FinansTutarKurallari.YeniM3FiyatBasamagi);
             entity.Property(x => x.FiyatlandirmaBirimiSnapshot).HasConversion<int>();
             entity.Property(x => x.BirimFiyatSnapshot).HasPrecision(18, 6);
             entity.Property(x => x.AhsapBirimFiyatSnapshot).HasPrecision(18, 6);

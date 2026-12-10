@@ -49,6 +49,7 @@
 -- 49 numaralı betik SandikKaliteKontrolMaddeleri.MaddeTanimId ve KaliteKontrolMaddeTanimlari.AktifMi kolonlarını ve
 -- sandik-kalite-maddeleri düğümünü arar (geri doldurma aynı transaction'da).
 -- 50 numaralı betik SandikKaliteKontrolMaddeleri.Sonuc kolonunu ve gunluk-sandik-takibi düğümünü arar.
+-- 53 numaralı betik FinansIsKayitlari.M3FiyatBasamagi kolonunu arar (veri ataması aynı transaction'da).
 -- Yeni betik eklenince buraya satır eklenir (CanliyaAlimBetikleriTests dosya listesiyle karşılaştırır); betiğin sonunda
 -- README'deki "Betik kaydı" bloğu bulunur. İz satırı yine yazılır: kayıt bloğundan önce elle uygulanmış veritabanı için.
 -- =====================================================================================
@@ -203,7 +204,8 @@ FROM (VALUES
                                                     AND EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'gunluk-sandik-takibi')),
     (51, '20261208_01_Ambalaj_Sekme_Yetkisine_Gecis', EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'ambalaj-sekme-uretim')
                                                     AND NOT EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'ambalaj-kayit-duzenle')),
-    (52, '20261208_02_Grid_Sandik_Kalite_Onayi_Yetkisi', EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'grid-sandik-kalite-onayi'))
+    (52, '20261208_02_Grid_Sandik_Kalite_Onayi_Yetkisi', EXISTS (SELECT 1 FROM "MenuTanimlari" WHERE "Kod" = 'grid-sandik-kalite-onayi')),
+    (53, '20261210_01_Finans_M3_Fiyat_Basamagi',    EXISTS (SELECT 1 FROM kolon WHERE tablo = 'FinansIsKayitlari' AND ad = 'M3FiyatBasamagi'))
 ) AS t(sira, betik, uygulandi)
 LEFT JOIN kayit k ON k.ad = t.betik
 ORDER BY t.sira;

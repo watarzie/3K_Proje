@@ -36,6 +36,12 @@ public sealed record class FinansIsKaydiModel
     public decimal BirimM3 { get; init; }
     public decimal ToplamM3 { get; init; }
     /// <summary>
+    /// m³ ile tutar hesabında m³'ün yuvarlandığı basamak (3 yeni kural, 6 aktif PO'lu eski kayıt;
+    /// <see cref="FinansTutarKurallari.FiyatM3"/>). Ekrandaki tutar önizlemesi m³'ü bu basamağa yarımları sıfırdan uzağa
+    /// yuvarlayıp çarpar; gösterilen m³ ve saklanan m³ değişmez.
+    /// </summary>
+    public short M3FiyatBasamagi { get; init; }
+    /// <summary>
     /// Kaydın ahşap ve kontra m³ payı: elle girildiyse saklanan değer, değilse türetilen pay (F11;
     /// <see cref="FinansHacimKurallari"/>). Bileşik toplam (ahşap + kontra) <see cref="ToplamM3"/>'tür.
     /// </summary>

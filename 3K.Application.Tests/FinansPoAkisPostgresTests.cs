@@ -5,6 +5,7 @@ using _3K.Core.Exceptions;
 using _3K.Core.Interfaces;
 using _3K.Core.Models;
 using _3K.Infrastructure.Data;
+using _3K.Infrastructure.Services.Finans;
 
 namespace _3K.Application.Tests;
 
@@ -71,6 +72,68 @@ public sealed class FinansPoAkisPostgresTests
 
             db.ChangeTracker.Clear();
             await Assert.ThrowsAsync<IsKuraliException>(() => finans.SiparisFatura.SiparisIptalAsync(po.Id, "Aktif faturalı PO", Ct));
+        });
+    }
+
+    /// <summary>
+    /// Canlı PA600-27 (10.12.2026): m³ ile fiyatlanan yeni kayıt görünen 3 basamaklı m³'le fiyatlanır (11,0812 → 11,081 ×
+    /// 561 = 6.216,44). Kısmi m³ PO/fatura da görünen m³'le, kalan m³'ün tamamı kalan netle kapanır; böylece tam m³
+    /// dağıtımı 409 almaz ve iş "Kısmi Sipariş"te kalmaz. Aktif PO'lu eski kayıt (basamak 6) tam m³ netini korur.
+    /// </summary>
+    [PostgresRaporFact, Trait("Category", "Postgres")]
+    public async Task M3_po_ve_fatura_gorunen_m3_le_fiyatlanir_kalan_m3_kalan_neti_kapatir()
+    {
+        await FinansPostgresTests.InDatabase(async options =>
+        {
+            await using var db = new AppDbContext(options);
+            await FinansPostgresTests.PoOnayiniKapatAsync(db);
+            var kismi = Sandik("1", 11.0812m, fiyat: 561m);
+            var tam = Sandik("2", 11.0812m, fiyat: 561m);
+            var eski = Sandik("3", 11.0812m, fiyat: 561m);
+            eski.M3FiyatBasamagi = FinansTutarKurallari.EskiM3FiyatBasamagi;
+            db.AddRange(kismi, tam, eski); await db.SaveChangesAsync();
+            var finans = Finans(db);
+
+            var yeniModel = (await finans.IsKaydi.IsKaydiGetirAsync(kismi.Id, Ct))!;
+            Assert.Equal((6216.44m, (short)3), (yeniModel.NetTutar, yeniModel.M3FiyatBasamagi));
+            Assert.Equal(6216.55m, (await finans.IsKaydi.IsKaydiGetirAsync(eski.Id, Ct))!.NetTutar);
+
+            // Kısmi m³: 5,0006 → 5,001 × 561 = 2.805,56; kalan 6,0806 m³ kalan neti alır (561 × 6,081 = 3.411,44 kapasiteyi aşardı).
+            db.ChangeTracker.Clear();
+            var po1 = await finans.SiparisFatura.SiparisOlusturAsync(new("PO-M3-1", Tarih, null, [new(kismi.Id, 0, 5.0006m)]), Ct);
+            Assert.Equal(2805.56m, Assert.Single(po1.Kalemler).NetTutar);
+            db.ChangeTracker.Clear();
+            var po2 = await finans.SiparisFatura.SiparisOlusturAsync(new("PO-M3-2", Tarih, null, [new(kismi.Id, 0, 6.0806m)]), Ct);
+            Assert.Equal(3410.88m, Assert.Single(po2.Kalemler).NetTutar);
+            db.ChangeTracker.Clear();
+            var kismiSonra = (await finans.IsKaydi.IsKaydiGetirAsync(kismi.Id, Ct))!;
+            Assert.Equal((6216.44m, FinansIsDurumu.SiparisAcildi), (kismiSonra.SiparisNetTutar, kismiSonra.Durum));
+
+            // Tam m³ tek PO: net iş bedeline eşit; fatura kısmi m³ + kalan m³ PO kalemini tam kapatır.
+            db.ChangeTracker.Clear();
+            var po3 = await finans.SiparisFatura.SiparisOlusturAsync(new("PO-M3-3", Tarih, null, [new(tam.Id, 0, 11.0812m)]), Ct);
+            var satir = Assert.Single(po3.Kalemler);
+            Assert.Equal(6216.44m, satir.NetTutar);
+            db.ChangeTracker.Clear();
+            var ft1 = await finans.SiparisFatura.FaturaOlusturAsync(new(po3.Id, "FT-M3-1", Tarih, null, [new(satir.Id, 0, 5.0006m)]), Ct);
+            Assert.Equal(2805.56m, Assert.Single(ft1.Kalemler).NetTutar);
+            db.ChangeTracker.Clear();
+            var ft2 = await finans.SiparisFatura.FaturaOlusturAsync(new(po3.Id, "FT-M3-2", Tarih, null, [new(satir.Id, 0, 6.0806m)]), Ct);
+            Assert.Equal(3410.88m, Assert.Single(ft2.Kalemler).NetTutar);
+            db.ChangeTracker.Clear();
+            Assert.Equal(FinansIsDurumu.Faturalandi, (await finans.IsKaydi.IsKaydiGetirAsync(tam.Id, Ct))!.Durum);
+
+            // Eski kural: tam m³ PO'su tam m³ netiyle açılır, kayıt Kısmi Sipariş'e düşmez, basamak değişmez.
+            db.ChangeTracker.Clear();
+            var po4 = await finans.SiparisFatura.SiparisOlusturAsync(new("PO-M3-4", Tarih, null, [new(eski.Id, 0, 11.0812m)]), Ct);
+            Assert.Equal(6216.55m, Assert.Single(po4.Kalemler).NetTutar);
+            db.ChangeTracker.Clear();
+            var eskiSonra = (await finans.IsKaydi.IsKaydiGetirAsync(eski.Id, Ct))!;
+            Assert.Equal((FinansIsDurumu.SiparisAcildi, (short)6), (eskiSonra.Durum, eskiSonra.M3FiyatBasamagi));
+
+            // SQL net ifadesi (panel, iş takibi, grup listesi) aynı neti verir.
+            Assert.Equal([6216.44m, 6216.44m, 6216.55m], await db.Set<FinansIsKaydi>().AsNoTracking()
+                .OrderBy(x => x.Id).Select(FinansSorgulari.IsNetIfadesi).ToListAsync());
         });
     }
 
