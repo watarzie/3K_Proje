@@ -18,14 +18,14 @@ namespace _3K.Application.Tests;
 /// 33 <c>uygulandi/2026-11/20261109_01_Arac_Yukleme.sql</c>, 35
 /// <c>uygulandi/2026-11/20261117_01_Saha_Kapanis_Proje_Sevk_Durumu.sql</c>, 36
 /// <c>uygulandi/2026-11/20261119_01_Geri_Gonderim_Sevk_Partisi_Sayaci.sql</c>, 37 <c>uygulandi/2026-11/20261119_02_Yukleme_Arac_Aileleri.sql</c>,
-/// 38 <c>uygulandi/2026-11/20261123_01_Ic_Sandik_Tipi_Aktif.sql</c>; 39 <c>bekleyen/20261126_01_Finans_OzelIs_Agirlik.sql</c>,
-/// 40 <c>bekleyen/20261127_01_Arac_Sofor_Tanimlari.sql</c>, 41 <c>bekleyen/20261127_02_Grid_Seferleri.sql</c>,
-/// 42 <c>bekleyen/20261128_01_Grid_Irsaliye.sql</c>, 43 <c>bekleyen/20261128_02_Sandik_Kalite_Onayi.sql</c>,
-/// 44 <c>bekleyen/20261203_01_Grid_Irsaliye_Sahadan.sql</c>, 45 <c>bekleyen/20261204_01_Grid_Sandik_Kapat_Yetkisi.sql</c>,
-/// 46 <c>bekleyen/20261204_02_Sandik_Malzeme_Kullanimi.sql</c>, 47 <c>bekleyen/20261204_03_UcK_Saha_Gorunumu_Yetkisi.sql</c>,
-/// 48 <c>bekleyen/20261205_01_Proje_Mudurleri.sql</c>, 49 <c>bekleyen/20261206_01_Sandik_Kalite_Kontrol_Maddeleri.sql</c>,
-/// 50 <c>bekleyen/20261206_02_Sandik_Kalite_Sonucu_Gunluk_Takip.sql</c>, 51 <c>bekleyen/20261208_01_Ambalaj_Sekme_Yetkisine_Gecis.sql</c>,
-/// 52 <c>bekleyen/20261208_02_Grid_Sandik_Kalite_Onayi_Yetkisi.sql</c>, 53 <c>bekleyen/20261210_01_Finans_M3_Fiyat_Basamagi.sql</c>)
+/// 38 <c>uygulandi/2026-11/20261123_01_Ic_Sandik_Tipi_Aktif.sql</c>; 39 <c>uygulandi/2026-12/20261126_01_Finans_OzelIs_Agirlik.sql</c>,
+/// 40 <c>uygulandi/2026-12/20261127_01_Arac_Sofor_Tanimlari.sql</c>, 41 <c>uygulandi/2026-12/20261127_02_Grid_Seferleri.sql</c>,
+/// 42 <c>uygulandi/2026-12/20261128_01_Grid_Irsaliye.sql</c>, 43 <c>uygulandi/2026-12/20261128_02_Sandik_Kalite_Onayi.sql</c>,
+/// 44 <c>uygulandi/2026-12/20261203_01_Grid_Irsaliye_Sahadan.sql</c>, 45 <c>uygulandi/2026-12/20261204_01_Grid_Sandik_Kapat_Yetkisi.sql</c>,
+/// 46 <c>uygulandi/2026-12/20261204_02_Sandik_Malzeme_Kullanimi.sql</c>, 47 <c>uygulandi/2026-12/20261204_03_UcK_Saha_Gorunumu_Yetkisi.sql</c>,
+/// 48 <c>uygulandi/2026-12/20261205_01_Proje_Mudurleri.sql</c>, 49 <c>uygulandi/2026-12/20261206_01_Sandik_Kalite_Kontrol_Maddeleri.sql</c>,
+/// 50 <c>uygulandi/2026-12/20261206_02_Sandik_Kalite_Sonucu_Gunluk_Takip.sql</c>, 51 <c>uygulandi/2026-12/20261208_01_Ambalaj_Sekme_Yetkisine_Gecis.sql</c>,
+/// 52 <c>uygulandi/2026-12/20261208_02_Grid_Sandik_Kalite_Onayi_Yetkisi.sql</c>, 53 <c>uygulandi/2026-12/20261210_01_Finans_M3_Fiyat_Basamagi.sql</c>)
 /// önceki sürümün şemasında çalıştırılır. Sonuç şeması EF modeliyle
 /// aynıdır (kolon, kısıt, ON DELETE kuralı, indeks). Betiklerin tekrarı hiçbir şeyi değiştirmez: var olan taşıma izi ve
 /// verilmiş izinler korunur. Salt okunur durum sorgusu (<c>kontrol/Betik_Durumu.sql</c>) klasördeki her betiği listeler
@@ -126,11 +126,11 @@ public sealed class CanliyaAlimBetikleriTests
         }.Select(ad => $"uygulandi/2026-10/{ad}.sql"), $"uygulandi/2026-11/{VeriOnarimBetigi}.sql",
         .. YuklemeBetikleri.Select(ad => $"uygulandi/2026-11/{ad}.sql"), $"uygulandi/2026-11/{VeriOnarimBetigi35}.sql", $"uygulandi/2026-11/{VeriOnarimBetigi36}.sql",
         $"uygulandi/2026-11/{AracAileleriBetigi}.sql", $"uygulandi/2026-11/{IcSandikTipiBetigi}.sql",
-        $"bekleyen/{OzelIsAgirlikBetigi}.sql", $"bekleyen/{AracSoforBetigi}.sql", $"bekleyen/{GridSeferleriBetigi}.sql",
-        $"bekleyen/{GridIrsaliyeBetigi}.sql", $"bekleyen/{SandikKaliteOnayiBetigi}.sql", $"bekleyen/{GridIrsaliyeSahadanBetigi}.sql",
-        $"bekleyen/{GridSandikKapatBetigi}.sql", $"bekleyen/{SandikMalzemeBetigi}.sql", $"bekleyen/{UcKSahaBetigi}.sql",
-        $"bekleyen/{ProjeMudurleriBetigi}.sql", $"bekleyen/{KaliteKontrolMaddeleriBetigi}.sql", $"bekleyen/{KaliteSonucuBetigi}.sql",
-        $"bekleyen/{AmbalajSekmeBetigi}.sql", $"bekleyen/{GridKaliteOnayiBetigi}.sql", $"bekleyen/{M3FiyatBasamagiBetigi}.sql"];
+        $"uygulandi/2026-12/{OzelIsAgirlikBetigi}.sql", $"uygulandi/2026-12/{AracSoforBetigi}.sql", $"uygulandi/2026-12/{GridSeferleriBetigi}.sql",
+        $"uygulandi/2026-12/{GridIrsaliyeBetigi}.sql", $"uygulandi/2026-12/{SandikKaliteOnayiBetigi}.sql", $"uygulandi/2026-12/{GridIrsaliyeSahadanBetigi}.sql",
+        $"uygulandi/2026-12/{GridSandikKapatBetigi}.sql", $"uygulandi/2026-12/{SandikMalzemeBetigi}.sql", $"uygulandi/2026-12/{UcKSahaBetigi}.sql",
+        $"uygulandi/2026-12/{ProjeMudurleriBetigi}.sql", $"uygulandi/2026-12/{KaliteKontrolMaddeleriBetigi}.sql", $"uygulandi/2026-12/{KaliteSonucuBetigi}.sql",
+        $"uygulandi/2026-12/{AmbalajSekmeBetigi}.sql", $"uygulandi/2026-12/{GridKaliteOnayiBetigi}.sql", $"uygulandi/2026-12/{M3FiyatBasamagiBetigi}.sql"];
 
     /// <summary>Kayıt bloğu taşıyan betikler, ad sırasıyla (kayıt tablosu da ada göre okunur).</summary>
     private static readonly string[] KayitYazanlar =
@@ -667,7 +667,7 @@ public sealed class CanliyaAlimBetikleriTests
 
             // 49 uygulanmamış (madde tablosu yok): betik durur, hiçbir şey değişmez.
             await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "SandikKaliteKontrolMaddeleri" RENAME TO "GeciciMaddeler" """);
-            var hata = await Assert.ThrowsAsync<Xunit.Sdk.XunitException>(() => CalistirAsync(db, $"bekleyen/{KaliteSonucuBetigi}.sql"));
+            var hata = await Assert.ThrowsAsync<Xunit.Sdk.XunitException>(() => CalistirAsync(db, $"uygulandi/2026-12/{KaliteSonucuBetigi}.sql"));
             Assert.Contains("49 numaralı betik", hata.Message);
             // psql'deki gibi: hata, betiğin açtığı transaction'ı geri alır (açık kalmışsa kapatılır; yoksa ROLLBACK yalnız uyarır).
             await db.Database.ExecuteSqlRawAsync("ROLLBACK");
@@ -678,7 +678,7 @@ public sealed class CanliyaAlimBetikleriTests
 
             var bildirimler = new List<string>();
             ((NpgsqlConnection)db.Database.GetDbConnection()).Notice += (_, e) => bildirimler.Add(e.Notice.MessageText);
-            await CalistirAsync(db, $"bekleyen/{KaliteSonucuBetigi}.sql");
+            await CalistirAsync(db, $"uygulandi/2026-12/{KaliteSonucuBetigi}.sql");
 
             // Rol × seviye listesi; üst düğüm izni N olan rol 4 (Yonetici) ayrıca uyarılır, rol 5 ve Admin uyarılmaz.
             Assert.Contains("Rol \"Kalite\": gunluk-sandik-takibi = R", bildirimler);
@@ -716,7 +716,7 @@ public sealed class CanliyaAlimBetikleriTests
             await db.Database.ExecuteSqlRawAsync("""DELETE FROM "RolYetkileri" WHERE "RolId" = 4 AND "MenuTanimiId" = 5280""");
             var kayitlar = await BetikKayitlariAsync(db);
             var kisitOnce = await KaldirmaTuruKisitiAsync(db);
-            await CalistirAsync(db, $"bekleyen/{KaliteSonucuBetigi}.sql");
+            await CalistirAsync(db, $"uygulandi/2026-12/{KaliteSonucuBetigi}.sql");
             Assert.Equal(sema, await SemaAsync(db));
             // Kısıt tanımında 5 olduğu için düşürülüp yeniden kurulmaz: aynı nesne (oid) ve tanım kalır.
             Assert.Equal(kisitOnce, await KaldirmaTuruKisitiAsync(db));
@@ -744,7 +744,7 @@ public sealed class CanliyaAlimBetikleriTests
             await using var db = new AppDbContext(options);
             await db.Database.OpenConnectionAsync();
             Assert.Equal("UYGULANMAMIŞ", (await BetikDurumuAsync(db))[GridKaliteOnayiBetigi]);
-            var betik = $"bekleyen/{GridKaliteOnayiBetigi}.sql";
+            var betik = $"uygulandi/2026-12/{GridKaliteOnayiBetigi}.sql";
 
             // 45 uygulanmamış (grid-sandik-kapat yok): betik durur, hiçbir şey değişmez.
             var hata45 = await Assert.ThrowsAsync<Xunit.Sdk.XunitException>(() => CalistirAsync(db, betik));
@@ -858,7 +858,7 @@ public sealed class CanliyaAlimBetikleriTests
             await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "FinansIsKayitlari" DROP COLUMN "M3FiyatBasamagi" """);
             Assert.Equal("UYGULANMAMIŞ", (await BetikDurumuAsync(db))[M3FiyatBasamagiBetigi]);
 
-            var betik = $"bekleyen/{M3FiyatBasamagiBetigi}.sql";
+            var betik = $"uygulandi/2026-12/{M3FiyatBasamagiBetigi}.sql";
             // Betiğin başındaki yorumdaki salt okunur önizleme: 2 kayıt eski kuralda kalır, 2 kayıt yeni kurala geçer ve ikisinin
             // de neti 6.216,55'ten 6.216,44'e iner (toplam −0,22); onayı düşecek kayıt yok.
             var metin = await File.ReadAllTextAsync(Betik(betik));
@@ -948,7 +948,7 @@ public sealed class CanliyaAlimBetikleriTests
             Assert.Equal("UYGULANMAMIŞ", (await BetikDurumuAsync(db))[AmbalajSekmeBetigi]);
 
             // Onaysız: liste yazılır, hiçbir şey değişmez.
-            var hata = await Assert.ThrowsAsync<Xunit.Sdk.XunitException>(() => CalistirAsync(db, $"bekleyen/{AmbalajSekmeBetigi}.sql"));
+            var hata = await Assert.ThrowsAsync<Xunit.Sdk.XunitException>(() => CalistirAsync(db, $"uygulandi/2026-12/{AmbalajSekmeBetigi}.sql"));
             Assert.Contains("Onay yok", hata.Message);
             await db.Database.ExecuteSqlRawAsync("ROLLBACK");
             Assert.False(await db.MenuTanimlari.AnyAsync(m => m.Id >= 5281 && m.Id <= 5285));
@@ -958,7 +958,7 @@ public sealed class CanliyaAlimBetikleriTests
 
             // Onaylı.
             await db.Database.ExecuteSqlRawAsync("SELECT set_config('uc_k.ambalaj_sekme_yetkisi', current_database(), false)");
-            await CalistirAsync(db, $"bekleyen/{AmbalajSekmeBetigi}.sql");
+            await CalistirAsync(db, $"uygulandi/2026-12/{AmbalajSekmeBetigi}.sql");
             async Task<List<(int RolId, int YetkiTipiId)>> Roller456Async(string kod) =>
                 (await IzinlerAsync(db, kod)).Where(x => x.RolId is 4 or 5 or 6 or 7).ToList();
             Assert.Equal([(4, (int)YetkiTipi.R), (5, (int)YetkiTipi.R)], await Roller456Async(YetkiKodlari.Ambalaj.SekmeUretim));
@@ -979,7 +979,7 @@ public sealed class CanliyaAlimBetikleriTests
             await db.Database.ExecuteSqlRawAsync("""UPDATE "RolYetkileri" SET "YetkiTipiId" = 2 WHERE "RolId" = 1 AND "MenuTanimiId" = 5281""");
             var izinlerOnce = await db.RolYetkileri.AsNoTracking().OrderBy(x => x.RolId).ThenBy(x => x.MenuTanimiId)
                 .Select(x => new { x.RolId, x.MenuTanimiId, x.YetkiTipiId }).ToListAsync();
-            await CalistirAsync(db, $"bekleyen/{AmbalajSekmeBetigi}.sql");
+            await CalistirAsync(db, $"uygulandi/2026-12/{AmbalajSekmeBetigi}.sql");
             Assert.Equal(izinlerOnce, await db.RolYetkileri.AsNoTracking().OrderBy(x => x.RolId).ThenBy(x => x.MenuTanimiId)
                 .Select(x => new { x.RolId, x.MenuTanimiId, x.YetkiTipiId }).ToListAsync());
         });
@@ -1028,7 +1028,7 @@ public sealed class CanliyaAlimBetikleriTests
 
             await CalistirAsync(db, AmbalajSekmeYedek);
             await db.Database.ExecuteSqlRawAsync("SELECT set_config('uc_k.ambalaj_sekme_yetkisi', current_database(), false)");
-            await CalistirAsync(db, $"bekleyen/{AmbalajSekmeBetigi}.sql");
+            await CalistirAsync(db, $"uygulandi/2026-12/{AmbalajSekmeBetigi}.sql");
             Assert.Empty(await EskiMenulerAsync());
             Assert.Equal(5, await db.MenuTanimlari.CountAsync(m => m.Id >= 5281 && m.Id <= 5285));
             // 51'den sonra tekrar alınan yedek ilk değeri korur.

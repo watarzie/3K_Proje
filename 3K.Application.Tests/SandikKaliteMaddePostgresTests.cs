@@ -321,7 +321,7 @@ public sealed class SandikKaliteMaddePostgresTests
                 await db.SaveChangesAsync();
             }
 
-            const string betik = "bekleyen/20261206_01_Sandik_Kalite_Kontrol_Maddeleri.sql";
+            const string betik = "uygulandi/2026-12/20261206_01_Sandik_Kalite_Kontrol_Maddeleri.sql";
             await using (var db = new AppDbContext(temel))
                 await BetikVeSonucBetigiAsync(db, betik);
 
@@ -541,7 +541,7 @@ public sealed class SandikKaliteMaddePostgresTests
             var onceki = await k.TanimlarAsync();
 
             await using (var db = new AppDbContext(temel))
-                await BetikVeSonucBetigiAsync(db, "bekleyen/20261206_01_Sandik_Kalite_Kontrol_Maddeleri.sql");
+                await BetikVeSonucBetigiAsync(db, "uygulandi/2026-12/20261206_01_Sandik_Kalite_Kontrol_Maddeleri.sql");
 
             Assert.Equal(onceki.Select(t => (t.Id, t.Baslik, t.Sira, t.AktifMi)),
                 (await k.TanimlarAsync()).Select(t => (t.Id, t.Baslik, t.Sira, t.AktifMi)));
@@ -570,7 +570,7 @@ public sealed class SandikKaliteMaddePostgresTests
                 """);
 
             var hata = await Assert.ThrowsAnyAsync<Exception>(() =>
-                CanliyaAlimBetikleriTests.CalistirAsync(db, "bekleyen/20261206_01_Sandik_Kalite_Kontrol_Maddeleri.sql"));
+                CanliyaAlimBetikleriTests.CalistirAsync(db, "uygulandi/2026-12/20261206_01_Sandik_Kalite_Kontrol_Maddeleri.sql"));
 
             Assert.Contains("ilk taslağıyla", hata.Message);
             await using var kontrol = new AppDbContext(temel);
@@ -591,7 +591,7 @@ public sealed class SandikKaliteMaddePostgresTests
                 """DROP TABLE "SandikKaliteKontrolMaddeleri"; DROP TABLE "KaliteKontrolMaddeTanimlari"; DROP TABLE "SandikKaliteOnaylari";""");
 
             var hata = await Assert.ThrowsAnyAsync<Exception>(() =>
-                CanliyaAlimBetikleriTests.CalistirAsync(db, "bekleyen/20261206_01_Sandik_Kalite_Kontrol_Maddeleri.sql"));
+                CanliyaAlimBetikleriTests.CalistirAsync(db, "uygulandi/2026-12/20261206_01_Sandik_Kalite_Kontrol_Maddeleri.sql"));
 
             Assert.Contains("43 numaralı betik", hata.Message);
             await using var kontrol = new AppDbContext(temel);
@@ -607,7 +607,7 @@ public sealed class SandikKaliteMaddePostgresTests
     private static async Task BetikVeSonucBetigiAsync(AppDbContext db, string betik)
     {
         await CanliyaAlimBetikleriTests.CalistirAsync(db, betik);
-        await CanliyaAlimBetikleriTests.CalistirAsync(db, "bekleyen/20261206_02_Sandik_Kalite_Sonucu_Gunluk_Takip.sql");
+        await CanliyaAlimBetikleriTests.CalistirAsync(db, "uygulandi/2026-12/20261206_02_Sandik_Kalite_Sonucu_Gunluk_Takip.sql");
     }
 
     private sealed class Kurgu

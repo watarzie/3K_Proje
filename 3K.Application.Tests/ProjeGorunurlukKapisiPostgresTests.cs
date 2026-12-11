@@ -30,7 +30,7 @@ namespace _3K.Application.Tests;
 /// </summary>
 public sealed class ProjeGorunurlukKapisiPostgresTests
 {
-    private const string Betik48 = "bekleyen/20261205_01_Proje_Mudurleri.sql";
+    private const string Betik48 = "uygulandi/2026-12/20261205_01_Proje_Mudurleri.sql";
 
     [PostgresRaporFact, Trait("Category", "Postgres")]
     public async Task Postgres_SinirliKullanici_KendiSandiginiAcar_BaskasininkiVeOlmayan403_SahaVeKaynak()

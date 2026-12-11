@@ -261,7 +261,7 @@ public sealed partial class GridSeferleriPostgresTests
             await KayitAsync("GS-T-2", GridSevkKaydiDurum.Yolda, false);
             await KayitAsync("GS-T-4", GridSevkKaydiDurum.GeriAlindi, false);
 
-            await CanliyaAlimBetikleriTests.CalistirAsync(db, "bekleyen/20261203_01_Grid_Irsaliye_Sahadan.sql");
+            await CanliyaAlimBetikleriTests.CalistirAsync(db, "uygulandi/2026-12/20261203_01_Grid_Irsaliye_Sahadan.sql");
             async Task<List<(string, GridSeferDurum, string?, string?)>> DurumAsync() =>
                 (await db.GridSeferleri.AsNoTracking().OrderBy(s => s.SeferNo).ToListAsync())
                 .Select(s => (s.SeferNo, s.Durum, s.IrsaliyeNo, s.IptalGerekcesi)).ToList();
@@ -283,7 +283,7 @@ public sealed partial class GridSeferleriPostgresTests
             await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlInterpolatedAsync(
                 $"""UPDATE "GridSeferleri" SET "IrsaliyeNo" = NULL, "IrsaliyeTarihi" = NULL WHERE "Id" = {seferler["GS-T-1"]}"""));
 
-            await CanliyaAlimBetikleriTests.CalistirAsync(db, "bekleyen/20261203_01_Grid_Irsaliye_Sahadan.sql");
+            await CanliyaAlimBetikleriTests.CalistirAsync(db, "uygulandi/2026-12/20261203_01_Grid_Irsaliye_Sahadan.sql");
             Assert.Equal(durum, await DurumAsync());
             Assert.Equal(kayitlar, await KayitDurumuAsync());
         });
