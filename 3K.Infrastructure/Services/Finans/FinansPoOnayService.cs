@@ -225,7 +225,7 @@ internal sealed class FinansPoOnayService(
             return new FinansPoOnayKalemDurumu(kalem.IsKaydiId, net, work.ParaBirimiSnapshot, degisiklik is not null, degisiklik);
         }).ToArray();
 
-    private static FinansPoOnayOnizleme Onizleme(IReadOnlyList<FinansIsKaydi> kalemler)
+    internal static FinansPoOnayOnizleme Onizleme(IReadOnlyList<FinansIsKaydi> kalemler)
     {
         var ilk = kalemler[0];
         var kategori = FinansKategoriKurali.Kategori(ilk.IsTuru, ilk.DuzenliIsId);
@@ -259,7 +259,8 @@ internal sealed class FinansPoOnayService(
             };
         }).ToArray();
         var net = satirlar.Sum(x => x.NetTutar);
-        var kdv = satirlar.Sum(x => FinansTutarKurallari.Para(x.NetTutar * x.KdvOrani / 100m));
+        // Talep görüntüsünde de okuyan net × oranı hesapladığında aynı KDV'yi bulur (oran başına toplam).
+        var kdv = FinansTutarKurallari.KdvToplami(satirlar.Select(x => (x.NetTutar, x.KdvOrani)));
         return new FinansPoOnayOnizleme
         {
             Surum = FinansPoOnayOnizlemeButunlugu.Surum,

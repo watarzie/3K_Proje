@@ -14,7 +14,8 @@ internal sealed class FinansUrunService(
     AppDbContext context,
     FinansIslemYurutucu islem,
     FinansDenetimKaydi denetim,
-    FinansFiyatBelirleyici fiyatlar) : IFinansUrunService
+    FinansFiyatBelirleyici fiyatlar,
+    FinansSatirYuvarlamaYurutucu satirYuvarlama) : IFinansUrunService
 {
     public async Task<FinansSayfaliSonuc<FinansUrunModel>> UrunlerSayfaliAsync(
         bool sadeceAktif,
@@ -247,6 +248,7 @@ internal sealed class FinansUrunService(
         // Katlanır sandık tarifeyle fiyatlanmaz; tarifeyle fiyatlanmış eski kaydın fiyatı da korunur (cinsi boş eski
         // kayıtta sandık tipi metni bellekte elenir).
         works.RemoveAll(FinansKatlanirKurali.Katlanir);
+        var eskiSatirlar = FinansSatirYuvarlamaYurutucu.Anahtarlar(works);
         var fiyatlanan = 0;
         foreach (var work in works)
         {
@@ -285,7 +287,7 @@ internal sealed class FinansUrunService(
             denetim.DegisiklikleriEkle(nameof(FinansIsKaydi), work, before);
             fiyatlanan++;
         }
-        await context.SaveChangesAsync(cancellationToken);
+        await satirYuvarlama.YenidenHesaplaAsync(eskiSatirlar, works, cancellationToken);
         return new FinansYenidenFiyatlamaSonucModel(id, works.Count, fiyatlanan);
     }
 
@@ -350,6 +352,7 @@ internal sealed class FinansUrunService(
 
         // Uygunluk sürümün düzeltilmeden önceki değerleriyle belirlenir; sürüm ondan sonra değişir.
         var duzeltilecek = kalemler.Where(kalem => FinansTarifeDuzeltmeKurali.KorunmaNedeni(kalem, surum) is null).ToList();
+        var eskiSatirlar = FinansSatirYuvarlamaYurutucu.Anahtarlar(duzeltilecek);
         void Duzeltme(string varlik, int id, string alan, decimal eski, decimal yeni)
         {
             if (eski != yeni) denetim.Ekle(varlik, id, "Tarife Düzeltme", alan, eski, yeni, aciklama);
@@ -380,7 +383,7 @@ internal sealed class FinansUrunService(
             denetim.DegisiklikEkle(nameof(FinansIsKaydi), kalem.Id, nameof(kalem.Durum), eskiDurum, kalem.Durum);
         }
 
-        await context.SaveChangesAsync(cancellationToken);
+        await satirYuvarlama.YenidenHesaplaAsync(eskiSatirlar, duzeltilecek, cancellationToken);
         return new FinansTarifeDuzeltmeSonucModel(surum.Id, duzeltilecek.Count, kalemler.Count - duzeltilecek.Count);
     }
 
@@ -585,6 +588,7 @@ internal sealed class FinansUrunService(
         // Katlanır sandık elle fiyatlanır; tarife tanımlanınca fiyatlanmaz (ahşap tarafı da tamamlanmaz). Cinsi boş
         // eski kayıt sandık tipi metniyle bellekte elenir.
         works.RemoveAll(FinansKatlanirKurali.Katlanir);
+        var eskiSatirlar = FinansSatirYuvarlamaYurutucu.Anahtarlar(works);
         foreach (var work in works)
         {
             var oldProduct = work.FinansUrunId;
@@ -606,6 +610,6 @@ internal sealed class FinansUrunService(
             denetim.DegisiklikEkle(nameof(FinansIsKaydi), work.Id, nameof(work.KdvOraniSnapshot), oldVat, work.KdvOraniSnapshot);
             denetim.DegisiklikEkle(nameof(FinansIsKaydi), work.Id, nameof(work.TarifeYiliSnapshot), oldYear, work.TarifeYiliSnapshot);
         }
-        await context.SaveChangesAsync(cancellationToken);
+        await satirYuvarlama.YenidenHesaplaAsync(eskiSatirlar, works, cancellationToken);
     }
 }

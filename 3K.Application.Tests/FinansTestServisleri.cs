@@ -19,6 +19,8 @@ internal sealed class FinansTestServisleri
         var kok = new ServiceCollection()
             .AddSingleton(db)
             .AddSingleton(kullanici)
+            // Üretimde günlükleme host'tan gelir; satır yuvarlama yürütücüsü uyarı yazar.
+            .AddLogging()
             .AddFinansServices()
             .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
         _kapsam = kok.CreateScope().ServiceProvider;

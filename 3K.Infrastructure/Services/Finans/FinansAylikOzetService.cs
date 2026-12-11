@@ -332,32 +332,17 @@ internal sealed class FinansAylikOzetService(AppDbContext context, FinansPoOnayO
 
         var sonuc = new List<FinansAylikIsModel>();
         var projeKayitlari = kayitlar.Where(x => x.IsTuru != FinansIsTuru.OzelIs).ToList();
-        foreach (var grup in projeKayitlari.GroupBy(x => new
-                 {
-                     x.ProjeId,
-                     ProjeNo = x.ProjeId.HasValue ? null : x.ProjeNo,
-                     Musteri = x.ProjeId.HasValue ? null : x.Musteri,
-                     x.IsTuru,
-                     SandikTipi = OzelSandikTuru(x.IsTuru) ? x.SandikTipi : null,
-                     // Tek seferlik sandık (İlave, Saha, Yedek) ve iç sandık raporda Özel İş gibi ölçüsüyle görünür: satır ölçüye göre
-                     // ayrılır. Fiyat ölçüden bağımsızdır (katlanır elle fiyatlanır); farklı fiyat ayrıca ayrı satırdır.
-                     Boy = FinansIsRaporAlanlari.OlculuIsTuru(x.IsTuru) ? x.Boy : null,
-                     En = FinansIsRaporAlanlari.OlculuIsTuru(x.IsTuru) ? x.En : null,
-                     Yukseklik = FinansIsRaporAlanlari.OlculuIsTuru(x.IsTuru) ? x.Yukseklik : null,
-                     IcSandikSablonId = x.IsTuru == FinansIsTuru.IcSandik ? x.IcSandikSablonId : null,
-                     x.FinansUrunId,
-                     x.FiyatlandirmaBirimiSnapshot,
-                     x.BirimFiyatSnapshot,
-                     x.AhsapBirimFiyatSnapshot,
-                     x.ParaBirimiSnapshot,
-                     x.KdvOraniSnapshot
-                 }))
+        // Satır anahtarı satır yuvarlamasıyla tek kaynaktır: satırın neti görünen m³ × fiyat olsun diye kuruş farkı aynı
+        // satırın kayıtlarına dağıtılır. Tek seferlik sandık (İlave, Saha, Yedek) ve iç sandık raporda Özel İş gibi ölçüsüyle
+        // görünür: satır ölçüye göre ayrılır. Fiyat ölçüden bağımsızdır (katlanır elle fiyatlanır); farklı fiyat ayrıca ayrı satırdır.
+        foreach (var grup in projeKayitlari.GroupBy(FinansSatirYuvarlamasi.Anahtar))
         {
             var satirlar = grup.ToList();
             var tarife = satirlar.OrderBy(x => x.Id).First();
             var projeNo = tarife.ProjeNo;
-            // Miktar, net tutarın fiyatlandığı kayıt m³'lerinin yuvarlanmamış toplamıdır. Net kayıt başına hesaplanır
-            // (PO kalemi de kayıt başınadır); miktarı ayrıca yuvarlamak satırı Ambalaj m³'ünden ve netten ayırır.
+            // m³ satırında miktar görünen 3 basamaklı toplamdır ve satırın neti bu miktar × fiyattır (satır yuvarlama farkı
+            // kayıtlara dağıtılmıştır, FinansSatirYuvarlamasi). Sipariş/fatura miktarı ve ahşap/kontra aynı basamakla gösterilir.
+            var m3Satiri = grup.Key.M3Satiri;
             var miktar = Miktar(tarife.FiyatlandirmaBirimiSnapshot, satirlar);
 
             var siparisler = satirlar.SelectMany(x => x.SiparisKalemleri)
@@ -366,12 +351,13 @@ internal sealed class FinansAylikOzetService(AppDbContext context, FinansPoOnayO
             var faturalar = siparisler.SelectMany(x => x.FaturaKalemleri)
                 .Where(x => !x.FinansFatura.IptalEdildi)
                 .ToList();
-            var siparisMiktari = Math.Min(miktar, siparisler.Sum(SiparisMiktari));
-            var faturalananMiktar = Math.Min(siparisMiktari, faturalar.Sum(FaturaMiktari));
+            var siparisMiktari = Math.Min(miktar, Gorunen(m3Satiri, siparisler.Sum(SiparisMiktari)));
+            var faturalananMiktar = Math.Min(siparisMiktari, Gorunen(m3Satiri, faturalar.Sum(FaturaMiktari)));
 
             var net = satirlar.Sum(FinansTutarKurallari.IsNet);
-            var kdv = satirlar.Sum(x => FinansTutarKurallari.Para(FinansTutarKurallari.IsNet(x) * x.KdvOraniSnapshot / 100m));
-            var ozet = SatirOzeti(satirlar);
+            // Satırın KDV'si gösterilen net × oran (KDV oranı satır anahtarındadır); sandık KDV'lerinin toplamı değil.
+            var kdv = FinansTutarKurallari.KdvToplami(satirlar.Select(x => (FinansTutarKurallari.IsNet(x), x.KdvOraniSnapshot)));
+            var ozet = SatirOzeti(satirlar, m3Satiri);
             var isAdi = IsAdi(
                 grup.Key.IsTuru,
                 grup.Key.SandikTipi,
@@ -396,7 +382,7 @@ internal sealed class FinansAylikOzetService(AppDbContext context, FinansPoOnayO
                 false, false, satirlar.All(x => x.IptalEdildi),
                 satirlar.Select(x => x.IptalAciklamasi).FirstOrDefault(x => !string.IsNullOrWhiteSpace(x)),
                 FinansKategoriKurali.Kategori(grup.Key.IsTuru, null), ozet.Durum.Siparis, ozet.Durum.Fatura,
-                ozet.AhsapM3, ozet.KontraM3, ozet.KalanSiparis, ozet.KalanFatura, grup.Key.AhsapBirimFiyatSnapshot,
+                ozet.AhsapM3, ozet.KontraM3, ozet.KalanSiparis, ozet.KalanFatura, grup.Key.AhsapBirimFiyat,
                 FinansIsRaporAlanlari.TalepEdenler(satirlar.OrderBy(x => x.Id).Select(x => (x.TalepEdenKisi, x.TalepEdenBolum)))));
         }
 
@@ -405,17 +391,18 @@ internal sealed class FinansAylikOzetService(AppDbContext context, FinansPoOnayO
             var siparisler = kayit.SiparisKalemleri.Where(x => !x.FinansSiparis.IptalEdildi).ToList();
             var faturalar = siparisler.SelectMany(x => x.FaturaKalemleri)
                 .Where(x => !x.FinansFatura.IptalEdildi).ToList();
+            var ozelM3 = FinansSatirYuvarlamasi.Anahtar(kayit).M3Satiri;
             var miktar = kayit.FiyatlandirmaBirimiSnapshot switch
             {
-                FinansFiyatlandirmaBirimi.Metrekup => kayit.ToplamM3,
+                FinansFiyatlandirmaBirimi.Metrekup => FinansSatirYuvarlamasi.GorunenM3(kayit.ToplamM3),
                 FinansFiyatlandirmaBirimi.SabitTutar or FinansFiyatlandirmaBirimi.ManuelToplam => 1m,
                 _ => kayit.Adet
             };
-            var siparisMiktari = Math.Min(miktar, siparisler.Sum(SiparisMiktari));
-            var faturalananMiktar = Math.Min(siparisMiktari, faturalar.Sum(FaturaMiktari));
+            var siparisMiktari = Math.Min(miktar, Gorunen(ozelM3, siparisler.Sum(SiparisMiktari)));
+            var faturalananMiktar = Math.Min(siparisMiktari, Gorunen(ozelM3, faturalar.Sum(FaturaMiktari)));
             var net = FinansTutarKurallari.IsNet(kayit);
             var kdv = FinansTutarKurallari.Para(net * kayit.KdvOraniSnapshot / 100m);
-            var ozelOzet = SatirOzeti([kayit]);
+            var ozelOzet = SatirOzeti([kayit], ozelM3);
             sonuc.Add(new FinansAylikIsModel(
                 "OzelIs", kayit.Id, kayit.ProjeId,
                 ProjectUnitKey(kayit.ProjeId, kayit.ProjeNo, kayit.Musteri), kayit.Musteri,
@@ -445,12 +432,13 @@ internal sealed class FinansAylikOzetService(AppDbContext context, FinansPoOnayO
 
     /// <summary>Satırın aktif kalemlerinden birleşik durum, ahşap/kontra m³ ve kalan sipariş/fatura tutarı.</summary>
     private static (FinansDurumOzeti Durum, decimal AhsapM3, decimal KontraM3, decimal KalanSiparis, decimal KalanFatura) SatirOzeti(
-        IReadOnlyCollection<FinansIsKaydi> kayitlar)
+        IReadOnlyCollection<FinansIsKaydi> kayitlar, bool m3Satiri)
     {
         var aktif = kayitlar.Where(x => !x.IptalEdildi && x.KaynakAktif).ToList();
         var tutarlar = aktif.Select(FinansTutarKurallari.KalemTutarlari).ToList();
         var hacimler = aktif.Select(FinansModelEslemeleri.Hacim).ToList();
-        return (FinansTutarKurallari.BirlesikDurum(tutarlar), hacimler.Sum(x => x.Ahsap), hacimler.Sum(x => x.Kontra),
+        return (FinansTutarKurallari.BirlesikDurum(tutarlar), Gorunen(m3Satiri, hacimler.Sum(x => x.Ahsap)),
+            Gorunen(m3Satiri, hacimler.Sum(x => x.Kontra)),
             tutarlar.Sum(x => Math.Max(0, x.Net - x.Siparis)), tutarlar.Sum(x => Math.Max(0, x.Siparis - x.Fatura)));
     }
 
@@ -591,15 +579,14 @@ internal sealed class FinansAylikOzetService(AppDbContext context, FinansPoOnayO
             x.FinansDonemi < bitis &&
             (x.IsTuru == FinansIsTuru.OzelIs || (x.KaynakAktif && !x.IptalEdildi)));
 
-    private static bool OzelSandikTuru(FinansIsTuru tur) => tur is
-        FinansIsTuru.IlaveSandik or FinansIsTuru.IcSandik or
-        FinansIsTuru.SahaSandigi or FinansIsTuru.YedekSandik;
+    /// <summary>m³ satırının miktarı görünen 3 basamakla döner; diğer satırlar olduğu gibi.</summary>
+    private static decimal Gorunen(bool m3Satiri, decimal deger) => m3Satiri ? FinansSatirYuvarlamasi.GorunenM3(deger) : deger;
 
     private static decimal Miktar(FinansFiyatlandirmaBirimi birim, IReadOnlyCollection<FinansIsKaydi> kayitlar) => birim switch
     {
         FinansFiyatlandirmaBirimi.Adet => kayitlar.Sum(x => x.Adet),
         FinansFiyatlandirmaBirimi.SabitTutar or FinansFiyatlandirmaBirimi.ManuelToplam => 1m,
-        _ => kayitlar.Sum(x => x.ToplamM3)
+        _ => FinansSatirYuvarlamasi.GorunenM3(kayitlar.Sum(x => x.ToplamM3))
     };
 
     private static decimal SiparisMiktari(FinansSiparisKalemi satir) => satir.FiyatlandirmaBirimiSnapshot switch

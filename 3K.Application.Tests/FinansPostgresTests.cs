@@ -169,47 +169,124 @@ public sealed class FinansPostgresTests
     }
 
     /// <summary>
-    /// Ambalaj → Finans → İş Takibi gerçek akışı (canlı PA600-25: Ambalaj 11,068 m³, Finans miktarı 11,07 m³): sandığın
-    /// Ambalaj m³'ü Finans kaydına aynen aktarılır; aylık Ana ambalaj satırının miktarı bu m³'lerin yuvarlanmamış toplamıdır,
-    /// net ve KDV PO kalemleri gibi sandık başına hesaplanıp toplanır. Yeni kaydın neti görünen 3 basamaklı m³'le hesaplanır
-    /// (PA600-27, 10.12.2026); saklanan m³ 6 basamak kalır.
+    /// Ambalaj → Finans → İş Takibi gerçek akışı (canlı PA600-25: Ambalaj 11,068 m³): sandığın Ambalaj m³'ü Finans kaydına
+    /// aynen aktarılır (6 basamak). Aylık Ana ambalaj satırı görünen 3 basamaklı m³'ü gösterir ve neti görünen m³ × fiyattır
+    /// (satır yuvarlaması, 11.12.2026): sandık başına yuvarlamadan kalan kuruş PO'suz sandıklara dağıtılır. Yeni sandık,
+    /// iptal ve finans tarihinin ay değiştirmesi satırı (eski ve yeni ayı) aynı transaction'da yeniden tutturur; reddedilen
+    /// işlem farkı değiştirmez.
     /// </summary>
     [PostgresRaporFact, Trait("Category", "Postgres")]
-    public async Task AnaAmbalaj_AmbalajM3uAylikMiktaraYuvarlanmadanGelir_NetSandikBasinaHesaplanir()
+    public async Task AnaAmbalaj_AylikSatirGorunenM3CarpiFiyat_YeniSandikIptalVeAyDegisimiSatiriYenidenTutturur()
     {
         await InDatabase(async options =>
         {
             await using var db = new AppDbContext(options); var finans = Finans(db);
-            await finans.Urun.UrunOlusturAsync(new("ANA-M3", "Ana ambalaj m³", FinansFiyatlandirmaBirimi.Metrekup, true, 0,
-                [new(null, FinansIsTuru.AnaAmbalaj, null, null, null, null)], 561m, "EUR", 20, new DateTime(2026, 1, 1)), Ct);
+            await AnaAmbalajUrunuAsync(finans);
             db.ChangeTracker.Clear();
-            var sandiklar = Enumerable.Range(1, 3).Select(no => new AmbalajUretimKaydi
-            {
-                IsAkisKimligi = Guid.NewGuid(), ManuelProjeNo = "PA600-25", ManuelProjeAdi = "SONELGAZ",
-                Tur = AmbalajSandikTuru.Normal, SandikNo = no.ToString(), Ad = "Ana Sandık", Adet = 1,
-                SandikCinsi = AmbalajSandikCinsi.AhsapKapali, Boy = 1400, En = 1000, Yukseklik = 1375,
-                AmbalajaDahil = true, UretimeAlindi = true, UretimDurumu = AmbalajUretimDurumu.Tamamlandi, UretimTarihi = Date,
-                HesaplananBirimM3 = 0.553416m, HesaplananToplamM3 = 0.553416m
-            }).ToArray();
-
-            await finans.UretimAktarim.UretimKayitlariniAktarAsync(
-                sandiklar.Select(x => AmbalajFinansSenkronizasyonu.ModelOlustur(x, null)).ToArray(), Ct);
+            await SandiklariAktarAsync(finans, 1, 2, 3);
             db.ChangeTracker.Clear();
 
-            var kayitlar = await db.Set<FinansIsKaydi>().AsNoTracking().ToListAsync();
+            var kayitlar = await db.Set<FinansIsKaydi>().AsNoTracking().OrderBy(x => x.Id).ToListAsync();
             Assert.Equal(3, kayitlar.Count);
-            Assert.All(kayitlar, x => Assert.Equal((0.553416m, 561m, (short)3, 310.23m), (x.ToplamM3, x.BirimFiyatSnapshot, x.M3FiyatBasamagi, FinansTutarKurallari.IsNet(x))));
+            Assert.All(kayitlar, x => Assert.Equal((0.553416m, 561m, (short)3, 310.23m), (x.ToplamM3, x.BirimFiyatSnapshot, x.M3FiyatBasamagi, FinansTutarKurallari.TabanNet(x))));
+            // Satır 561 × 1,660 = 931,26; taban 3 × 310,23 = 930,69 → 57 kuruş üç sandığa eşit (kalıntılar eşit).
+            Assert.Equal([0.19m, 0.19m, 0.19m], kayitlar.Select(x => x.SatirYuvarlamaFarki));
             var satir = Assert.Single((await finans.AylikOzet.AylikOzetSayfaliAsync(2026, 9, new(), Ct)).Items);
-            Assert.Equal((FinansIsTuru.AnaAmbalaj, 3m, 1.660248m, 1.660248m), (satir.IsTuru, satir.SandikAdedi, satir.Miktar, satir.AhsapM3));
-            // 3 × Para(561 × 0,553) = 930,69; yuvarlanmış toplam miktarla 1,66 × 561 = 931,26 olurdu.
-            Assert.Equal((561m, 930.69m, 186.15m), (satir.BirimFiyat, satir.NetTutar, satir.KdvTutari));
+            Assert.Equal((FinansIsTuru.AnaAmbalaj, 3m, 1.660m, 1.660m), (satir.IsTuru, satir.SandikAdedi, satir.Miktar, satir.AhsapM3));
+            // KDV satır neti × oran: 931,26 × %20 = 186,25 (sandık KDV'lerinin toplamı 3 × 62,08 = 186,24 olurdu).
+            Assert.Equal((561m, 931.26m, 186.25m, 1117.51m), (satir.BirimFiyat, satir.NetTutar, satir.KdvTutari, satir.ToplamTutar));
+            Assert.True(await db.Set<FinansDegisiklikGecmisi>().AnyAsync(x => x.AlanAdi == nameof(FinansIsKaydi.SatirYuvarlamaFarki)));
+
+            // Yeni sandık: 2,214 m³ × 561 = 1.242,05; taban 1.240,92 → 113 kuruş, ilk kayıt bir kuruş fazla.
+            await SandiklariAktarAsync(finans, 4);
+            db.ChangeTracker.Clear();
+            kayitlar = await db.Set<FinansIsKaydi>().AsNoTracking().OrderBy(x => x.Id).ToListAsync();
+            Assert.Equal([0.29m, 0.28m, 0.28m, 0.28m], kayitlar.Select(x => x.SatirYuvarlamaFarki));
+            satir = Assert.Single((await finans.AylikOzet.AylikOzetSayfaliAsync(2026, 9, new(), Ct)).Items);
+            Assert.Equal((2.214m, 1242.05m), (satir.Miktar, satir.NetTutar));
+
+            // İptal edilen sandık satırdan çıkar: farkı sıfırlanır, kalan üç sandık yeniden 0,19 alır.
+            Assert.True(await finans.IsKaydi.IsKaydiIptalAsync(kayitlar[3].Id, "Sandık iptal edildi", Ct));
+            db.ChangeTracker.Clear();
+            kayitlar = await db.Set<FinansIsKaydi>().AsNoTracking().OrderBy(x => x.Id).ToListAsync();
+            Assert.Equal([0.19m, 0.19m, 0.19m, 0m], kayitlar.Select(x => x.SatirYuvarlamaFarki));
+
+            // Ret: iptal edilmiş işin tarihi değişmez; farklar da değişmez.
+            await Assert.ThrowsAsync<IsKuraliException>(() => finans.IsKaydi.FinansTarihiDegistirAsync(kayitlar[3].Id, new(new(2026, 10, 3), "Deneme"), Ct));
+            db.ChangeTracker.Clear();
+            Assert.Equal([0.19m, 0.19m, 0.19m, 0m],
+                await db.Set<FinansIsKaydi>().AsNoTracking().OrderBy(x => x.Id).Select(x => x.SatirYuvarlamaFarki).ToListAsync());
+
+            // Ay değişimi: Eylül satırı 1,107 × 561 = 621,03 (taban 620,46 → 57 kuruş), Ekim satırı tek sandık (fark yok).
+            await finans.IsKaydi.FinansTarihiDegistirAsync(kayitlar[2].Id, new(new(2026, 10, 3), "Dönem düzeltmesi"), Ct);
+            db.ChangeTracker.Clear();
+            kayitlar = await db.Set<FinansIsKaydi>().AsNoTracking().OrderBy(x => x.Id).ToListAsync();
+            Assert.Equal([0.29m, 0.28m, 0m, 0m], kayitlar.Select(x => x.SatirYuvarlamaFarki));
+            var eylul = Assert.Single((await finans.AylikOzet.AylikOzetSayfaliAsync(2026, 9, new(), Ct)).Items);
+            var ekim = Assert.Single((await finans.AylikOzet.AylikOzetSayfaliAsync(2026, 10, new(), Ct)).Items);
+            Assert.Equal((1.107m, 621.03m, 0.553m, 310.23m), (eylul.Miktar, eylul.NetTutar, ekim.Miktar, ekim.NetTutar));
         });
     }
 
     /// <summary>
+    /// PO açılışı satır farkını değiştirmez (PO kalemi işin netini, farkı dahil, alır); PO'lu sandık donuktur, satıra
+    /// eklenen yeni sandıkta kuruş farkı PO'suz sandıklara dağılır. PO iptal edilince sandık serbest kalır ve satır
+    /// yeniden tutturulur.
+    /// </summary>
+    [PostgresRaporFact, Trait("Category", "Postgres")]
+    public async Task SatirYuvarlamasi_PoAcilisiDegistirmez_PoluSandikDonuk_PoIptaliSatiriYenidenTutturur()
+    {
+        await InDatabase(async options =>
+        {
+            await using var db = new AppDbContext(options); var finans = Finans(db);
+            await PoOnayiniKapatAsync(db);
+            await AnaAmbalajUrunuAsync(finans);
+            db.ChangeTracker.Clear();
+            await SandiklariAktarAsync(finans, 1, 2, 3);
+            db.ChangeTracker.Clear();
+            var ilk = await db.Set<FinansIsKaydi>().AsNoTracking().OrderBy(x => x.Id).FirstAsync();
+
+            var po = await finans.SiparisFatura.SiparisOlusturAsync(new("PO-SATIR", Date, "QA", [new(ilk.Id, 0, ilk.ToplamM3)], "EUR"), Ct);
+            Assert.Equal(310.42m, Assert.Single(po.Kalemler).NetTutar);
+            db.ChangeTracker.Clear();
+            Assert.Equal([0.19m, 0.19m, 0.19m],
+                await db.Set<FinansIsKaydi>().AsNoTracking().OrderBy(x => x.Id).Select(x => x.SatirYuvarlamaFarki).ToListAsync());
+
+            // PO'lu sandık 310,42'de kalır: serbest hedef 1.242,05 − 310,42 = 931,63; taban 930,69 → 94 kuruş üç sandığa.
+            await SandiklariAktarAsync(finans, 4);
+            db.ChangeTracker.Clear();
+            var kayitlar = await db.Set<FinansIsKaydi>().AsNoTracking().OrderBy(x => x.Id).ToListAsync();
+            Assert.Equal([0.19m, 0.32m, 0.31m, 0.31m], kayitlar.Select(x => x.SatirYuvarlamaFarki));
+            Assert.Equal(1242.05m, kayitlar.Sum(FinansTutarKurallari.IsNet));
+
+            Assert.True(await finans.SiparisFatura.SiparisIptalAsync(po.Id, "PO iptal edildi", Ct));
+            db.ChangeTracker.Clear();
+            kayitlar = await db.Set<FinansIsKaydi>().AsNoTracking().OrderBy(x => x.Id).ToListAsync();
+            Assert.Equal([0.29m, 0.28m, 0.28m, 0.28m], kayitlar.Select(x => x.SatirYuvarlamaFarki));
+            Assert.Equal(1242.05m, kayitlar.Sum(FinansTutarKurallari.IsNet));
+        });
+    }
+
+    private static Task AnaAmbalajUrunuAsync(FinansTestServisleri finans) =>
+        finans.Urun.UrunOlusturAsync(new("ANA-M3", "Ana ambalaj m³", FinansFiyatlandirmaBirimi.Metrekup, true, 0,
+            [new(null, FinansIsTuru.AnaAmbalaj, null, null, null, null)], 561m, "EUR", 20, new DateTime(2026, 1, 1)), Ct);
+
+    /// <summary>PA600-25 sandıkları (0,553416 m³) Ambalaj aktarımıyla Finans'a girer.</summary>
+    private static Task SandiklariAktarAsync(FinansTestServisleri finans, params int[] numaralar) =>
+        finans.UretimAktarim.UretimKayitlariniAktarAsync(numaralar.Select(no => AmbalajFinansSenkronizasyonu.ModelOlustur(new AmbalajUretimKaydi
+        {
+            IsAkisKimligi = Guid.NewGuid(), ManuelProjeNo = "PA600-25", ManuelProjeAdi = "SONELGAZ",
+            Tur = AmbalajSandikTuru.Normal, SandikNo = no.ToString(), Ad = "Ana Sandık", Adet = 1,
+            SandikCinsi = AmbalajSandikCinsi.AhsapKapali, Boy = 1400, En = 1000, Yukseklik = 1375,
+            AmbalajaDahil = true, UretimeAlindi = true, UretimDurumu = AmbalajUretimDurumu.Tamamlandi, UretimTarihi = Date,
+            HesaplananBirimM3 = 0.553416m, HesaplananToplamM3 = 0.553416m
+        }, null)).ToArray(), Ct);
+
+    /// <summary>
     /// <see cref="FinansSorgulari.IsNetIfadesi"/> PostgreSQL'de C# kuralıyla (<see cref="FinansTutarKurallari.IsNet"/>) aynı:
     /// m³ kaydın basamağına (3 yeni, 6 eski) yarımları sıfırdan uzağa yuvarlanır; malzemeli dalda kontra ve ahşap m³ ayrı
-    /// yuvarlanır. Derlenen ifade bankacı yuvarlaması yaptığı için yarım değerler yalnız gerçek PostgreSQL'de sınanır.
+    /// yuvarlanır; satır yuvarlama farkı iki dalda da tabana eklenir. Derlenen ifade bankacı yuvarlaması yaptığı için yarım
+    /// değerler yalnız gerçek PostgreSQL'de sınanır.
     /// </summary>
     [PostgresRaporFact, Trait("Category", "Postgres")]
     public async Task IsNetIfadesi_M3BasamagiVeYarimDegerde_KuralIleAyni()
@@ -230,14 +307,17 @@ public sealed class FinansPostgresTests
                 M3(11.0812m, 561m, 3), M3(11.0812m, 561m, 6), M3(1.0005m, 100m, 3), M3(1.0005m, 100m, 6),
                 M3(1.6789m, 300m, 3, 0.4444m, 1.2345m, 150m), M3(1.6789m, 300m, 6, 0.4444m, 1.2345m, 150m),
                 // Kontra elle girilmemiş: 1,6789 − 0,4445 = 1,2344 → 1,234; ahşap 0,4445 → 0,445.
-                M3(1.6789m, 300m, 3, 0.4445m, null, 150m)
+                M3(1.6789m, 300m, 3, 0.4445m, null, 150m),
+                // Satır yuvarlama farkı tabana eklenir (normal ve malzemeli dal).
+                M3(1.0005m, 100m, 3), M3(1.6789m, 300m, 3, 0.4444m, 1.2345m, 150m)
             };
+            (kayitlar[7].SatirYuvarlamaFarki, kayitlar[8].SatirYuvarlamaFarki) = (0.57m, -0.13m);
             db.AddRange(kayitlar);
             await db.SaveChangesAsync();
 
             var sqlNetler = await db.Set<FinansIsKaydi>().AsNoTracking().OrderBy(x => x.Id).Select(FinansSorgulari.IsNetIfadesi).ToListAsync();
 
-            Assert.Equal([6216.44m, 6216.55m, 100.10m, 100.05m, 437.10m, 437.01m, 436.95m], sqlNetler);
+            Assert.Equal([6216.44m, 6216.55m, 100.10m, 100.05m, 437.10m, 437.01m, 436.95m, 100.67m, 436.97m], sqlNetler);
             Assert.Equal(kayitlar.Select(FinansTutarKurallari.IsNet), sqlNetler);
         });
     }

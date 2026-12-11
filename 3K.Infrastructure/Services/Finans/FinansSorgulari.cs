@@ -102,15 +102,16 @@ internal static class FinansSorgulari
     /// <summary>
     /// <see cref="FinansTutarKurallari.IsNet"/> kuralının SQL'e çevrilen karşılığı. PostgreSQL <c>round</c>
     /// yarımları sıfırdan uzağa yuvarlar; kuralın para ve m³ yuvarlamasıyla (<see cref="FinansTutarKurallari.FiyatM3"/>,
-    /// kaydın <c>M3FiyatBasamagi</c> sütunuyla) aynıdır.
+    /// kaydın <c>M3FiyatBasamagi</c> sütunuyla) aynıdır; satır yuvarlama farkı tabana eklenir.
     /// </summary>
     internal static readonly Expression<Func<FinansIsKaydi, decimal>> IsNetIfadesi = x =>
         x.ManuelNetTutar ?? (x.AhsapBirimFiyatSnapshot.HasValue
             ? decimal.Round(x.BirimFiyatSnapshot * decimal.Round(x.KontraM3 ?? x.ToplamM3 - (x.AhsapM3 ?? 0m), x.M3FiyatBasamagi)
-                + x.AhsapBirimFiyatSnapshot.Value * decimal.Round(x.AhsapM3 ?? 0m, x.M3FiyatBasamagi), 2)
+                + x.AhsapBirimFiyatSnapshot.Value * decimal.Round(x.AhsapM3 ?? 0m, x.M3FiyatBasamagi), 2) + x.SatirYuvarlamaFarki
             : decimal.Round(x.BirimFiyatSnapshot *
                 (x.FiyatlandirmaBirimiSnapshot == FinansFiyatlandirmaBirimi.Adet ? x.Adet
-                    : x.FiyatlandirmaBirimiSnapshot == FinansFiyatlandirmaBirimi.Metrekup ? decimal.Round(x.ToplamM3, x.M3FiyatBasamagi) : 1m), 2));
+                    : x.FiyatlandirmaBirimiSnapshot == FinansFiyatlandirmaBirimi.Metrekup ? decimal.Round(x.ToplamM3, x.M3FiyatBasamagi) : 1m), 2)
+                + x.SatirYuvarlamaFarki);
 
     /// <summary><see cref="FinansTutarKurallari.SiparisNet(FinansIsKaydi)"/> kuralının SQL karşılığı.</summary>
     internal static readonly Expression<Func<FinansIsKaydi, decimal>> SiparisNetIfadesi = x =>

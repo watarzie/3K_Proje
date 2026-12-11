@@ -96,6 +96,13 @@ namespace _3K.Core.Entities
         /// güncellenirken basamak değişmez.
         /// </summary>
         public short M3FiyatBasamagi { get; set; } = Models.FinansTutarKurallari.YeniM3FiyatBasamagi;
+        /// <summary>
+        /// Satır yuvarlama farkı (kuruş): aylık özet satırının neti görünen m³ × birim fiyata eşit olsun diye satırın kuruş
+        /// farkı satırdaki PO'suz kayıtlara dağıtılır (<see cref="Models.FinansSatirYuvarlamasi"/>). İş neti =
+        /// <see cref="ManuelNetTutar"/> ?? (taban net + bu fark). Yalnız m³ ile fiyatlanan kayıtta sıfırdan farklı olabilir;
+        /// satırı etkileyen her yazmada yeniden yazılır, aktif PO'lu kayıtta değişmez (20261211_01 betiği).
+        /// </summary>
+        public decimal SatirYuvarlamaFarki { get; set; }
         public int? FinansUrunId { get; set; }
         public FinansFiyatlandirmaBirimi FiyatlandirmaBirimiSnapshot { get; set; }
         public decimal BirimFiyatSnapshot { get; set; }

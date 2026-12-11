@@ -58,6 +58,16 @@ public static class FinansPoOnayKurali
         };
     }
 
+    /// <summary>
+    /// Talebin son Onay Merkezi kaydı hâlâ karar ya da yürütme bekliyor: <see cref="Durum"/>'un
+    /// <see cref="FinansPoOnayDurumu.OnayBekliyor"/> verdiği karar/çalıştırma çiftleri. Satır yuvarlaması bu kalemi donuk
+    /// sayar (<see cref="FinansSatirYuvarlamasi.Donuk"/>); SQL karşılığı 20261211_01_Finans_Satir_Yuvarlama_Farki.sql.
+    /// </summary>
+    public static bool KararBekliyor(OnayDurumu? talepKarari, OnayCalistirmaDurumu? talepCalistirma)
+        => talepKarari == OnayDurumu.Bekliyor ||
+           (talepKarari == OnayDurumu.Onaylandi &&
+            talepCalistirma is not (OnayCalistirmaDurumu.Basarili or OnayCalistirmaDurumu.Basarisiz or OnayCalistirmaDurumu.Atlandi));
+
     /// <summary>Kalem yeniden onaya gönderilebilir mi: hiç sunulmamış, reddedilmiş veya onayı düşmüş.</summary>
     public static bool OnayaGonderilebilir(FinansPoOnayDurumu durum)
         => durum is FinansPoOnayDurumu.OnayaSunulmadi or FinansPoOnayDurumu.Reddedildi or FinansPoOnayDurumu.OnayDustu;

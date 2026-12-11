@@ -14,7 +14,8 @@ internal sealed class FinansDuzenliIsService(
     AppDbContext context,
     FinansIslemYurutucu islem,
     FinansDenetimKaydi denetim,
-    FinansFiyatBelirleyici fiyatlar) : IFinansDuzenliIsService
+    FinansFiyatBelirleyici fiyatlar,
+    FinansSatirYuvarlamaYurutucu satirYuvarlama) : IFinansDuzenliIsService
 {
     public async Task<FinansSayfaliSonuc<FinansDuzenliIsModel>> DuzenliIslerSayfaliAsync(
         bool sadeceAktif,
@@ -165,6 +166,7 @@ internal sealed class FinansDuzenliIsService(
         CancellationToken cancellationToken)
     {
         var created = 0;
+        var olusan = new List<FinansIsKaydi>();
         var final = template.BitisTarihi.HasValue && template.BitisTarihi.Value < referansTarihi ? template.BitisTarihi.Value : referansTarihi;
         foreach (var due in DuzenliIsTarihleri(template.BaslangicTarihi, final, template.OlusturmaGunu))
         {
@@ -196,9 +198,11 @@ internal sealed class FinansDuzenliIsService(
             context.Add(work);
             await context.SaveChangesAsync(cancellationToken);
             denetim.Ekle(nameof(FinansIsKaydi), work.Id, "Dönem Oluşturma", "*", null, sourceId);
+            olusan.Add(work);
             created++;
         }
-        await context.SaveChangesAsync(cancellationToken);
+        // m³ ile fiyatlanan dönem kaydı (Özel İş dışı türde) aynı aydaki satıra katılır; satır yeniden tutturulur.
+        await satirYuvarlama.YenidenHesaplaAsync([], olusan, cancellationToken);
         return created;
     }
 

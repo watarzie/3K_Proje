@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
 using _3K.Core.Entities;
 using _3K.Core.Enums;
 using _3K.Core.Helpers;
@@ -139,8 +140,13 @@ public sealed class FinansUrunTarifeTests
     private static FinansUrunKaydetModel Model(decimal fiyat, string paraBirimi, decimal kdv) =>
         new("AMB", "Ambalaj", FinansFiyatlandirmaBirimi.Metrekup, true, 0, [], fiyat, paraBirimi, kdv);
 
-    private static FinansUrunService UrunServisi(AppDbContext context) => new(context, new FinansIslemYurutucu(context),
-        new FinansDenetimKaydi(context, new Kullanici()), new FinansFiyatBelirleyici(context));
+    private static FinansUrunService UrunServisi(AppDbContext context)
+    {
+        var denetim = new FinansDenetimKaydi(context, new Kullanici());
+        return new(context, new FinansIslemYurutucu(context), denetim, new FinansFiyatBelirleyici(context),
+            new FinansSatirYuvarlamaYurutucu(context, denetim, new FinansPoOnayOkuyucu(context),
+                NullLogger<FinansSatirYuvarlamaYurutucu>.Instance));
+    }
 
     private sealed class Kullanici : ICurrentUserService
     {

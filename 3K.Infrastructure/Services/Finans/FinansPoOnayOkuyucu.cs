@@ -33,25 +33,7 @@ internal sealed class FinansPoOnayOkuyucu(AppDbContext context)
         IReadOnlyCollection<FinansIsKaydi> works,
         CancellationToken cancellationToken)
     {
-        var talepIds = works
-            .Where(x => x.PoOnayTalebiId.HasValue && !x.PoOnayNetTutar.HasValue)
-            .Select(x => x.PoOnayTalebiId!.Value)
-            .Distinct()
-            .ToArray();
-        var kararlar = talepIds.Length == 0
-            ? new Dictionary<int, TalepKarari>()
-            : (await context.Set<OnayBekleyenIslem>()
-                    .AsNoTracking()
-                    .Where(x => x.ReferansTipi == OnayReferansTipleri.FinansPoOnayTalebi &&
-                                x.ReferansId.HasValue && talepIds.Contains(x.ReferansId.Value))
-                    .Select(x => new { x.Id, TalepId = x.ReferansId!.Value, x.Durum, x.CalistirmaDurumu, x.KararAciklamasi, x.CalistirmaHatasi })
-                    .ToListAsync(cancellationToken))
-                .GroupBy(x => x.TalepId)
-                .ToDictionary(
-                    x => x.Key,
-                    x => x.OrderByDescending(y => y.Id)
-                        .Select(y => new TalepKarari(y.Durum, y.CalistirmaDurumu, y.KararAciklamasi, y.CalistirmaHatasi))
-                        .First());
+        var kararlar = await SonKararlarAsync(works, cancellationToken);
 
         return works.ToDictionary(x => x.Id, work =>
         {
@@ -112,6 +94,50 @@ internal sealed class FinansPoOnayOkuyucu(AppDbContext context)
         var bilgiler = await BilgileriGetirAsync(onaysiz, cancellationToken);
         throw IsKuraliException.Cakisma(FinansPoOnayKurali.PoEngelMesaji(
             onaysiz.Select(x => (x, bilgiler[x.Id].Durum)).ToArray()));
+    }
+
+    /// <summary>
+    /// Son onay talebi hâlâ karar ya da yürütme bekleyen kalemlerin kimlikleri (<see cref="FinansPoOnayKurali.KararBekliyor"/>).
+    /// Satır yuvarlaması bu kalemleri donuk sayar; onaylanmış neti olan kalem zaten donuktur, burada aranmaz.
+    /// </summary>
+    public async Task<IReadOnlySet<int>> OnayBekleyenKalemlerAsync(
+        IReadOnlyCollection<FinansIsKaydi> works,
+        CancellationToken cancellationToken)
+    {
+        var kararlar = await SonKararlarAsync(works, cancellationToken);
+        return works
+            .Where(x => x.PoOnayTalebiId is { } talepId && !x.PoOnayNetTutar.HasValue &&
+                        kararlar.TryGetValue(talepId, out var karar) &&
+                        FinansPoOnayKurali.KararBekliyor(karar.Durum, karar.Calistirma))
+            .Select(x => x.Id)
+            .ToHashSet();
+    }
+
+    /// <summary>Onaylanmamış kalemlerin son taleplerinin en son Onay Merkezi kaydı (talep başına en büyük kimlik).</summary>
+    private async Task<IReadOnlyDictionary<int, TalepKarari>> SonKararlarAsync(
+        IReadOnlyCollection<FinansIsKaydi> works,
+        CancellationToken cancellationToken)
+    {
+        var talepIds = works
+            .Where(x => x.PoOnayTalebiId.HasValue && !x.PoOnayNetTutar.HasValue)
+            .Select(x => x.PoOnayTalebiId!.Value)
+            .Distinct()
+            .ToArray();
+        if (talepIds.Length == 0)
+            return new Dictionary<int, TalepKarari>();
+
+        return (await context.Set<OnayBekleyenIslem>()
+                .AsNoTracking()
+                .Where(x => x.ReferansTipi == OnayReferansTipleri.FinansPoOnayTalebi &&
+                            x.ReferansId.HasValue && talepIds.Contains(x.ReferansId.Value))
+                .Select(x => new { x.Id, TalepId = x.ReferansId!.Value, x.Durum, x.CalistirmaDurumu, x.KararAciklamasi, x.CalistirmaHatasi })
+                .ToListAsync(cancellationToken))
+            .GroupBy(x => x.TalepId)
+            .ToDictionary(
+                x => x.Key,
+                x => x.OrderByDescending(y => y.Id)
+                    .Select(y => new TalepKarari(y.Durum, y.CalistirmaDurumu, y.KararAciklamasi, y.CalistirmaHatasi))
+                    .First());
     }
 
     private sealed record TalepKarari(

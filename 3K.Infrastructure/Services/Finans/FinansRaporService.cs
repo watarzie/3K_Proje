@@ -147,6 +147,9 @@ namespace _3K.Infrastructure.Services.Finans
                     satir.KdvOrani, satir.NetTutar, satir.KdvTutari, satir.ToplamTutar,
                     string.Join(", ", satir.PoNumaralari), string.Join(", ", satir.FaturaNumaralari)
                 ]);
+                // m³ satırının neti görünen 3 basamaklı m³ × tarifedir; miktar o basamakla yazılır (1,660 m³).
+                if (AylikM3Satiri(satir))
+                    sheet.Cell(row, Sutun("Miktar")).Style.NumberFormat.Format = "#,##0.000";
             }
 
             var toplamSatiri = satirlar.Count + 6;
@@ -299,7 +302,7 @@ namespace _3K.Infrastructure.Services.Finans
                                     PdfCell(table, satir.TalepEden ?? "-");
                                     PdfCell(table, satir.Aciklama ?? "-");
                                     PdfCell(table, satir.SandikAdedi.ToString("0.##", CultureInfo.GetCultureInfo("tr-TR")));
-                                    PdfCell(table, $"{satir.Miktar:0.###} {satir.Birim}");
+                                    PdfCell(table, AylikMiktarMetni(satir));
                                     PdfCell(table, $"{satir.BirimFiyat:0.00} {satir.ParaBirimi}");
                                     PdfCell(table, satir.NetTutar.ToString("0.00"));
                                     PdfCell(table, satir.KdvTutari.ToString("0.00"));
@@ -395,6 +398,13 @@ namespace _3K.Infrastructure.Services.Finans
             range.Style.Fill.BackgroundColor = XLColor.FromHtml("#3F51B5");
             range.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
         }
+
+        /// <summary>Aylık satır m³ ile fiyatlanmış (miktar birimi m³).</summary>
+        internal static bool AylikM3Satiri(FinansAylikIsModel satir) => satir.Birim == "m³";
+
+        /// <summary>Aylık PDF miktar hücresi: m³ satırı 3 basamakla (görünen m³ × tarife = net), diğerleri gereksiz sıfırsız.</summary>
+        internal static string AylikMiktarMetni(FinansAylikIsModel satir)
+            => $"{satir.Miktar.ToString(AylikM3Satiri(satir) ? "0.000" : "0.###")} {satir.Birim}";
 
         private static void WriteRow(IXLWorksheet sheet, int row, IReadOnlyList<object?> values)
         {

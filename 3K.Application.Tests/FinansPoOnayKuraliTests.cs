@@ -193,6 +193,22 @@ public sealed class FinansPoOnayKuraliTests
         Assert.False(new FinansPoOnayUygulaCommandValidator().Validate(new FinansPoOnayUygulaCommand { TalepId = 12 }).IsValid);
     }
 
+    [Fact]
+    public void Onizleme_kdv_toplami_oran_basina_toplam_net_carpi_orandir()
+    {
+        var kalemler = Enumerable.Range(1, 3).Select(id => Kalem(FinansIsTuru.AnaAmbalaj, 0.553416m, 561m, id)).ToList();
+        var dusukOranli = Kalem(FinansIsTuru.AnaAmbalaj, 0.0001m, 561m, 4);
+        dusukOranli.KdvOraniSnapshot = 10m;
+        kalemler.Add(dusukOranli);
+        kalemler.ForEach(x => x.ManuelNetTutar = 310.23m);
+        dusukOranli.ManuelNetTutar = 0.05m;
+
+        var onizleme = FinansPoOnayService.Onizleme(kalemler);
+
+        // %20: 930,69 × 0,20 = 186,138 → 186,14 (kalem başına 3 × 62,05 = 186,15 olurdu); %10: 0,05 × 0,10 → 0,01.
+        Assert.Equal((930.74m, 186.15m, 1116.89m), (onizleme.NetTutar, onizleme.KdvTutari, onizleme.ToplamTutar));
+    }
+
     private static FinansIsKaydi Kalem(FinansIsTuru isTuru, decimal m3, decimal fiyat, int id = 1) => new()
     {
         Id = id,

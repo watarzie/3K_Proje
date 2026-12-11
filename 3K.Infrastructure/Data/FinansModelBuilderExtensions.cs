@@ -116,6 +116,8 @@ internal static class FinansModelBuilderExtensions
             entity.Property(x => x.AhsapM3).HasPrecision(18, 6);
             entity.Property(x => x.KontraM3).HasPrecision(18, 6);
             entity.Property(x => x.M3FiyatBasamagi).HasDefaultValue(_3K.Core.Models.FinansTutarKurallari.YeniM3FiyatBasamagi);
+            // Kuruş farkı; kolonu bilmeyen eski API'nin yazdığı kayıt da 0 ile gelir (20261211_01 betiği).
+            entity.Property(x => x.SatirYuvarlamaFarki).HasPrecision(18, 2).HasDefaultValue(0m);
             entity.Property(x => x.FiyatlandirmaBirimiSnapshot).HasConversion<int>();
             entity.Property(x => x.BirimFiyatSnapshot).HasPrecision(18, 6);
             entity.Property(x => x.AhsapBirimFiyatSnapshot).HasPrecision(18, 6);

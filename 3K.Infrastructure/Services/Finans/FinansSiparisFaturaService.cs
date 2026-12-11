@@ -14,7 +14,8 @@ internal sealed class FinansSiparisFaturaService(
     AppDbContext context,
     FinansIslemYurutucu islem,
     FinansDenetimKaydi denetim,
-    FinansPoOnayOkuyucu poOnay) : IFinansSiparisFaturaService
+    FinansPoOnayOkuyucu poOnay,
+    FinansSatirYuvarlamaYurutucu satirYuvarlama) : IFinansSiparisFaturaService
 {
     public async Task<FinansSayfaliSonuc<FinansSiparisModel>> SiparislerAsync(
         FinansListeFiltre filtre,
@@ -521,7 +522,8 @@ internal sealed class FinansSiparisFaturaService(
         entity.Durum = FinansSiparisDurumu.IptalEdildi;
         denetim.Ekle(nameof(FinansSiparis), id, "İptal", nameof(entity.IptalEdildi), false, true, aciklama);
         await RefreshWorkStatusesAsync(entity.Kalemler.Select(x => x.FinansIsKaydiId), cancellationToken);
-        await context.SaveChangesAsync(cancellationToken);
+        // PO'su iptal edilen kayıt serbest kalır: satırı yeniden tutturulur (PO açılışı değer değiştirmez, iptali değiştirir).
+        await satirYuvarlama.YenidenHesaplaAsync([], entity.Kalemler.Select(x => x.FinansIsKaydi), cancellationToken);
         return true;
     }
 

@@ -112,6 +112,7 @@ public static class DependencyInjection
         services.AddScoped<FinansDenetimKaydi>();
         services.AddScoped<FinansFiyatBelirleyici>();
         services.AddScoped<FinansPoOnayOkuyucu>();
+        services.AddScoped<FinansSatirYuvarlamaYurutucu>();
 
         services.AddScoped<IFinansPanelService, FinansPanelService>();
         services.AddScoped<IFinansIsKaydiService, FinansIsKaydiService>();

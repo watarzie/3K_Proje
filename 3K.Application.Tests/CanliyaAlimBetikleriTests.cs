@@ -1,9 +1,12 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using _3K.Core.Constants;
 using _3K.Core.Entities;
 using _3K.Core.Enums;
+using _3K.Core.Models;
 using _3K.Infrastructure.Data;
+using _3K.Infrastructure.Services.Finans;
 
 namespace _3K.Application.Tests;
 
@@ -25,7 +28,8 @@ namespace _3K.Application.Tests;
 /// 46 <c>uygulandi/2026-12/20261204_02_Sandik_Malzeme_Kullanimi.sql</c>, 47 <c>uygulandi/2026-12/20261204_03_UcK_Saha_Gorunumu_Yetkisi.sql</c>,
 /// 48 <c>uygulandi/2026-12/20261205_01_Proje_Mudurleri.sql</c>, 49 <c>uygulandi/2026-12/20261206_01_Sandik_Kalite_Kontrol_Maddeleri.sql</c>,
 /// 50 <c>uygulandi/2026-12/20261206_02_Sandik_Kalite_Sonucu_Gunluk_Takip.sql</c>, 51 <c>uygulandi/2026-12/20261208_01_Ambalaj_Sekme_Yetkisine_Gecis.sql</c>,
-/// 52 <c>uygulandi/2026-12/20261208_02_Grid_Sandik_Kalite_Onayi_Yetkisi.sql</c>, 53 <c>uygulandi/2026-12/20261210_01_Finans_M3_Fiyat_Basamagi.sql</c>)
+/// 52 <c>uygulandi/2026-12/20261208_02_Grid_Sandik_Kalite_Onayi_Yetkisi.sql</c>, 53 <c>uygulandi/2026-12/20261210_01_Finans_M3_Fiyat_Basamagi.sql</c>,
+/// 54 <c>bekleyen/20261211_01_Finans_Satir_Yuvarlama_Farki.sql</c>)
 /// önceki sürümün şemasında çalıştırılır. Sonuç şeması EF modeliyle
 /// aynıdır (kolon, kısıt, ON DELETE kuralı, indeks). Betiklerin tekrarı hiçbir şeyi değiştirmez: var olan taşıma izi ve
 /// verilmiş izinler korunur. Salt okunur durum sorgusu (<c>kontrol/Betik_Durumu.sql</c>) klasördeki her betiği listeler
@@ -105,6 +109,9 @@ public sealed class CanliyaAlimBetikleriTests
     /// <summary>53: Finans m³ tutar basamağı (FinansIsKayitlari.M3FiyatBasamagi; aktif PO'lu kayıt 6, diğerleri 3).</summary>
     private const string M3FiyatBasamagiBetigi = "20261210_01_Finans_M3_Fiyat_Basamagi";
 
+    /// <summary>54: Finans aylık satır yuvarlama farkı (FinansIsKayitlari.SatirYuvarlamaFarki; serbest kayıtlara dağıtım).</summary>
+    private const string SatirYuvarlamaBetigi = "20261211_01_Finans_Satir_Yuvarlama_Farki";
+
     /// <summary>51'in eklediği Ambalaj düğümleri: Id, kod, etiket, sıra.</summary>
     private static readonly (int Id, string Kod, string LabelKey, int Sira)[] AmbalajSekmeDugumleri =
     [
@@ -115,7 +122,7 @@ public sealed class CanliyaAlimBetikleriTests
         (5285, YetkiKodlari.Ambalaj.KritikIslem, "MENU.AMBALAJ_KRITIK_ISLEM", 5)
     ];
 
-    /// <summary>Canlıda çalıştırma sırası (scripts/database/README.md, sıra 22–29, 34, 30–33, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52 ve 53).</summary>
+    /// <summary>Canlıda çalıştırma sırası (scripts/database/README.md, sıra 22–29, 34, 30–33, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53 ve 54).</summary>
     private static readonly string[] Betikler =
         [.. new[]
         {
@@ -130,7 +137,8 @@ public sealed class CanliyaAlimBetikleriTests
         $"uygulandi/2026-12/{GridIrsaliyeBetigi}.sql", $"uygulandi/2026-12/{SandikKaliteOnayiBetigi}.sql", $"uygulandi/2026-12/{GridIrsaliyeSahadanBetigi}.sql",
         $"uygulandi/2026-12/{GridSandikKapatBetigi}.sql", $"uygulandi/2026-12/{SandikMalzemeBetigi}.sql", $"uygulandi/2026-12/{UcKSahaBetigi}.sql",
         $"uygulandi/2026-12/{ProjeMudurleriBetigi}.sql", $"uygulandi/2026-12/{KaliteKontrolMaddeleriBetigi}.sql", $"uygulandi/2026-12/{KaliteSonucuBetigi}.sql",
-        $"uygulandi/2026-12/{AmbalajSekmeBetigi}.sql", $"uygulandi/2026-12/{GridKaliteOnayiBetigi}.sql", $"uygulandi/2026-12/{M3FiyatBasamagiBetigi}.sql"];
+        $"uygulandi/2026-12/{AmbalajSekmeBetigi}.sql", $"uygulandi/2026-12/{GridKaliteOnayiBetigi}.sql", $"uygulandi/2026-12/{M3FiyatBasamagiBetigi}.sql",
+        $"bekleyen/{SatirYuvarlamaBetigi}.sql"];
 
     /// <summary>Kayıt bloğu taşıyan betikler, ad sırasıyla (kayıt tablosu da ada göre okunur).</summary>
     private static readonly string[] KayitYazanlar =
@@ -138,7 +146,7 @@ public sealed class CanliyaAlimBetikleriTests
             .Append(IcSandikTipiBetigi).Append(OzelIsAgirlikBetigi).Append(AracSoforBetigi).Append(GridSeferleriBetigi).Append(GridIrsaliyeBetigi).Append(SandikKaliteOnayiBetigi)
             .Append(GridIrsaliyeSahadanBetigi).Append(GridSandikKapatBetigi).Append(SandikMalzemeBetigi).Append(UcKSahaBetigi)
             .Append(ProjeMudurleriBetigi).Append(KaliteKontrolMaddeleriBetigi).Append(KaliteSonucuBetigi).Append(AmbalajSekmeBetigi)
-            .Append(GridKaliteOnayiBetigi).Append(M3FiyatBasamagiBetigi).Order(StringComparer.Ordinal)];
+            .Append(GridKaliteOnayiBetigi).Append(M3FiyatBasamagiBetigi).Append(SatirYuvarlamaBetigi).Order(StringComparer.Ordinal)];
 
     private static bool KayitYazar(string betik) => KayitYazanlar.Contains(betik);
 
@@ -205,6 +213,7 @@ public sealed class CanliyaAlimBetikleriTests
         ALTER TABLE "AmbalajIcSandikSablonlari" DROP COLUMN "Aktif";
         ALTER TABLE "FinansIsKayitlari" DROP COLUMN "NetKg", DROP COLUMN "GrossKg";
         ALTER TABLE "FinansIsKayitlari" DROP COLUMN "M3FiyatBasamagi";
+        ALTER TABLE "FinansIsKayitlari" DROP COLUMN "SatirYuvarlamaFarki";
         DROP TABLE "GridIrsaliyeEkleri";
         DROP TABLE "GridSevkKayitlari";
         DROP TABLE "GridSeferleri";
@@ -898,6 +907,178 @@ public sealed class CanliyaAlimBetikleriTests
             Assert.Equal(new short[] { 3, 6, 3, 6 }, await Basamaklar());
             Assert.Equal(kayitlar, await BetikKayitlariAsync(db));
         });
+    }
+
+    /// <summary>
+    /// 54: kolonun eklendiği çalıştırmada satır yuvarlama farkı C# kuralıyla (<see cref="FinansSatirYuvarlamasi"/>) birebir
+    /// aynı yazılır: PA600-27 SARF satırı 609,50, NET satırı 6.216,44; donuk (aktif PO'lu, elle netli, PO öncesi onaylı ya
+    /// da onay bekleyen) kayıt değişmez ve neti hedeften düşülür, onay düşmez; reddedilen talebin kaydı serbesttir;
+    /// malzemeli satırda kontra ve ahşap ayrı yuvarlanır; negatif fark ve yarım (x,xxx5) m³ C# ile aynı; sıfır m³ kayda fark
+    /// yazılmaz, küçük tabanlı kaydın neti eksiye inmez, güvenlik sınırını aşan satıra dokunulmaz; m³ dışı, iptal edilmiş ve
+    /// bütünüyle donuk satır değişmez. Betikten sonra uygulamanın yeniden hesaplaması hiçbir farkı değiştirmez. Önizleme
+    /// sayıları gerçek sonuçla tutar. Tekrar çalıştırma veriyi yeniden yazmaz.
+    /// </summary>
+    [PostgresRaporFact, Trait("Category", "Postgres")]
+    public async Task Postgres_Betik54_SatirFarkiCSharpKuraliylaAyniTekrardaVeriDegismez()
+    {
+        await FinansPostgresTests.InDatabase(async options =>
+        {
+            await using var db = new AppDbContext(options);
+            await db.Database.OpenConnectionAsync();
+            var donem = new DateTime(2026, 12, 1);
+            FinansIsKaydi Kayit(string projeNo, decimal m3, decimal fiyat, FinansIsTuru tur = FinansIsTuru.AnaAmbalaj) => new()
+            {
+                IsAdi = projeNo, ProjeNo = projeNo, Musteri = "QA", IsTuru = tur, KaynakTuru = "Manuel", KaynakAktif = true, Adet = 1,
+                Birim = "m³", BirimM3 = m3, ToplamM3 = m3, AhsapM3 = m3, FiyatlandirmaBirimiSnapshot = FinansFiyatlandirmaBirimi.Metrekup,
+                BirimFiyatSnapshot = fiyat, ParaBirimiSnapshot = "EUR", KdvOraniSnapshot = 20, UretimTarihi = donem,
+                FinansTarihi = donem.AddDays(9), FinansDonemi = donem, KayitTarihi = donem
+            };
+            List<FinansIsKaydi> Satir(string projeNo, decimal fiyat, IEnumerable<decimal> m3ler, FinansIsTuru tur = FinansIsTuru.AnaAmbalaj)
+                => m3ler.Select(m3 => Kayit(projeNo, m3, fiyat, tur)).ToList();
+            FinansSiparis Po(string no, params FinansIsKaydi[] isler)
+            {
+                var po = new FinansSiparis { KayitNo = $"SIP-{no}", PoNumarasi = no, SiparisTarihi = donem, ParaBirimi = "EUR" };
+                foreach (var isKaydi in isler)
+                    po.Kalemler.Add(new FinansSiparisKalemi
+                    {
+                        FinansIsKaydi = isKaydi, Adet = 1, M3 = isKaydi.ToplamM3, FiyatlandirmaBirimiSnapshot = FinansFiyatlandirmaBirimi.Metrekup,
+                        BirimFiyatSnapshot = isKaydi.BirimFiyatSnapshot, ParaBirimiSnapshot = "EUR", KdvOraniSnapshot = 20,
+                        NetTutarSnapshot = FinansTutarKurallari.TabanNet(isKaydi)
+                    });
+                return po;
+            }
+
+            var sarf = Satir("PA600-27", 500m, [0.048555m, 0.069223m, 0.050592m, 0.067529m, 0.024737m, 0.062987m, 0.044185m,
+                0.069396m, 0.054051m, 0.100379m, 0.030174m, 0.055255m, 0.028183m, 0.053561m, 0.050876m, 0.151829m, 0.058350m,
+                0.058350m, 0.070360m, 0.070360m], FinansIsTuru.SarfKereste);
+            var net = Satir("PA600-27", 561m, [0.441412m, 0.629300m, 0.459925m, 0.613898m, 0.224882m, 0.572608m, 0.401680m,
+                0.630870m, 0.491375m, 0.912533m, 0.274313m, 0.502317m, 0.256211m, 0.486920m, 0.462512m, 1.380262m, 0.530451m,
+                0.530451m, 0.639640m, 0.639640m]);
+            // PO öncesi onaylı kayıt donuktur: satır kuruşu en büyük kalıntılı (17.) sandığa gidecekken o onaylı olduğu için
+            // başka sandığa gider; onay düşmez.
+            (net[16].PoOnayNetTutar, net[16].PoOnayParaBirimi) = (FinansTutarKurallari.TabanNet(net[16]), "EUR");
+            var donuklu = Satir("PA600-25", 561m, [0.553416m, 0.553416m, 0.553416m]);
+            var malzemeli = Satir("KONTRA", 600m, [0.003m, 0.003m]);
+            malzemeli.ForEach(x => (x.AhsapBirimFiyatSnapshot, x.AhsapM3, x.KontraM3) = (400m, 0.0016m, 0.0014m));
+            // Onay bekleyen kayıt donuktur; reddedilen talebin kaydı serbesttir.
+            var negatif = Satir("NEGATIF", 100m, [0.0015m, 0.0015m, 0.0015m]);
+            var reddedilen = Satir("RED", 100m, [0.0015m, 0.0015m, 0.0015m]);
+            // Yarım m³ (0,0005 → 0,001) C# ve PostgreSQL'de sıfırdan uzağa yuvarlanır.
+            var yarim = Satir("YARIM", 1000m, [0.0005m, 0.0005m]);
+            var tumuDonuk = Satir("DONUK", 100m, [0.0015m, 0.0015m]);
+            // Sıfır m³ kayıt dağıtıma girmez; küçük tabanlı kayda tabanından fazlası düşülmez; sınırı aşan satıra dokunulmaz.
+            var sifir = Satir("SIFIR", 1000m, [0.0014m, 0.0014m, 0m]);
+            var kucuk = Satir("KUCUK", 10m, [0.0005m, 0.0105m, 0.002m, 0.002m, 0.002m]);
+            kucuk.Skip(2).ToList().ForEach(x => x.ManuelNetTutar = 0.03m);
+            var sinir = Satir("SINIR", 100m, [0.0015m, 0.0015m, 0.0015m]);
+            sinir[0].ManuelNetTutar = 5.00m;
+            var ozel = Kayit("OZEL", 0.0014m, 1000m, FinansIsTuru.OzelIs);
+            var adetli = Kayit("ADET", 0.0014m, 10m);
+            adetli.FiyatlandirmaBirimiSnapshot = FinansFiyatlandirmaBirimi.Adet;
+            var iptal = Kayit("PA600-25", 0.553416m, 561m);
+            iptal.IptalEdildi = true;
+            var talepEden = new Kullanici
+            {
+                AdSoyad = "Sentetik betik", Email = $"betik-{Guid.NewGuid():N}@example.invalid", SifreHash = "synthetic",
+                RolId = SistemRolleri.AdminId
+            };
+            db.Add(talepEden);
+            await db.SaveChangesAsync();
+            FinansPoOnayTalebi Talep(FinansIsKaydi isKaydi, OnayDurumu karar)
+            {
+                var talep = new FinansPoOnayTalebi
+                {
+                    ProjeNo = isKaydi.ProjeNo, Musteri = "QA", IsTuru = isKaydi.IsTuru, ParaBirimi = "EUR", KalemSayisi = 1,
+                    NetTutar = FinansTutarKurallari.TabanNet(isKaydi), OnizlemeJson = """{"kalemler":[{}]}""",
+                    OnizlemeHash = new string('0', 64), TalepEdenKullaniciId = talepEden.Id
+                };
+                isKaydi.PoOnayTalebi = talep;
+                db.Add(talep);
+                db.Add(new OnayBekleyenIslem
+                {
+                    IslemKodu = OnayIslemKodlari.FinansPoIsOnayi, IslemAciklamasi = "PO öncesi iş onayı", CommandType = "test",
+                    PayloadJson = "{}", TalepEdenKullaniciId = talepEden.Id, Durum = karar,
+                    ReferansTipi = OnayReferansTipleri.FinansPoOnayTalebi
+                });
+                return talep;
+            }
+            var bekleyenTalep = Talep(negatif[0], OnayDurumu.Bekliyor);
+            var redTalep = Talep(reddedilen[0], OnayDurumu.Reddedildi);
+            db.AddRange([.. sarf, .. net, .. donuklu, .. malzemeli, .. negatif, .. reddedilen, .. yarim, .. tumuDonuk, .. sifir,
+                .. kucuk, .. sinir, ozel, adetli, iptal]);
+            db.AddRange(Po("PO-DONUK", donuklu[0]), Po("PO-TUMU", [.. tumuDonuk]));
+            await db.SaveChangesAsync();
+            // Onay kaydı talebe kimliğiyle bağlanır (Onay Merkezi'nin referansı).
+            var kuyruk = await db.OnayBekleyenIslemler.OrderBy(x => x.Id).ToListAsync();
+            (kuyruk[0].ReferansId, kuyruk[1].ReferansId) = (bekleyenTalep.Id, redTalep.Id);
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+            // Önceki sürüm: kolon yok.
+            await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "FinansIsKayitlari" DROP COLUMN "SatirYuvarlamaFarki" """);
+            Assert.Equal("UYGULANMAMIŞ", (await BetikDurumuAsync(db))[SatirYuvarlamaBetigi]);
+
+            var betik = $"bekleyen/{SatirYuvarlamaBetigi}.sql";
+            // Salt okunur önizleme: 12 m³ satırı; 9'unda dağıtım var (SARF, NET, PO'lu, malzemeli, negatif, reddedilen, yarım,
+            // sıfır, küçük); tümü PO'lu satırın uygun kaydı yok, sınır satırı sınırı aşar; 36 kaydın farkı değişir, en büyüğü 0,50.
+            var metin = await File.ReadAllTextAsync(Betik(betik));
+            var onizlemeBasi = metin.IndexOf("/*", StringComparison.Ordinal) + 2;
+            await using (var onizleme = db.Database.GetDbConnection().CreateCommand())
+            {
+                onizleme.CommandText = metin[onizlemeBasi..metin.IndexOf("*/", onizlemeBasi, StringComparison.Ordinal)];
+                await using var okuyucu = await onizleme.ExecuteReaderAsync();
+                Assert.True(await okuyucu.ReadAsync());
+                Assert.Equal(("EUR", 12L, 9L, 1L, 1L, 36L, 0.50m), (okuyucu.GetString(0), okuyucu.GetInt64(1), okuyucu.GetInt64(2),
+                    okuyucu.GetInt64(3), okuyucu.GetInt64(4), okuyucu.GetInt64(5), okuyucu.GetDecimal(6)));
+                Assert.False(await okuyucu.ReadAsync());
+            }
+            await CalistirAsync(db, betik);
+            Assert.Equal("uygulanmış", (await BetikDurumuAsync(db))[SatirYuvarlamaBetigi]);
+
+            async Task<List<FinansIsKaydi>> Kayitlar() => await db.Set<FinansIsKaydi>().AsNoTracking()
+                .Include(x => x.SiparisKalemleri).ThenInclude(x => x.FinansSiparis).OrderBy(x => x.Id).ToListAsync();
+            var sonuc = (await Kayitlar()).ToDictionary(x => x.Id);
+            decimal[] Farklar(IEnumerable<FinansIsKaydi> grup) => grup.Select(x => sonuc[x.Id].SatirYuvarlamaFarki).ToArray();
+            decimal Net(IEnumerable<FinansIsKaydi> grup) => grup.Sum(x => FinansTutarKurallari.IsNet(sonuc[x.Id]));
+            Assert.Equal((609.50m, 6216.44m, 931.26m, 3.00m, 0.50m, 0.50m, 1.00m),
+                (Net(sarf), Net(net), Net(donuklu), Net(malzemeli), Net(negatif), Net(reddedilen), Net(yarim)));
+            Assert.Equal((0m, FinansTutarKurallari.TabanNet(sonuc[net[16].Id])), (sonuc[net[16].Id].SatirYuvarlamaFarki, sonuc[net[16].Id].PoOnayNetTutar!.Value));
+            Assert.True(FinansPoOnayKurali.OnayGecerli(sonuc[net[16].Id]));
+            Assert.Equal([0m, 0.29m, 0.28m], Farklar(donuklu));
+            Assert.Equal([0.10m, 0.10m], Farklar(malzemeli));
+            Assert.Equal([0m, -0.05m, -0.05m], Farklar(negatif));
+            // Talepli kayıt talepten sonra eklendiği için kimlik sırası liste sırasından farklı olabilir; kalıntılar eşit, Id sırası.
+            Assert.Equal([-0.04m, -0.03m, -0.03m], Farklar(reddedilen.OrderBy(x => x.Id)));
+            Assert.Equal([-0.50m, -0.50m], Farklar(yarim));
+            Assert.Equal([0.50m, 0.50m, 0m], Farklar(sifir));
+            Assert.Equal([-0.01m, -0.03m, 0m, 0m, 0m], Farklar(kucuk));
+            Assert.Equal((0m, 0.08m), (FinansTutarKurallari.IsNet(sonuc[kucuk[0].Id]), FinansTutarKurallari.IsNet(sonuc[kucuk[1].Id])));
+            Assert.Equal([0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m], Farklar([.. tumuDonuk, .. sinir, ozel, adetli, iptal]));
+
+            // C# kuralı (onay bekleyen kayıt aynı tanımla) betiğin yazdığını birebir verir; uygulamanın yeniden hesaplaması
+            // hiçbir farkı değiştirmez ve sınırı aşan satırı atlar.
+            var cSharp = FinansSatirYuvarlamasi.Hesapla([.. sonuc.Values], x => x.Id == negatif[0].Id);
+            Assert.All(cSharp.Farklar, x => Assert.Equal(x.Value, x.Key.SatirYuvarlamaFarki));
+            Assert.Equal("SINIR", Assert.Single(cSharp.Atlananlar).Anahtar.ProjeNo);
+            var izlenen = await db.Set<FinansIsKaydi>().ToListAsync();
+            await new FinansSatirYuvarlamaYurutucu(db, new FinansDenetimKaydi(db, new BetikKullanicisi()), new FinansPoOnayOkuyucu(db),
+                    NullLogger<FinansSatirYuvarlamaYurutucu>.Instance)
+                .YenidenHesaplaAsync([], izlenen, CancellationToken.None);
+            Assert.False(await db.Set<FinansDegisiklikGecmisi>().AnyAsync());
+            db.ChangeTracker.Clear();
+
+            // Tekrar: kolon var, hiçbir fark yeniden yazılmaz (elle değiştirilen fark yerinde kalır), kayıt çoğalmaz.
+            await db.Database.ExecuteSqlRawAsync("""UPDATE "FinansIsKayitlari" SET "SatirYuvarlamaFarki" = 0.05 WHERE "Id" = {0}""", sarf[0].Id);
+            var kayitlar = await BetikKayitlariAsync(db);
+            await CalistirAsync(db, betik);
+            Assert.Equal(0.05m, (await Kayitlar()).Single(x => x.Id == sarf[0].Id).SatirYuvarlamaFarki);
+            Assert.Equal(kayitlar, await BetikKayitlariAsync(db));
+        });
+    }
+
+    private sealed class BetikKullanicisi : _3K.Core.Interfaces.ICurrentUserService
+    {
+        public int? UserId => 7;
+        public bool IsAuthenticated => true;
     }
 
     /// <summary>

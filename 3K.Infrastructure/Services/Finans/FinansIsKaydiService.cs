@@ -16,7 +16,8 @@ internal sealed class FinansIsKaydiService(
     FinansIslemYurutucu islem,
     FinansDenetimKaydi denetim,
     FinansFiyatBelirleyici fiyatlar,
-    FinansPoOnayOkuyucu poOnay) : IFinansIsKaydiService
+    FinansPoOnayOkuyucu poOnay,
+    FinansSatirYuvarlamaYurutucu satirYuvarlama) : IFinansIsKaydiService
 {
     public async Task<FinansSayfaliSonuc<FinansProjeSecenekModel>> ProjeSecenekleriAsync(
         string? arama,
@@ -204,7 +205,7 @@ internal sealed class FinansIsKaydiService(
             await context.SaveChangesAsync(cancellationToken);
         }
         denetim.Ekle(nameof(FinansIsKaydi), entity.Id, "Oluşturma", "*", null, "Kayıt oluşturuldu");
-        await context.SaveChangesAsync(cancellationToken);
+        await satirYuvarlama.YenidenHesaplaAsync([], [entity], cancellationToken);
         return (await IsKaydiGetirAsync(entity.Id, cancellationToken))!;
     }
 
@@ -279,7 +280,9 @@ internal sealed class FinansIsKaydiService(
         entity.IptalAciklamasi = aciklama.Trim();
         entity.Durum = FinansIsDurumu.IptalEdildi;
         denetim.Ekle(nameof(FinansIsKaydi), id, "İptal", nameof(entity.IptalEdildi), false, true, aciklama);
-        await context.SaveChangesAsync(cancellationToken);
+        // İptal edilen proje kaydı satırdan çıkar: farkı sıfırlanır, kalan kayıtlar satırı yeniden tutturur. Özel İş iptalde
+        // de kendi (tek kayıtlı) satırında kalır; m³ satırıysa farkı yine kendi hedefine göre yazılır.
+        await satirYuvarlama.YenidenHesaplaAsync([], [entity], cancellationToken);
         return true;
     }
 
@@ -299,7 +302,7 @@ internal sealed class FinansIsKaydiService(
         entity.KaynakAktif = true;
         entity.Durum = FinansTutarKurallari.Durum(entity);
         denetim.Ekle(nameof(FinansIsKaydi), id, "Aktifleştirme", nameof(entity.IptalEdildi), true, false);
-        await context.SaveChangesAsync(cancellationToken);
+        await satirYuvarlama.YenidenHesaplaAsync([], [entity], cancellationToken);
         return true;
     }
 
@@ -331,6 +334,7 @@ internal sealed class FinansIsKaydiService(
             throw IsKuraliException.Cakisma("Bu işin tarifesi düzenlenemez.");
 
         var auditBefore = FinansDenetimKaydi.AnlikGoruntu(entity);
+        var eskiSatir = FinansSatirYuvarlamaYurutucu.Anahtarlar([entity]);
         if (model.Miktar.HasValue)
         {
             entity.Adet = model.Miktar.Value;
@@ -348,7 +352,7 @@ internal sealed class FinansIsKaydiService(
         }
         entity.FinansMiktariManuel = true;
         denetim.DegisiklikleriEkle(nameof(FinansIsKaydi), entity, auditBefore);
-        await context.SaveChangesAsync(cancellationToken);
+        await satirYuvarlama.YenidenHesaplaAsync(eskiSatir, [entity], cancellationToken);
         return true;
     }
 
@@ -390,10 +394,12 @@ internal sealed class FinansIsKaydiService(
             if (work is null) return null;
             if (work.IptalEdildi) throw IsKuraliException.Cakisma("İptal edilmiş işin finans tarihi değiştirilemez.");
             denetim.Ekle(nameof(FinansIsKaydi), id, "Finans Tarihi", nameof(work.FinansTarihi), work.FinansTarihi, model.FinansTarihi.Date, model.Aciklama);
+            // Ay değişirse kayıt başka aylık satıra geçer: eski ve yeni satır yeniden tutturulur.
+            var eskiSatir = FinansSatirYuvarlamaYurutucu.Anahtarlar([work]);
             work.FinansTarihi = model.FinansTarihi.Date;
             work.FinansDonemi = FinansTarihKurallari.AyBasi(model.FinansTarihi);
             work.FinansTarihiManuel = true;
-            await context.SaveChangesAsync(cancellationToken);
+            await satirYuvarlama.YenidenHesaplaAsync(eskiSatir, [work], cancellationToken);
             return await ModelAsync(work, cancellationToken);
         }, cancellationToken);
 
@@ -428,6 +434,7 @@ internal sealed class FinansIsKaydiService(
             if (componentTotal.HasValue && model.ManuelNetTutar.HasValue && model.ManuelNetTutar.Value != componentTotal)
                 throw IsKuraliException.Cakisma("Manuel net tutar bileşen toplamına eşit olmalıdır.");
             var before = FinansDenetimKaydi.AnlikGoruntu(work);
+            var eskiSatir = FinansSatirYuvarlamaYurutucu.Anahtarlar([work]);
             work.FiyatlandirmaBirimiSnapshot = model.FiyatlandirmaBirimi;
             work.Adet = model.Adet;
             if (katlanir)
@@ -458,12 +465,14 @@ internal sealed class FinansIsKaydiService(
             work.KdvOraniSnapshot = model.KdvOrani;
             work.FinansMiktariManuel = true;
             work.FiyatBilesenleriJson = model.Bilesenler is null ? null : JsonSerializer.Serialize(model.Bilesenler);
-            if (FinansTutarKurallari.IsNet(work) <= 0) throw IsKuraliException.Cakisma("İş net bedeli sıfırdan büyük olmalıdır.");
+            // Satır farkı yeni fiyatla aşağıda yeniden yazılır; eski fiyatın farkı bu denetime girmez.
+            if ((work.ManuelNetTutar ?? FinansTutarKurallari.TabanNet(work)) <= 0)
+                throw IsKuraliException.Cakisma("İş net bedeli sıfırdan büyük olmalıdır.");
             work.Durum = FinansTutarKurallari.Durum(work);
             denetim.DegisiklikleriEkle(nameof(FinansIsKaydi), work, before);
             if (!string.IsNullOrWhiteSpace(model.Aciklama))
                 denetim.Ekle(nameof(FinansIsKaydi), id, "Fiyatlandırma", "Gerekçe", null, null, model.Aciklama.Trim());
-            await context.SaveChangesAsync(cancellationToken);
+            await satirYuvarlama.YenidenHesaplaAsync(eskiSatir, [work], cancellationToken);
             return await ModelAsync(work, cancellationToken);
         }, cancellationToken);
 
@@ -484,6 +493,7 @@ internal sealed class FinansIsKaydiService(
             if (!FinansHacimKurallari.ElleGirilebilir(work.SandikCinsi, work.SandikTipi, work.HacimManuel))
                 throw IsKuraliException.Cakisma("Ahşap/kontra m³ yalnız kontrplak sandıkta girilir; ahşap sandığın m³'ü üretimden gelir.");
             var before = FinansDenetimKaydi.AnlikGoruntu(work);
+            var eskiSatir = FinansSatirYuvarlamaYurutucu.Anahtarlar([work]);
             work.AhsapM3 = decimal.Round(model.AhsapM3, 6, MidpointRounding.AwayFromZero);
             work.KontraM3 = decimal.Round(model.KontraM3, 6, MidpointRounding.AwayFromZero);
             work.HacimManuel = true;
@@ -497,7 +507,7 @@ internal sealed class FinansIsKaydiService(
             denetim.DegisiklikleriEkle(nameof(FinansIsKaydi), work, before);
             if (!string.IsNullOrWhiteSpace(model.Aciklama))
                 denetim.Ekle(nameof(FinansIsKaydi), id, "Hacim", "Gerekçe", null, null, model.Aciklama.Trim());
-            await context.SaveChangesAsync(cancellationToken);
+            await satirYuvarlama.YenidenHesaplaAsync(eskiSatir, [work], cancellationToken);
             return await ModelAsync(work, cancellationToken);
         }, cancellationToken);
 

@@ -317,6 +317,29 @@ public sealed class FinansRaporTests
     }
 
     /// <summary>
+    /// Aylık raporda m³ satırının miktarı 3 basamakla yazılır (görünen m³ × tarife = net; 1,660 m³ "1,66" değil);
+    /// adet satırı gereksiz sıfırsız kalır. PDF metni ve Excel hücre biçimi aynı kuralı izler.
+    /// </summary>
+    [Fact]
+    public void Aylik_rapor_m3_miktarini_uc_basamakla_yazar()
+    {
+        FinansAylikIsModel Satir(decimal miktar, string birim) => new("Proje", null, 10, "P:10", "M", FinansIsTuru.AnaAmbalaj,
+            "Ana Ambalaj", "PA-10", "Ana Ambalaj", null, null, null, null, Tarih, Tarih, 3m, miktar, birim, 561m, 20m, 931.26m,
+            186.26m, 1117.52m, "EUR", 0m, 0m, 0m, 0m, [1], [], [], "Sipariş Bekliyor", false, false, false, null);
+        var m3 = Satir(1.660m, "m³");
+        var adet = Satir(2m, "Adet");
+
+        Assert.Equal((1.660m.ToString("0.000") + " m³", "2 Adet"),
+            (FinansRaporService.AylikMiktarMetni(m3), FinansRaporService.AylikMiktarMetni(adet)));
+        using var workbook = new XLWorkbook(new MemoryStream(FinansRaporService.AylikExcelOlustur([m3, adet], 2026, 12)));
+        var sheet = Assert.Single(workbook.Worksheets);
+        var miktar = Array.IndexOf(FinansRaporService.AylikExcelBasliklari, "Miktar") + 1;
+        Assert.Equal("#,##0.000", sheet.Cell(5, miktar).Style.NumberFormat.Format);
+        Assert.Equal(1.660m, sheet.Cell(5, miktar).GetValue<decimal>());
+        Assert.NotEqual("#,##0.000", sheet.Cell(6, miktar).Style.NumberFormat.Format);
+    }
+
+    /// <summary>
     /// En uzun (2000 karakter, boşluksuz) ve kontrol karakteri içeren açıklama aylık PDF/Excel'i ve işler raporunu
     /// bozmaz: dosyalar üretilir, Excel açıklamayı metin olarak taşır.
     /// </summary>

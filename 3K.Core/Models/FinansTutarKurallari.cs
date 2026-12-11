@@ -23,6 +23,14 @@ public static class FinansTutarKurallari
         return new FinansTutar(net, kdv, net + kdv);
     }
 
+    /// <summary>
+    /// Birden çok kalemi tek tutar olarak gösteren satırın/belgenin KDV'si: aynı KDV oranlı kalemlerin net toplamı × oran,
+    /// oran başına bir kez yuvarlanır (kalem KDV'lerinin toplamı değil). Okuyan, gösterilen net × oranı hesapladığında aynı
+    /// KDV'yi bulur (aylık satır, PO öncesi onay görüntüsü).
+    /// </summary>
+    public static decimal KdvToplami(IEnumerable<(decimal Net, decimal KdvOrani)> kalemler)
+        => kalemler.GroupBy(x => x.KdvOrani).Sum(x => Para(x.Sum(y => y.Net) * x.Key / 100m));
+
     /// <summary>KDV dahil brüt tutardan net ve KDV'yi ayırır; KDV brüt ile net arasındaki farktır.</summary>
     public static FinansTutar KdvDahilHesapla(decimal brut, decimal kdvOrani)
     {
@@ -78,14 +86,27 @@ public static class FinansTutarKurallari
         work.HesaplamaYontemi != FinansHesaplamaYontemi.Bilesenli;
 
     /// <summary>
-    /// İşin net bedeli: elle girilmiş net tutar; malzemeli fiyatta (kontrplak) kontra m³ × kontra tarifesi +
-    /// ahşap m³ × ahşap tarifesi; diğerlerinde birim fiyat × fiyatlandırma miktarı. m³ kaydın basamağına yuvarlanarak
-    /// çarpılır (<see cref="FiyatM3"/>). SQL karşılığı FinansSorgulari.IsNetIfadesi.
+    /// İşin net bedeli: elle girilmiş net tutar; yoksa taban net (<see cref="TabanNet"/>) + satır yuvarlama farkı
+    /// (<see cref="FinansIsKaydi.SatirYuvarlamaFarki"/>, <see cref="FinansSatirYuvarlamasi"/>). SQL karşılığı
+    /// FinansSorgulari.IsNetIfadesi.
     /// </summary>
-    public static decimal IsNet(FinansIsKaydi work) => work.ManuelNetTutar ?? (work.AhsapBirimFiyatSnapshot.HasValue
+    public static decimal IsNet(FinansIsKaydi work) => work.ManuelNetTutar ?? TabanNet(work) + work.SatirYuvarlamaFarki;
+
+    /// <summary>
+    /// Satır farkı eklenmeden önceki kayıt neti: malzemeli fiyatta (kontrplak) kontra m³ × kontra tarifesi + ahşap m³ ×
+    /// ahşap tarifesi; diğerlerinde birim fiyat × fiyatlandırma miktarı. m³ kaydın basamağına yuvarlanarak çarpılır
+    /// (<see cref="FiyatM3"/>). Elle girilmiş net tutarı dikkate almaz.
+    /// </summary>
+    public static decimal TabanNet(FinansIsKaydi work) => work.AhsapBirimFiyatSnapshot.HasValue
         ? MalzemeliNet(work, work.BirimFiyatSnapshot, work.AhsapBirimFiyatSnapshot.Value)
         : Para(work.BirimFiyatSnapshot * FiyatlandirmaMiktari(work.FiyatlandirmaBirimiSnapshot, work.Adet,
-            FiyatM3(work.ToplamM3, work.M3FiyatBasamagi))));
+            FiyatM3(work.ToplamM3, work.M3FiyatBasamagi)));
+
+    /// <summary>Malzemeli fiyatta kaydın kontra m³'ü: elle girilmişse o, değilse toplam − ahşap (<see cref="MalzemeliNet"/>).</summary>
+    public static decimal MalzemeliKontraM3(FinansIsKaydi work) => work.KontraM3 ?? work.ToplamM3 - (work.AhsapM3 ?? 0m);
+
+    /// <summary>Malzemeli fiyatta kaydın ahşap m³'ü (<see cref="MalzemeliNet"/>).</summary>
+    public static decimal MalzemeliAhsapM3(FinansIsKaydi work) => work.AhsapM3 ?? 0m;
 
     /// <summary>
     /// Malzemeli net: kontra m³ × kontra fiyatı + ahşap m³ × ahşap fiyatı; kontra ve ahşap m³ ayrı ayrı kaydın basamağına
@@ -93,8 +114,8 @@ public static class FinansTutarKurallari
     /// <see cref="FinansHacimKurallari"/>).
     /// </summary>
     public static decimal MalzemeliNet(FinansIsKaydi work, decimal kontraFiyati, decimal ahsapFiyati) =>
-        Para(kontraFiyati * FiyatM3(work.KontraM3 ?? work.ToplamM3 - (work.AhsapM3 ?? 0m), work.M3FiyatBasamagi)
-            + ahsapFiyati * FiyatM3(work.AhsapM3 ?? 0m, work.M3FiyatBasamagi));
+        Para(kontraFiyati * FiyatM3(MalzemeliKontraM3(work), work.M3FiyatBasamagi)
+            + ahsapFiyati * FiyatM3(MalzemeliAhsapM3(work), work.M3FiyatBasamagi));
 
     /// <summary>
     /// m³ dağıtımının (PO kalemi ya da fatura kalemi) neti: dağıtım kalan m³'ün tamamını alıyorsa kalan net birebir verilir

@@ -14,7 +14,8 @@ internal sealed class FinansUretimAktarimService(
     AppDbContext context,
     FinansIslemYurutucu islem,
     FinansDenetimKaydi denetim,
-    FinansFiyatBelirleyici fiyatlar) : IFinansUretimAktarimService
+    FinansFiyatBelirleyici fiyatlar,
+    FinansSatirYuvarlamaYurutucu satirYuvarlama) : IFinansUretimAktarimService
 {
     public async Task<FinansSenkronizasyonSonucModel> UretimKayitlariniAktarAsync(
         IReadOnlyList<FinansUretimAktarimModel> modeller,
@@ -42,6 +43,9 @@ internal sealed class FinansUretimAktarimService(
         var created = 0;
         var updated = 0;
         var deactivated = 0;
+        // Aktarımın dokunduğu aylık satırlar (kaydın eski ve yeni satırı): satır yuvarlama farkı sonunda bir kez yazılır.
+        var eskiSatirlar = new HashSet<FinansSatirAnahtari>();
+        var dokunulan = new List<FinansIsKaydi>();
         foreach (var model in modeller)
         {
             var sourceType = model.KaynakTuru.Trim().ToUpperInvariant();
@@ -87,6 +91,7 @@ internal sealed class FinansUretimAktarimService(
             else
             {
                 var auditBefore = FinansDenetimKaydi.AnlikGoruntu(entity);
+                eskiSatirlar.Add(FinansSatirYuvarlamasi.Anahtar(entity));
                 var oldActive = entity.KaynakAktif;
                 var activeOrderLines = entity.SiparisKalemleri.Where(x => !x.FinansSiparis.IptalEdildi).ToList();
                 var orderedAdet = activeOrderLines.Sum(x => x.Adet);
@@ -147,8 +152,10 @@ internal sealed class FinansUretimAktarimService(
 
             entity.Durum = FinansTutarKurallari.Durum(entity);
             await context.SaveChangesAsync(cancellationToken);
+            dokunulan.Add(entity);
         }
 
+        await satirYuvarlama.YenidenHesaplaAsync(eskiSatirlar, dokunulan, cancellationToken);
         return new FinansSenkronizasyonSonucModel(created, updated, deactivated);
     }
 

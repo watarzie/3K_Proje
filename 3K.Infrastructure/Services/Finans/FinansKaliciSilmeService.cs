@@ -18,7 +18,8 @@ namespace _3K.Infrastructure.Services.Finans;
 internal sealed class FinansKaliciSilmeService(
     AppDbContext context,
     FinansIslemYurutucu islem,
-    FinansDenetimKaydi denetim) : IFinansKaliciSilmeService
+    FinansDenetimKaydi denetim,
+    FinansSatirYuvarlamaYurutucu satirYuvarlama) : IFinansKaliciSilmeService
 {
     public async Task<FinansKaliciSilOnizlemeModel?> KaliciSilOnizlemeAsync(string varlikTuru, int id, CancellationToken cancellationToken)
     {
@@ -87,13 +88,19 @@ internal sealed class FinansKaliciSilmeService(
             if (preview.Surum != model.Surum) throw IsKuraliException.Cakisma("Kayıt veya ilişkileri değişti; bağımlılık önizlemesini yeniden açın.");
             if (!preview.Silinebilir) throw IsKuraliException.Cakisma(string.Join(" ", preview.Engeller));
             var entity = (await context.FinansHedefKaydiAsync(model.VarlikTuru, model.Id, cancellationToken))!;
+            // Silinen iş satırından çıkar; silinen PO'nun işleri serbest kalır. İkisinde de satır yeniden tutturulur.
+            var eskiSatirlar = entity is FinansIsKaydi silinen
+                ? FinansSatirYuvarlamaYurutucu.Anahtarlar([silinen])
+                : new HashSet<FinansSatirAnahtari>();
             if (entity is FinansIsKaydi work && work.KaynakKayitId is not null)
                 context.Add(new FinansKaynakBastirma { KaynakTuru = work.KaynakTuru, KaynakKayitId = work.KaynakKayitId, KaynakBileseni = work.KaynakBileseni, Aciklama = model.Aciklama.Trim() });
             denetim.Ekle(entity.GetType().Name, model.Id, "Kalıcı Silme", "*", JsonSerializer.Serialize(FinansDenetimKaydi.AnlikGoruntu(entity)), preview.Referans, model.Aciklama);
             var affectedWorkIds = await BirlikteSilAsync(entity, model.VarlikTuru, cancellationToken);
             context.Remove(entity);
             await context.SaveChangesAsync(cancellationToken);
-            await DurumlariYenileAsync(entity, affectedWorkIds, cancellationToken);
+            var etkilenenIsler = await DurumlariYenileAsync(entity, affectedWorkIds, cancellationToken);
+            await satirYuvarlama.YenidenHesaplaAsync(
+                eskiSatirlar, entity is FinansSiparis ? etkilenenIsler : [], cancellationToken);
             return true;
         }, cancellationToken);
 
@@ -120,8 +127,8 @@ internal sealed class FinansKaliciSilmeService(
         return workIds;
     }
 
-    /// <summary>Silinen PO/fatura satırlarından sonra PO ve iş durumları yeniden türetilir.</summary>
-    private async Task DurumlariYenileAsync(BaseEntity entity, IReadOnlyList<int> workIds, CancellationToken cancellationToken)
+    /// <summary>Silinen PO/fatura satırlarından sonra PO ve iş durumları yeniden türetilir; durumu yenilenen işleri döndürür.</summary>
+    private async Task<IReadOnlyList<FinansIsKaydi>> DurumlariYenileAsync(BaseEntity entity, IReadOnlyList<int> workIds, CancellationToken cancellationToken)
     {
         if (entity is FinansFatura invoice)
         {
@@ -136,7 +143,7 @@ internal sealed class FinansKaliciSilmeService(
                 denetim.DegisiklikEkle(nameof(FinansSiparis), order.Id, nameof(order.Durum), oldStatus, order.Durum);
             }
         }
-        if (workIds.Count == 0) return;
+        if (workIds.Count == 0) return [];
         var works = await context.IsKaydiDetayQuery(true).Where(x => workIds.Contains(x.Id)).ToListAsync(cancellationToken);
         foreach (var work in works)
         {
@@ -145,5 +152,6 @@ internal sealed class FinansKaliciSilmeService(
             denetim.DegisiklikEkle(nameof(FinansIsKaydi), work.Id, nameof(FinansIsKaydi.Durum), oldStatus, work.Durum);
         }
         await context.SaveChangesAsync(cancellationToken);
+        return works;
     }
 }

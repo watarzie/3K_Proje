@@ -891,13 +891,13 @@ public sealed class FinansModuluTests
     }
 
     /// <summary>
-    /// Ana ambalaj satırının miktarı sandık m³'lerinin yuvarlanmamış toplamıdır (Ambalaj listesi ve "Ahşap m³" ile aynı);
-    /// net ve KDV, PO kalemleri gibi sandık başına hesaplanıp toplanır. Miktar ikiye yuvarlanınca satır 1,66 m³ gösterip
-    /// 1,660248 m³'ün netini taşıyordu (canlı PA600-25: 11,07 m³ ↔ Ambalaj 11,068 m³). Sandığın neti görünen 3 basamaklı
-    /// m³'le hesaplanır (PA600-27, 10.12.2026): yuvarlama sandık başınadır, toplam m³ yuvarlanıp çarpılmaz.
+    /// Ana ambalaj satırının miktarı sandık m³'lerinin görünen 3 basamaklı toplamıdır ve satırın neti bu miktar × fiyattır
+    /// (satır yuvarlaması, 11.12.2026). Sandık neti görünen sandık m³'üyle hesaplanır; satırla aradaki kuruş farkı PO'suz
+    /// sandığa dağıtılır, PO'lu sandık değişmez. Önceki kural (10.12.2026, PA600-27) satırı sandık netlerinin toplamı
+    /// bırakıyordu: 1,660 m³ × 561 = 931,26 yerine 930,69 görünüyordu.
     /// </summary>
     [Fact]
-    public void Aylik_ana_ambalaj_miktari_sandik_m3_toplamidir_yuvarlanmaz_net_sandik_basina_hesaplanir()
+    public void Aylik_ana_ambalaj_miktari_gorunen_m3_net_gorunen_m3_carpi_fiyat_po_lu_sandik_degismez()
     {
         var siparis = new FinansSiparis { PoNumarasi = "PO-1" };
         FinansIsKaydi Sandik(int id) => new()
@@ -915,12 +915,41 @@ public sealed class FinansModuluTests
                 FinansSiparis = siparis, FinansIsKaydi = sandik, M3 = sandik.ToplamM3,
                 FiyatlandirmaBirimiSnapshot = FinansFiyatlandirmaBirimi.Metrekup, NetTutarSnapshot = 310.23m
             });
+        foreach (var (kayit, fark) in FinansSatirYuvarlamasi.Farklar(sandiklar, _ => false))
+            kayit.SatirYuvarlamaFarki = fark;
 
         var satir = Assert.Single(FinansAylikOzetService.AylikModelleriOlustur(sandiklar, new Dictionary<int, string>()));
 
-        Assert.Equal((1.660248m, 1.660248m, 1.106832m), (satir.Miktar, satir.AhsapM3, satir.SiparisMiktari));
-        // 3 × Para(561 × 0,553) = 3 × 310,23 = 930,69; yuvarlanmış toplam miktarla 1,66 × 561 = 931,26 olurdu.
-        Assert.Equal((930.69m, 186.15m, 1116.84m), (satir.NetTutar, satir.KdvTutari, satir.ToplamTutar));
+        Assert.Equal((1.660m, 1.660m, 1.107m), (satir.Miktar, satir.AhsapM3, satir.SiparisMiktari));
+        // PO'lu iki sandık 310,23'te kalır; PO'suz sandık 310,23 + 0,57 = 310,80 alır: satır 561 × 1,660 = 931,26.
+        Assert.Equal((0m, 0m, 0.57m), (sandiklar[0].SatirYuvarlamaFarki, sandiklar[1].SatirYuvarlamaFarki, sandiklar[2].SatirYuvarlamaFarki));
+        Assert.Equal(FinansTutarKurallari.Para(satir.Miktar * satir.BirimFiyat), satir.NetTutar);
+        // Satır KDV'si satır neti × oran: 931,26 × %20 = 186,25 (sandık KDV'lerinin toplamı 186,26 olurdu); brüt net + KDV.
+        Assert.Equal((931.26m, 186.25m, 1117.51m), (satir.NetTutar, satir.KdvTutari, satir.ToplamTutar));
+    }
+
+    /// <summary>PA600-27 (NET 561 €): 20 sandıklı satır 11,081 m³ gösterir ve neti 11,081 × 561 = 6.216,44'tür.</summary>
+    [Fact]
+    public void Aylik_pa600_27_satir_neti_gorunen_m3_carpi_fiyattir()
+    {
+        decimal[] m3ler =
+        [
+            0.441412m, 0.629300m, 0.459925m, 0.613898m, 0.224882m, 0.572608m, 0.401680m, 0.630870m, 0.491375m, 0.912533m,
+            0.274313m, 0.502317m, 0.256211m, 0.486920m, 0.462512m, 1.380262m, 0.530451m, 0.530451m, 0.639640m, 0.639640m
+        ];
+        var sandiklar = m3ler.Select((m3, i) => new FinansIsKaydi
+        {
+            Id = i + 1, ProjeId = 27, ProjeNo = "PA600-27", Musteri = "M", IsTuru = FinansIsTuru.AnaAmbalaj, KaynakAktif = true,
+            Adet = 1, BirimM3 = m3, ToplamM3 = m3, AhsapM3 = m3, FiyatlandirmaBirimiSnapshot = FinansFiyatlandirmaBirimi.Metrekup,
+            BirimFiyatSnapshot = 561m, ParaBirimiSnapshot = "EUR", KdvOraniSnapshot = 20m
+        }).ToArray();
+        foreach (var (kayit, fark) in FinansSatirYuvarlamasi.Farklar(sandiklar, _ => false))
+            kayit.SatirYuvarlamaFarki = fark;
+
+        var satir = Assert.Single(FinansAylikOzetService.AylikModelleriOlustur(sandiklar, new Dictionary<int, string>()));
+
+        Assert.Equal((11.081m, 11.081m, 6216.44m), (satir.Miktar, satir.AhsapM3, satir.NetTutar));
+        Assert.Equal(FinansTutarKurallari.Para(satir.Miktar * satir.BirimFiyat), satir.NetTutar);
     }
 
     [PostgresRaporFact, Trait("Category", "Postgres")]
