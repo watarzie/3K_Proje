@@ -1,11 +1,13 @@
 using System.Globalization;
 using System.Linq.Expressions;
+using _3K.Core.Constants;
 using _3K.Core.Entities;
 using _3K.Core.Enums;
 using _3K.Core.Interfaces;
 using _3K.Core.Models;
 using _3K.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Query;
 
 namespace _3K.Infrastructure.Repositories
 {
@@ -115,6 +117,7 @@ namespace _3K.Infrastructure.Repositories
         public async Task<OnayGecmisiSayfaliSonuc> GetGecmisAsync(
             int kullaniciId,
             bool bekleyenleriGorebilir,
+            bool tumKayitlariGorebilir,
             OnayErisimKapsami erisimKapsami,
             OnayGecmisiFiltresi filtre,
             ProjeGorunurlukKapsami gorunurluk,
@@ -124,6 +127,7 @@ namespace _3K.Infrastructure.Repositories
                 _context.OnayBekleyenIslemler.AsNoTracking(),
                 kullaniciId,
                 bekleyenleriGorebilir,
+                tumKayitlariGorebilir,
                 erisimKapsami,
                 filtre.Kapsam,
                 gorunurluk);
@@ -186,6 +190,7 @@ namespace _3K.Infrastructure.Repositories
             int id,
             int kullaniciId,
             bool bekleyenleriGorebilir,
+            bool tumKayitlariGorebilir,
             OnayErisimKapsami erisimKapsami,
             ProjeGorunurlukKapsami gorunurluk,
             CancellationToken cancellationToken = default)
@@ -195,6 +200,7 @@ namespace _3K.Infrastructure.Repositories
                     _context.OnayBekleyenIslemler.AsNoTracking(),
                     kullaniciId,
                     bekleyenleriGorebilir,
+                    tumKayitlariGorebilir,
                     erisimKapsami,
                     OnayGecmisiKapsami.Tumu,
                     gorunurluk)
@@ -272,6 +278,7 @@ namespace _3K.Infrastructure.Repositories
             IQueryable<OnayBekleyenIslem> query,
             int kullaniciId,
             bool bekleyenleriGorebilir,
+            bool tumKayitlariGorebilir,
             OnayErisimKapsami erisimKapsami,
             OnayGecmisiKapsami kapsam,
             ProjeGorunurlukKapsami gorunurluk)
@@ -286,6 +293,24 @@ namespace _3K.Infrastructure.Repositories
                 islem.TalepEdenKullaniciId == kullaniciId ||
                 islem.OnaylayanKullaniciId == kullaniciId;
 
+            if (tumKayitlariGorebilir)
+            {
+                // onay-gecmisi-tumu R: başkasının talebi ve kararı da görünür (kim neyi onayladı izlenir); proje görünürlüğü
+                // (Y-21) aynı koşulla uygulanır. Finans PO iş onayı genişlemez: detayı Finans sekme izni olmadan tutar
+                // gösterir; o kayıt yalnız kendi ve onaylayabileceği bekleyen olarak görünür (aşağıdaki mevcut kural).
+                var yalnizBekleyen = kapsam == OnayGecmisiKapsami.Bekleyenler;
+                Expression<Func<OnayBekleyenIslem, bool>> herkesin = islem =>
+                    islem.IslemKodu != OnayIslemKodlari.FinansPoIsOnayi &&
+                    (!yalnizBekleyen || islem.Durum == OnayDurumu.Bekliyor);
+                var gorulebilir = bekleyenleriGorebilir
+                    ? Veya(herkesin, YetkiliBekleyenIfadesi(kullaniciId, erisimKapsami))
+                    : herkesin;
+                return query.Where(ProjeGorunurlukKurali.OnayGecmisiIfadesi(
+                    gorunurluk,
+                    yalnizBekleyen ? null : kendi,
+                    gorulebilir));
+            }
+
             if (!bekleyenleriGorebilir)
             {
                 return kapsam == OnayGecmisiKapsami.Bekleyenler
@@ -299,6 +324,15 @@ namespace _3K.Infrastructure.Repositories
             return kapsam == OnayGecmisiKapsami.Bekleyenler
                 ? query.Where(ProjeGorunurlukKurali.OnayGecmisiIfadesi(gorunurluk, null, bekleyen))
                 : query.Where(ProjeGorunurlukKurali.OnayGecmisiIfadesi(gorunurluk, kendi, bekleyen));
+        }
+
+        private static Expression<Func<OnayBekleyenIslem, bool>> Veya(
+            Expression<Func<OnayBekleyenIslem, bool>> sol,
+            Expression<Func<OnayBekleyenIslem, bool>> sag)
+        {
+            var parametre = sol.Parameters[0];
+            var sagGovde = ReplacingExpressionVisitor.Replace(sag.Parameters[0], parametre, sag.Body);
+            return Expression.Lambda<Func<OnayBekleyenIslem, bool>>(Expression.OrElse(sol.Body, sagGovde), parametre);
         }
 
         private static IQueryable<OnayBekleyenIslem> YetkiliBekleyenleriFiltrele(

@@ -328,7 +328,7 @@ public sealed class ProjeGorunurlukListePostgresTests
             // Adlar sıralı ve virgülle birleşik: toplam ayrı Count'tan gelir, sayfa ile aynı kümeyi saymalıdır.
             async Task<(string Adlar, int Toplam)> ListeAsync(OnayGecmisiKapsami kapsam, ProjeGorunurlukKapsami gorunurluk)
             {
-                var sonuc = await repo.GetGecmisAsync(v.MudurKullaniciId, true, erisim,
+                var sonuc = await repo.GetGecmisAsync(v.MudurKullaniciId, true, false, erisim,
                     new OnayGecmisiFiltresi { Kapsam = kapsam, Sayfa = 1, SayfaBoyutu = 50 }, gorunurluk, Ct);
                 return (string.Join(",", sonuc.Kayitlar.Select(x => x.IslemAciklamasi).Order(StringComparer.Ordinal)), sonuc.ToplamKayit);
             }
@@ -342,11 +342,100 @@ public sealed class ProjeGorunurlukListePostgresTests
             Assert.Equal(6, (await ListeAsync(OnayGecmisiKapsami.Tumu, ProjeGorunurlukKapsami.Tumu)).Toplam);
 
             // Detay: görünmeyen bekleyen kayıt olmayan kayıtla aynı (null); kendi talebi ve görünen kayıt açılır.
-            Assert.Null(await repo.GetGecmisDetayiAsync(idler["baska"], v.MudurKullaniciId, true, erisim, sinirli, Ct));
-            Assert.Null(await repo.GetGecmisDetayiAsync(int.MaxValue, v.MudurKullaniciId, true, erisim, sinirli, Ct));
-            Assert.NotNull(await repo.GetGecmisDetayiAsync(idler["kendi-talep-baska"], v.MudurKullaniciId, true, erisim, sinirli, Ct));
-            Assert.NotNull(await repo.GetGecmisDetayiAsync(idler["kendi"], v.MudurKullaniciId, true, erisim, sinirli, Ct));
-            Assert.NotNull(await repo.GetGecmisDetayiAsync(idler["baska"], v.MudurKullaniciId, true, erisim, ProjeGorunurlukKapsami.Tumu, Ct));
+            Assert.Null(await repo.GetGecmisDetayiAsync(idler["baska"], v.MudurKullaniciId, true, false, erisim, sinirli, Ct));
+            Assert.Null(await repo.GetGecmisDetayiAsync(int.MaxValue, v.MudurKullaniciId, true, false, erisim, sinirli, Ct));
+            Assert.NotNull(await repo.GetGecmisDetayiAsync(idler["kendi-talep-baska"], v.MudurKullaniciId, true, false, erisim, sinirli, Ct));
+            Assert.NotNull(await repo.GetGecmisDetayiAsync(idler["kendi"], v.MudurKullaniciId, true, false, erisim, sinirli, Ct));
+            Assert.NotNull(await repo.GetGecmisDetayiAsync(idler["baska"], v.MudurKullaniciId, true, false, erisim, ProjeGorunurlukKapsami.Tumu, Ct));
+        });
+    }
+
+    /// <summary>
+    /// onay-gecmisi-tumu R (11.12.2026): kullanıcı başkasının talebini ve başkasının verdiği kararı da görür (kim neyi
+    /// onayladı); izinsiz kullanıcı onları görmez. Proje görünürlüğü (Y-21) aynı koşulla geçerlidir. Finans PO iş onayı
+    /// bu izinle genişlemez (detayı Finans tutarı taşır). "Bekleyenler" yalnız bekleyen kayıttır, onay yetkisi vermez.
+    /// </summary>
+    [PostgresRaporFact, Trait("Category", "Postgres")]
+    public async Task Postgres_OnayGecmisiTumu_BaskasininKarariGorunur_GorunurlukVeFinansPoKorunur()
+    {
+        await FinansPostgresTests.InDatabase(async options =>
+        {
+            var v = await KurAsync(options);
+            var idler = new Dictionary<string, int>();
+            await using (var hazirlik = new AppDbContext(options))
+            {
+                OnayBekleyenIslem Karar(int? projeId, string aciklama, string islemKodu = "SENTETIK", OnayDurumu durum = OnayDurumu.Onaylandi) => new()
+                {
+                    IslemAciklamasi = aciklama, CommandType = "Sentetik", PayloadJson = "{}", IslemKodu = islemKodu,
+                    TalepEdenKullaniciId = v.YoneticiKullaniciId, ProjeId = projeId, Durum = durum,
+                    OnaylayanKullaniciId = durum == OnayDurumu.Bekliyor ? null : v.YoneticiKullaniciId,
+                    KararTarihi = durum == OnayDurumu.Bekliyor ? null : TurkeyTime.Now
+                };
+                var kayitlar = new[]
+                {
+                    Karar(v.KendiProjeId, "onay-kendi-proje"),
+                    Karar(v.KendiProjeId, "ret-kendi-proje", durum: OnayDurumu.Reddedildi),
+                    Karar(v.BaskaProjeId, "onay-baska-proje"),
+                    Karar(null, "onay-projesiz"),
+                    Karar(v.KendiProjeId, "finans-po-karar", OnayIslemKodlari.FinansPoIsOnayi),
+                    Karar(v.KendiProjeId, "bekleyen-kendi-proje", durum: OnayDurumu.Bekliyor)
+                };
+                hazirlik.AddRange(kayitlar);
+                await hazirlik.SaveChangesAsync();
+                foreach (var kayit in kayitlar) idler[kayit.IslemAciklamasi!] = kayit.Id;
+            }
+
+            await using var db = new AppDbContext(options);
+            var repo = new OnayIslemRepository(db);
+            var onaySiz = new OnayErisimKapsami();
+            var sinirli = ProjeGorunurlukKapsami.Mudur(v.MudurKullaniciId);
+            async Task<string> ListeAsync(OnayGecmisiKapsami kapsam, bool tumu, ProjeGorunurlukKapsami gorunurluk)
+            {
+                var sonuc = await repo.GetGecmisAsync(v.MudurKullaniciId, false, tumu, onaySiz,
+                    new OnayGecmisiFiltresi { Kapsam = kapsam, Sayfa = 1, SayfaBoyutu = 50 }, gorunurluk, Ct);
+                var adlar = sonuc.Kayitlar.Select(x => x.IslemAciklamasi).Order(StringComparer.Ordinal).ToList();
+                Assert.Equal(adlar.Count, sonuc.ToplamKayit);
+                Assert.All(sonuc.Kayitlar, x => Assert.False(x.AksiyonAktifMi));
+                return string.Join(",", adlar);
+            }
+
+            // İzinsiz: başkasının talebi ve kararı görünmez.
+            Assert.Equal("", await ListeAsync(OnayGecmisiKapsami.Tumu, false, ProjeGorunurlukKapsami.Tumu));
+            // İzinli, bütün projeler: Finans PO dışındaki her kayıt.
+            Assert.Equal("bekleyen-kendi-proje,onay-baska-proje,onay-kendi-proje,onay-projesiz,ret-kendi-proje",
+                await ListeAsync(OnayGecmisiKapsami.Tumu, true, ProjeGorunurlukKapsami.Tumu));
+            // İzinli, sınırlı görünürlük: görünmeyen projenin kaydı gizli, projesiz kayıt görünür.
+            Assert.Equal("bekleyen-kendi-proje,onay-kendi-proje,onay-projesiz,ret-kendi-proje",
+                await ListeAsync(OnayGecmisiKapsami.Tumu, true, sinirli));
+            Assert.Equal("bekleyen-kendi-proje", await ListeAsync(OnayGecmisiKapsami.Bekleyenler, true, sinirli));
+            // Kişisel kapsamlar izinle değişmez.
+            Assert.Equal("", await ListeAsync(OnayGecmisiKapsami.KararVerdiklerim, true, ProjeGorunurlukKapsami.Tumu));
+            Assert.Equal("", await ListeAsync(OnayGecmisiKapsami.Taleplerim, true, ProjeGorunurlukKapsami.Tumu));
+
+            // Detay listeyle aynı küme.
+            Assert.NotNull(await repo.GetGecmisDetayiAsync(idler["onay-kendi-proje"], v.MudurKullaniciId, false, true, onaySiz, sinirli, Ct));
+            Assert.Null(await repo.GetGecmisDetayiAsync(idler["onay-kendi-proje"], v.MudurKullaniciId, false, false, onaySiz, sinirli, Ct));
+            Assert.Null(await repo.GetGecmisDetayiAsync(idler["onay-baska-proje"], v.MudurKullaniciId, false, true, onaySiz, sinirli, Ct));
+            Assert.Null(await repo.GetGecmisDetayiAsync(idler["finans-po-karar"], v.MudurKullaniciId, false, true, onaySiz, ProjeGorunurlukKapsami.Tumu, Ct));
+
+            // Onay yetkisi olan izinli kullanıcı onaylayabileceği bekleyen Finans PO kaydını yine görür (mevcut kural).
+            await using (var ekle = new AppDbContext(options))
+            {
+                var po = new OnayBekleyenIslem
+                {
+                    IslemAciklamasi = "finans-po-bekleyen", CommandType = "Sentetik", PayloadJson = "{}",
+                    IslemKodu = OnayIslemKodlari.FinansPoIsOnayi, TalepEdenKullaniciId = v.YoneticiKullaniciId,
+                    ProjeId = v.KendiProjeId
+                };
+                ekle.Add(po);
+                await ekle.SaveChangesAsync();
+            }
+            var onayli = new OnayErisimKapsami { TumIslemler = true };
+            var bekleyenler = await repo.GetGecmisAsync(v.MudurKullaniciId, true, true, onayli,
+                new OnayGecmisiFiltresi { Kapsam = OnayGecmisiKapsami.Bekleyenler, Sayfa = 1, SayfaBoyutu = 50 }, sinirli, Ct);
+            Assert.Equal(["bekleyen-kendi-proje", "finans-po-bekleyen"],
+                bekleyenler.Kayitlar.Select(x => x.IslemAciklamasi!).Order(StringComparer.Ordinal));
+            Assert.All(bekleyenler.Kayitlar, x => Assert.True(x.AksiyonAktifMi));
         });
     }
 

@@ -34,10 +34,13 @@ namespace _3K.Core.Interfaces
         /// <summary>
         /// Onay geçmişi. Y-21: kullanıcının kendi talebi ve verdiği karar her zaman; onay yetkisiyle görülen bekleyen kayıt
         /// yalnız onay kuyruğuyla aynı görünürlük koşulunda (<paramref name="gorunurluk"/>) döner.
+        /// <paramref name="tumKayitlariGorebilir"/> (<c>onay-gecmisi-tumu</c> R) başkasının talebini ve kararını da aynı
+        /// görünürlük koşuluyla açar (Finans PO iş onayı hariç).
         /// </summary>
         Task<OnayGecmisiSayfaliSonuc> GetGecmisAsync(
             int kullaniciId,
             bool bekleyenleriGorebilir,
+            bool tumKayitlariGorebilir,
             OnayErisimKapsami erisimKapsami,
             OnayGecmisiFiltresi filtre,
             ProjeGorunurlukKapsami gorunurluk,
@@ -48,6 +51,7 @@ namespace _3K.Core.Interfaces
             int id,
             int kullaniciId,
             bool bekleyenleriGorebilir,
+            bool tumKayitlariGorebilir,
             OnayErisimKapsami erisimKapsami,
             ProjeGorunurlukKapsami gorunurluk,
             CancellationToken cancellationToken = default);

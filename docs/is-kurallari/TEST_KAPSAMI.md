@@ -8,6 +8,17 @@ koşum sayıları tarihsel kayıttır; depo dışında yönetilen 02–04 SQL'le
 bugünkü halini veya canlıda elle uygulanmasını doğrulamaz. Bu geçiş için
 ayrı staging provası ve DBA doğrulaması gerekir.
 
+<a id="onay-gecmisi-tumu"></a>
+
+## Bütün onay geçmişini görme izni (betik 55) — 11 Aralık 2026
+
+**Davranış.** `onay-gecmisi-tumu` R'si olan kullanıcı Onay Geçmişi'nde (`GET api/onay/gecmis` ve detayı) başkasının talebini ve başkasının verdiği kararı da görür; izinsiz kullanıcının görünümü değişmez. Proje görünürlüğü (Y-21) aynı koşulla uygulanır; Finans PO iş onayı bu izinle genişlemez; izin onay/ret yetkisi vermez. Süzgeç `OnayIslemRepository.KapsamaGoreFiltrele` içindedir; handler izni `IRolService.HasUserPermissionAsync` ile okur. Ön yüzde yalnız `YETKI.ONAY.GECMISI_TUMU` ve `MENU.ONAY_GECMISI_TUMU` (TR/EN) eklendi; ekran değişmedi.
+
+- [ProjeGorunurlukListePostgresTests](../../3K.Application.Tests/ProjeGorunurlukListePostgresTests.cs) `Postgres_OnayGecmisiTumu_BaskasininKarariGorunur_GorunurlukVeFinansPoKorunur` (izole PostgreSQL): izinsiz kullanıcı başkasının kararını görmez; izinli kullanıcı bütün projelerde Finans PO dışındaki her kaydı, sınırlı görünürlükte yalnız görünen projenin ve projesiz kayıtları görür; "Bekleyenler" yalnız bekleyendir; kişisel kapsamlar değişmez; detay listeyle aynı kümedir; onay yetkisi olmayan için `AksiyonAktifMi` hep false; onaylayabileceği bekleyen Finans PO kaydı yine görünür ve aksiyonu açıktır.
+- [CanliyaAlimBetikleriTests](../../3K.Application.Tests/CanliyaAlimBetikleriTests.cs): betik 55 dosya listesinde, durum sorgusunda ve kayıt yazanlarda; önceki sürüm şemasında iki kez çalışır.
+
+**Kapsam sınırı.** İzin `scripts/database/bekleyen/20261211_02_Onay_Gecmisi_Tumu_Yetkisi.sql` ile gelir (README sıra 55; yalnız Admin W; yeni API'den önce ya da sonra). Handler'ın izni okuyup depoya geçirmesi uçtan uca HTTP testiyle sınanmadı.
+
 <a id="finans-satir-yuvarlamasi"></a>
 
 ## Finans aylık satır yuvarlaması (betik 54) — 11 Aralık 2026

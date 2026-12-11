@@ -48,6 +48,11 @@ namespace _3K.Application.Features.OnayIslemleri.Queries
                 OnayMerkeziMenuKodu,
                 YetkiTipi.R,
                 cancellationToken);
+            var tumKayitlariGorebilir = await _rolService.HasUserPermissionAsync(
+                kullaniciId.Value,
+                YetkiKodlari.Onay.GecmisiTumu,
+                YetkiTipi.R,
+                cancellationToken);
             var erisimKapsami = await _onayYetkiService.GetErisimKapsamiAsync(
                 kullaniciId.Value,
                 cancellationToken);
@@ -69,6 +74,7 @@ namespace _3K.Application.Features.OnayIslemleri.Queries
             var sonuc = await _onayRepository.GetGecmisAsync(
                 kullaniciId.Value,
                 bekleyenleriGorebilir,
+                tumKayitlariGorebilir,
                 erisimKapsami,
                 filtre,
                 gorunurluk,
@@ -194,6 +200,11 @@ namespace _3K.Application.Features.OnayIslemleri.Queries
                 OnayMerkeziMenuKodu,
                 YetkiTipi.R,
                 cancellationToken);
+            var tumKayitlariGorebilir = await _rolService.HasUserPermissionAsync(
+                kullaniciId.Value,
+                YetkiKodlari.Onay.GecmisiTumu,
+                YetkiTipi.R,
+                cancellationToken);
             var erisimKapsami = await _onayYetkiService.GetErisimKapsamiAsync(
                 kullaniciId.Value,
                 cancellationToken);
@@ -204,6 +215,7 @@ namespace _3K.Application.Features.OnayIslemleri.Queries
                 request.Id,
                 kullaniciId.Value,
                 bekleyenleriGorebilir,
+                tumKayitlariGorebilir,
                 erisimKapsami,
                 gorunurluk,
                 cancellationToken);

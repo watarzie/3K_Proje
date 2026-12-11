@@ -171,6 +171,14 @@ public static class YetkiKodlari
     {
         public const string Merkezi = "islem-onay-merkezi";
         public const string KurallariYonet = "onay-kurallari-yonet";
+        /// <summary>
+        /// Bütün onay geçmişini görme (R; 11.12.2026): Onay Geçmişi'nde ("İşlem Onayları") kim talep etmiş ya da kim karar
+        /// vermiş olursa olsun bütün onay kayıtları görünür; izni olmayan yalnız kendi taleplerini, kararlarını ve
+        /// onaylayabileceği bekleyenleri görür. Salt görüntülemedir: onay/ret yetkisi vermez. Proje görünürlüğü (Y-21)
+        /// geçerlidir; Finans PO iş onayı bu izinle genişlemez (detayı Finans tutarı taşır). Kenar menüde görünmeyen kök
+        /// düğümdür (islem-onay-merkezi altına konmaz; üst düğüm tavan olurdu).
+        /// </summary>
+        public const string GecmisiTumu = "onay-gecmisi-tumu";
     }
 
     /// <summary>
