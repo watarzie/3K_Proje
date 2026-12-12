@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using _3K.Application.Behaviors;
 using _3K.Application.Common;
 using _3K.Application.Features.AuthIslemleri.Commands;
+using _3K.Application.Features.DashboardIslemleri.Queries;
 using _3K.Application.Features.GridIslemleri.Commands;
 using _3K.Application.Features.GridIslemleri.Queries;
 using _3K.Application.Features.GridSeferIslemleri.Queries;
@@ -1211,6 +1212,38 @@ public class ServerAuthorizationRegressionTests
         Assert.Equal(403, (await fixture.Run(new ProjeMuduruGecmisDoldurmaOnizleQuery())).StatusCode);
         Assert.Equal(403, (await fixture.Run(new ProjeMuduruGecmisDoldurCommand { PlanOzeti = new string('a', 64) })).StatusCode);
         Assert.Equal(0, fixture.Executed);
+    }
+
+    [Fact]
+    public async Task DashboardGenelBakis_DashboardOkumaIzniIster_BolumIzinleriTekBasinaYetmez()
+    {
+        // Bölüm izinleri (proje tipi, onay merkezi, hareket geçmişi) handler içinde süzer; ucun kendisi dashboard R ister.
+        Assert.True(RequestMenuPermissionResolver.HasServerDefinition(new DashboardGenelBakisQuery()));
+        var izinli = new Fixture(YetkiKodlari.Dashboard, YetkiTipi.R);
+        Assert.True((await izinli.Run(new DashboardGenelBakisQuery())).IsSuccess);
+        Assert.All(izinli.Roles.Calls, c => Assert.Equal((YetkiKodlari.Dashboard, YetkiTipi.R), c));
+
+        var bolumIzinleri = new Fixture(YetkiKodlari.Onay.Merkezi, YetkiTipi.W, ekMenu: YetkiKodlari.Proje.AktifProjeler,
+            ucuncuMenu: YetkiKodlari.HareketGecmisi);
+        Assert.Equal(403, (await bolumIzinleri.Run(new DashboardGenelBakisQuery())).StatusCode);
+        Assert.Equal((1, 0), (izinli.Executed, bolumIzinleri.Executed));
+    }
+
+    [Fact]
+    public async Task DashboardOzet_DashboardYaDaDepoDurumuOkumaIzniYeter_DigerDashboardUclariDepoDurumuyleAcilmaz()
+    {
+        // Depo Durumu ekranı özet kartlarını api/dashboard/ozet'ten okur; ekran izni olan rol kartları boş görmemeli.
+        foreach (var menu in new[] { YetkiKodlari.Dashboard, YetkiKodlari.DepoDurumu })
+            Assert.True((await new Fixture(menu, YetkiTipi.R).Run(new DashboardOzetQuery())).IsSuccess, menu);
+
+        // Genişletme yalnız özet ucudur: depo-durumu izni dashboard'un öteki uçlarını açmaz.
+        var depoDurumu = new Fixture(YetkiKodlari.DepoDurumu, YetkiTipi.R);
+        Assert.Equal(403, (await depoDurumu.Run(new DashboardProjelerQuery())).StatusCode);
+        Assert.Equal(403, (await depoDurumu.Run(new DashboardGenelBakisQuery())).StatusCode);
+
+        var ilgisiz = new Fixture(YetkiKodlari.Stok.Kok, YetkiTipi.R);
+        Assert.Equal(403, (await ilgisiz.Run(new DashboardOzetQuery())).StatusCode);
+        Assert.Equal((0, 0), (depoDurumu.Executed, ilgisiz.Executed));
     }
 
     [Fact]

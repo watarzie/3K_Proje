@@ -38,7 +38,7 @@ public sealed class SahaProjeTamamlanmaRegresyonTests
         var saha = new SahaStub();
         var sonuc = await new ProjeListeleQueryHandler(repo, new LookupStub(), saha, OrtakRoller.TumIzinler(), new OrtakUser(), SabitGorunurluk.Tumu)
             .Handle(new ProjeListeleQuery(), default);
-        var dashboard = await new DashboardProjelerQueryHandler(repo, new LookupStub(), saha, SabitGorunurluk.Tumu)
+        var dashboard = await new DashboardProjelerQueryHandler(repo, new LookupStub(), saha, SabitGorunurluk.Tumu, OrtakRoller.TumIzinler(), new OrtakUser())
             .Handle(new DashboardProjelerQuery(), default);
 
         Assert.True(sonuc.IsSuccess);
@@ -65,7 +65,7 @@ public sealed class SahaProjeTamamlanmaRegresyonTests
 
         var sonuc = await new ProjeListeleQueryHandler(repo, new LookupStub(), saha, OrtakRoller.TumIzinler(), new OrtakUser(), SabitGorunurluk.Tumu)
             .Handle(new ProjeListeleQuery(), default);
-        var dashboard = await new DashboardProjelerQueryHandler(repo, new LookupStub(), saha, SabitGorunurluk.Tumu)
+        var dashboard = await new DashboardProjelerQueryHandler(repo, new LookupStub(), saha, SabitGorunurluk.Tumu, OrtakRoller.TumIzinler(), new OrtakUser())
             .Handle(new DashboardProjelerQuery(), default);
 
         var dto = Assert.Single(sonuc.Value!.Items);
@@ -196,6 +196,10 @@ public sealed class SahaProjeTamamlanmaRegresyonTests
         public Task<(IEnumerable<Proje> Items, int TotalCount)> GetFilteredPagedAsync(
             int? tip, string? arama, bool? sevk, int? mudur, int sayfa, int boyut, ProjeGorunurlukKapsami kapsam,
             CancellationToken token = default)
+            => Task.FromResult<(IEnumerable<Proje>, int)>(([proje], 1));
+        public Task<(IEnumerable<Proje> Items, int TotalCount)> GetFilteredPagedAsync(
+            int? tip, string? arama, bool? sevk, int? mudur, int sayfa, int boyut, ProjeGorunurlukKapsami kapsam,
+            ProjeTipiKapsami tipKapsami, CancellationToken token = default)
             => Task.FromResult<(IEnumerable<Proje>, int)>(([proje], 1));
         public Task<IReadOnlyDictionary<int, string>> ProjeMuduruAdlariAsync(IReadOnlyCollection<int> ids, CancellationToken token = default)
             => Task.FromResult<IReadOnlyDictionary<int, string>>(new Dictionary<int, string>());

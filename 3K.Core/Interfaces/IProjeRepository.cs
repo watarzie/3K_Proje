@@ -25,6 +25,15 @@ namespace _3K.Core.Interfaces
             int pageNumber, int pageSize, ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken = default);
 
         /// <summary>
+        /// Aynı liste, ayrıca yalnız <paramref name="tipKapsami"/> içindeki tipler (dashboard proje tipi izni). Bütün tipleri
+        /// gören kümede sorgu yukarıdakiyle aynıdır.
+        /// </summary>
+        Task<(IEnumerable<Proje> Items, int TotalCount)> GetFilteredPagedAsync(
+            int? projeTipiId, string? searchTerm, bool? isSevkEdilen, int? projeMuduruKullaniciId,
+            int pageNumber, int pageSize, ProjeGorunurlukKapsami kapsam, ProjeTipiKapsami tipKapsami,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>
         /// Verilen müdür kullanıcılarının adı soyadı (kullanıcı kimliği → ad). Yalnız ad okunur: kullanıcı varlığı (parola özeti,
         /// 2FA alanları) listeye yüklenmez. Silinmiş kullanıcı sözlükte yer almaz.
         /// </summary>

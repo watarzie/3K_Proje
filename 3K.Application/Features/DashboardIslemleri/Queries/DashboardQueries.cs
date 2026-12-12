@@ -9,7 +9,17 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
     {
     }
 
-    public class DashboardProjelerQuery : IRequest<Result<DashboardPagedResultDto<DashboardProjeItemDto>>>, ISecuredRequest
+    /// <summary>
+    /// Dashboard genel bakışı (<c>GET api/dashboard/genel-bakis</c>): operasyon özeti, sevk takvimi, onay özeti ve son
+    /// hareketler. İstek <c>dashboard</c> R ister; her bölüm ayrıca kendi izniyle (görünen proje tipleri, onay merkezi,
+    /// hareket geçmişi) ve proje görünürlüğüyle (Y-21) süzülür; izni olmayan bölüm <c>null</c> döner. Finans ve Ambalaj
+    /// verisi hiçbir bölümde yer almaz. Durum değiştirmez.
+    /// </summary>
+    public class DashboardGenelBakisQuery : IRequest<Result<DashboardGenelBakisDto>>, ISecuredRequest
+    {
+    }
+
+    public class DashboardProjelerQuery :IRequest<Result<DashboardPagedResultDto<DashboardProjeItemDto>>>, ISecuredRequest
     {
         public int Page { get; set; } = 1;
         public int PageSize { get; set; } = 20;

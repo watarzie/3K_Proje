@@ -62,6 +62,9 @@ public sealed class ProjeGorunurlukSiniflandirmaTests
         typeof(DashboardOzetQuery), typeof(DashboardProjelerQuery), typeof(DashboardKritikEksiklerQuery),
         typeof(DashboardEksikSiralamaQuery), typeof(DashboardSahayaAktarilanSandiklarQuery),
         typeof(DashboardProjeFilterOptionsQuery),
+        // Dashboard genel bakışı: sayaçlar, sevk takvimi ve son hareketler Gorunenler/ProjesiGorunenler ile, onay özeti
+        // onay kuyruğunun süzgeciyle (GorunenOnaylar) süzülür.
+        typeof(DashboardGenelBakisQuery),
         typeof(GenelAramaQuery), typeof(BarkodUrunAraQuery), typeof(BarkodUrunAramaRaporuQuery),
         typeof(BarkodEtiketProjeleriQuery),
         typeof(GetGridIsListesiQuery), typeof(GetGridMalKabulGecmisiQuery), typeof(GetGridSahaUrunleriQuery),
@@ -258,14 +261,15 @@ public sealed class ProjeGorunurlukSiniflandirmaTests
         // Sayılar değişirse sınıflandırma bilinçli güncellenir (Faz 6: 41 liste süzülen sınıfa taşındı; yeniden tasarım:
         // tanım listesi, ad düzenleme ve kullanıcı eşleme kalktı, atama adayları eklendi; irsaliye PDF'i kapsamla 404 verir;
         // G-116: Grid sandık görünümünün toplu kapanış uygunluğu ProjeId taşır, kapıdadır; C-20: kontrol maddesi işaretleme
-        // ve listesi SandikId taşır, kapıdadır; madde tanımı uçları ortak listedir, bağımsızdır; C-22: Günlük Sandık Takibi'nin
+        // ve listesi SandikId taşır, kapıdadır; madde tanımı uçları ortak listedir, bağımsızdır; dashboard genel bakışı
+        // projeler arası listedir; C-22: Günlük Sandık Takibi'nin
         // üç isteği seçili proje kapılı listedir, salt okunur kalite detayı SandikId taşır, kapıdadır; A7/A8: Ambalaj
         // üretimi geri alma ve tamamlanan ölçü güncellemesi bağımsız modül isteğidir; C-23: Grid'den kalite onayının iki sorgusu
         // ve üç komutu ProjeId + SandikId taşır, kapıdadır).
         var sayilar = KorumaliIstekler().GroupBy(Siniflandir).ToDictionary(g => g.Key, g => g.Count());
         Assert.Equal(106, sayilar[Sinif.Kapi]);
         Assert.Equal(4, sayilar[Sinif.DosyaKapisi]);
-        Assert.Equal(46, sayilar[Sinif.ListeSuzulen]);
+        Assert.Equal(47, sayilar[Sinif.ListeSuzulen]);
         Assert.Equal(16, sayilar[Sinif.Bagimsiz]);
         Assert.Equal(170, sayilar[Sinif.BagimsizModul]);
     }

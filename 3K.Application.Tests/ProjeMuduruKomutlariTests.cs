@@ -174,6 +174,12 @@ public sealed class ProjeMuduruKomutlariTests
             return Task.FromResult<(IEnumerable<Proje>, int)>((projeler, projeler.Count));
         }
 
+        public Task<(IEnumerable<Proje> Items, int TotalCount)> GetFilteredPagedAsync(int? projeTipiId, string? searchTerm,
+            bool? isSevkEdilen, int? projeMuduruKullaniciId, int pageNumber, int pageSize, ProjeGorunurlukKapsami kapsam,
+            ProjeTipiKapsami tipKapsami, CancellationToken cancellationToken = default) =>
+            GetFilteredPagedAsync(projeTipiId, searchTerm, isSevkEdilen, projeMuduruKullaniciId, pageNumber, pageSize, kapsam,
+                cancellationToken);
+
         public Task<IEnumerable<Proje>> GetLightFilteredAsync(int? projeTipiId, string? searchTerm, bool? isSevkEdilen,
             int? projeMuduruKullaniciId, int take, IReadOnlyCollection<int>? includeIds, ProjeGorunurlukKapsami kapsam,
             CancellationToken cancellationToken = default)

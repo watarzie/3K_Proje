@@ -97,9 +97,13 @@ public sealed class RequestMenuPermissionResolver(IUnitOfWork unitOfWork, IReadQ
             RolOlusturCommand or RolGuncelleCommand or RolSilCommand => One(K.RolYonetimi, YetkiTipi.W),
             GetRolDetayQuery => One(K.RolYonetimi, YetkiTipi.R),
             GetRollerQuery => Any(YetkiTipi.R, K.RolYonetimi, K.Kullanicilar, K.Onay.KurallariYonet),
-            DashboardOzetQuery or DashboardProjelerQuery or DashboardKritikEksiklerQuery or
+            // Depo Durumu ekranı özet kartlarını bu uçtan okur; ekran izni de yeter. depo-durumu R zaten bütün tiplerin
+            // proje okumasını (ProjectRead) açtığından yeni veri açılmaz; sayılar yine görünen tiplerle süzülür.
+            DashboardOzetQuery => Any(YetkiTipi.R, K.Dashboard, K.DepoDurumu),
+            DashboardProjelerQuery or DashboardKritikEksiklerQuery or
                 DashboardEksikSiralamaQuery or DashboardSahayaAktarilanSandiklarQuery or
-                DashboardProjeFilterOptionsQuery or DashboardProjeSandikDurumQuery => One(K.Dashboard, YetkiTipi.R),
+                DashboardProjeFilterOptionsQuery or DashboardProjeSandikDurumQuery or
+                DashboardGenelBakisQuery => One(K.Dashboard, YetkiTipi.R),
             GetUcKIsListesiQuery => One(K.Sandik.UcKIsListesi, YetkiTipi.R),
             GetProjeHareketleriQuery => One(K.HareketGecmisi, YetkiTipi.R),
             GetEksikUrunlerByProjeQuery => Any(YetkiTipi.R, K.Saha.SahayaAktar, K.Saha.Sandiklar, K.Yedek.Sandiklar,

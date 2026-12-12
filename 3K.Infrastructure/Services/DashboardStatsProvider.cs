@@ -19,12 +19,16 @@ namespace _3K.Infrastructure.Services
             _sahaTamamlamaService = sahaTamamlamaService;
         }
 
-        public async Task<DashboardOzetRawStats> GetOzetStatsAsync(ProjeGorunurlukKapsami kapsam, CancellationToken ct = default)
+        public async Task<DashboardOzetRawStats> GetOzetStatsAsync(
+            ProjeGorunurlukKapsami kapsam,
+            ProjeTipiKapsami projeTipleri,
+            CancellationToken ct = default)
         {
             // Y-21: her sayaç görünen projelerin kayıtlarından; bütün projeleri gören kapsamda sorgular değişmez.
+            // Proje tipi izni: okuma izni olmayan tipin projesi, sandığı ve ürünü hiçbir sayaca girmez (bütün tipleri gören
+            // kümede Suz sorguyu aynen döndürür).
             // ── Proje durum sayıları (proje tipi + durum bazlı tek sorgu) ──
-            var projeDurumRows = await _context.Projeler
-                .Gorunenler(kapsam)
+            var projeDurumRows = await projeTipleri.Suz(_context.Projeler.Gorunenler(kapsam), p => p.ProjeTipiId)
                 .Select(p => new
                 {
                     p.ProjeTipiId,
@@ -67,8 +71,7 @@ namespace _3K.Infrastructure.Services
                 .ToDictionaryAsync(l => l.Id, l => l.Deger, ct);
 
             // ── Sandık sayıları proje tipi ve durum bazında (tek sorgu) ──
-            var sandikDurumCounts = await _context.Sandiklar
-                .Gorunenler(kapsam)
+            var sandikDurumCounts = await projeTipleri.Suz(_context.Sandiklar.Gorunenler(kapsam), s => s.Proje.ProjeTipiId)
                 .GroupBy(s => new { s.Proje.ProjeTipiId, s.DurumId })
                 .Select(g => new { g.Key.ProjeTipiId, g.Key.DurumId, Count = g.Count() })
                 .ToListAsync(ct);
@@ -102,9 +105,8 @@ namespace _3K.Infrastructure.Services
             var sandikDurumOzetleri = BuildSandikDurumOzetleri();
 
             // ── Eksik ürün sayısı ──
-            var normalSatirStatsRows = await _context.CekiSatirlari
-                .AsNoTracking()
-                .Gorunenler(kapsam)
+            var normalSatirStatsRows = await projeTipleri.Suz(_context.CekiSatirlari.AsNoTracking().Gorunenler(kapsam),
+                    cs => cs.Ceki.Proje.ProjeTipiId)
                 .Where(cs => cs.Ceki.Proje.ProjeTipiId == (int)ProjeTipi.Normal)
                 .Where(cs => !cs.KaynakCekiSatiriId.HasValue)
                 .Select(cs => new NormalSatirStatsRow
@@ -134,9 +136,9 @@ namespace _3K.Infrastructure.Services
             };
 
             // Yalnızca SQL'de gruplanmış sayaçlar yüklenir; ürünler belleğe taşınmaz.
-            var sahaYedekIcerikleri = _context.SandikIcerikleri
-                .AsNoTracking()
-                .ProjesiGorunenler(kapsam, si => si.Sandik.Proje)
+            var sahaYedekIcerikleri = projeTipleri.Suz(_context.SandikIcerikleri
+                    .AsNoTracking()
+                    .ProjesiGorunenler(kapsam, si => si.Sandik.Proje), si => si.Sandik.Proje.ProjeTipiId)
                 .Where(si => si.Sandik.Proje.ProjeTipiId == (int)ProjeTipi.Saha || si.Sandik.Proje.ProjeTipiId == (int)ProjeTipi.Yedek);
             var sahaYedekToplamCounts = await sahaYedekIcerikleri
                 .GroupBy(si => si.Sandik.Proje.ProjeTipiId)
@@ -163,8 +165,7 @@ namespace _3K.Infrastructure.Services
             var sahaYedekEksikUrun = sahaYedekStats.Sum(d => d.ToplamUrun - d.TamamlananUrun);
 
             // ── Depo sandık sayıları (lokasyon bazlı) ──
-            var depoSandikCountsByTip = await _context.Sandiklar
-                .Gorunenler(kapsam)
+            var depoSandikCountsByTip = await projeTipleri.Suz(_context.Sandiklar.Gorunenler(kapsam), s => s.Proje.ProjeTipiId)
                 .Where(s => s.DurumId != (int)SandikDurum.Sevkedildi)
                 .Where(s => s.SandikIcerikleri.Any(si =>
                     (si.CekiSatiriId != null && (si.CekiSatiri!.GelenMiktar > 0
@@ -278,11 +279,14 @@ namespace _3K.Infrastructure.Services
             }
 
             var projeTipiOzetleri = new List<DashboardProjeTipiOzetRawStats>
-            {
-                BuildProjeTipiOzet((int)ProjeTipi.Normal, normalDepoDagilimlari),
-                BuildProjeTipiOzet((int)ProjeTipi.Saha, sahaDepoDagilimlari),
-                BuildProjeTipiOzet((int)ProjeTipi.Yedek, yedekDepoDagilimlari)
-            };
+                {
+                    BuildProjeTipiOzet((int)ProjeTipi.Normal, normalDepoDagilimlari),
+                    BuildProjeTipiOzet((int)ProjeTipi.Saha, sahaDepoDagilimlari),
+                    BuildProjeTipiOzet((int)ProjeTipi.Yedek, yedekDepoDagilimlari)
+                }
+                // Okuma izni olmayan tipin özeti (sıfırlarla da olsa) dönmez.
+                .Where(o => projeTipleri.Gorur(o.ProjeTipiId))
+                .ToList();
 
             return new DashboardOzetRawStats
             {

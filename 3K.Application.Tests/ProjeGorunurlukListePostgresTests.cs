@@ -53,6 +53,21 @@ public sealed class ProjeGorunurlukListePostgresTests
             // Başka müdürün süzgeciyle aranınca da gelmez.
             Assert.Equal(0, (await repo.GetFilteredPagedAsync(null, null, null, v.BaskaKullaniciId, 1, 100, sinirli, Ct)).TotalCount);
 
+            // Dashboard proje tipi izni: yalnız Normal görünürse toplam ve sayfa sayfalamadan önce tipe göre süzülür; müdür
+            // kapsamıyla birlikte iki koşul da uygulanır.
+            var yalnizNormal = ProjeTipiKapsami.Yalniz([(int)ProjeTipi.Normal]);
+            var (normalSayfa, normalToplam) = await repo.GetFilteredPagedAsync(null, null, null, null, 1, 1,
+                ProjeGorunurlukKapsami.Tumu, yalnizNormal, Ct);
+            Assert.Equal(3, normalToplam);
+            Assert.Equal((int)ProjeTipi.Normal, Assert.Single(normalSayfa).ProjeTipiId);
+            var (normaller, _) = await repo.GetFilteredPagedAsync(null, null, null, null, 1, 100,
+                ProjeGorunurlukKapsami.Tumu, yalnizNormal, Ct);
+            Assert.Equal(["PG-BASKA", "PG-KENDI", "PG-MUDURSUZ"], normaller.Select(p => p.ProjeNo).Order());
+            var (kendiNormal, kendiToplam) = await repo.GetFilteredPagedAsync(null, null, null, null, 1, 100, sinirli, yalnizNormal, Ct);
+            Assert.Equal((1, "PG-KENDI"), (kendiToplam, Assert.Single(kendiNormal).ProjeNo));
+            Assert.Equal(4, (await repo.GetFilteredPagedAsync(null, null, null, null, 1, 100,
+                ProjeGorunurlukKapsami.Tumu, ProjeTipiKapsami.Tumu, Ct)).TotalCount);
+
             // Açılır liste: istemcinin verdiği seçili kimlik görünmeyen projeyi listeye sokmaz.
             var acilir = await repo.GetLightFilteredAsync(null, "PG", null, null, 100, [v.BaskaProjeId, v.KendiProjeId], sinirli, Ct);
             Assert.Equal(["PG-KENDI", "PG-SAHA"], acilir.Select(p => p.ProjeNo).Order());
@@ -108,12 +123,19 @@ public sealed class ProjeGorunurlukListePostgresTests
             await using var db = new AppDbContext(options);
             var saglayici = new DashboardStatsProvider(db, new OrtakSaha());
 
-            var sinirli = await saglayici.GetOzetStatsAsync(ProjeGorunurlukKapsami.Mudur(v.MudurKullaniciId), Ct);
-            var tumu = await saglayici.GetOzetStatsAsync(ProjeGorunurlukKapsami.Tumu, Ct);
+            var sinirli = await saglayici.GetOzetStatsAsync(ProjeGorunurlukKapsami.Mudur(v.MudurKullaniciId), ProjeTipiKapsami.Tumu, Ct);
+            var tumu = await saglayici.GetOzetStatsAsync(ProjeGorunurlukKapsami.Tumu, ProjeTipiKapsami.Tumu, Ct);
             Assert.Equal((2, 2, 1, 1), (sinirli.ToplamProje, sinirli.ToplamSandik, sinirli.NormalSandik, sinirli.SahaSandik));
             Assert.Equal((4, 4, 3, 1), (tumu.ToplamProje, tumu.ToplamSandik, tumu.NormalSandik, tumu.SahaSandik));
-            var bos = await saglayici.GetOzetStatsAsync(ProjeGorunurlukKapsami.Mudur(v.YoneticiKullaniciId), Ct);
+            var bos = await saglayici.GetOzetStatsAsync(ProjeGorunurlukKapsami.Mudur(v.YoneticiKullaniciId), ProjeTipiKapsami.Tumu, Ct);
             Assert.Equal((0, 0), (bos.ToplamProje, bos.ToplamSandik));
+
+            // Proje tipi izni: yalnız Normal okuyabilen kullanıcı saha projesini, sandığını ve saha tipi özetini görmez.
+            var yalnizNormal = await saglayici.GetOzetStatsAsync(
+                ProjeGorunurlukKapsami.Tumu, ProjeTipiKapsami.Yalniz([(int)ProjeTipi.Normal]), Ct);
+            Assert.Equal((3, 3, 3, 0), (yalnizNormal.ToplamProje, yalnizNormal.ToplamSandik, yalnizNormal.NormalSandik, yalnizNormal.SahaSandik));
+            Assert.Equal([(int)ProjeTipi.Normal], yalnizNormal.ProjeTipiOzetleri.Select(o => o.ProjeTipiId));
+            Assert.Equal(3, tumu.ProjeTipiOzetleri.Count);
         });
     }
 
