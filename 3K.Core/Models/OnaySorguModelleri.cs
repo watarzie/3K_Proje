@@ -68,5 +68,7 @@ namespace _3K.Core.Models
         public string TalepEdenKisi { get; init; } = string.Empty;
         public DateTime OlusturulmaTarihi { get; init; }
         public OnayDurumu Durum { get; init; }
+        /// <summary>Kaydın referans tipi; dashboard Finans/Ambalaj kayıtlarını bununla da ayıklar (<see cref="DashboardOnayKurali"/>).</summary>
+        public string? ReferansTipi { get; init; }
     }
 }

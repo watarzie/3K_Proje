@@ -13,17 +13,28 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
     {
         private readonly IDashboardStatsProvider _statsProvider;
         private readonly IProjeGorunurlukService _gorunurluk;
+        private readonly IRolService _rolService;
+        private readonly ICurrentUserService _currentUser;
 
-        public DashboardOzetQueryHandler(IDashboardStatsProvider statsProvider, IProjeGorunurlukService gorunurluk)
+        public DashboardOzetQueryHandler(
+            IDashboardStatsProvider statsProvider,
+            IProjeGorunurlukService gorunurluk,
+            IRolService rolService,
+            ICurrentUserService currentUser)
         {
             _statsProvider = statsProvider;
             _gorunurluk = gorunurluk;
+            _rolService = rolService;
+            _currentUser = currentUser;
         }
 
         public async Task<Result<DashboardOzetDto>> Handle(DashboardOzetQuery request, CancellationToken cancellationToken)
         {
-            // Y-21: özet sayıların hepsi görünen projelerden.
-            var stats = await _statsProvider.GetOzetStatsAsync(await _gorunurluk.KapsamAsync(cancellationToken), cancellationToken);
+            // Y-21: özet sayıların hepsi görünen projelerden; ayrıca yalnız proje okuma izni olan tiplerden (depo durumu ekranı
+            // da bu ucu kullanır: izni olmayan tipin sandığı ve depo dağılımı orada da sayılmaz).
+            var tipler = await GorunenProjeTipleri.HesaplaAsync(_rolService, _currentUser, cancellationToken);
+            var stats = await _statsProvider.GetOzetStatsAsync(
+                await _gorunurluk.KapsamAsync(cancellationToken), tipler, cancellationToken);
 
             var ozet = new DashboardOzetDto
             {
@@ -105,23 +116,43 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
         private readonly ILookupCacheService _lookupCache;
         private readonly ISahaTamamlamaService _sahaTamamlamaService;
         private readonly IProjeGorunurlukService _gorunurluk;
+        private readonly IRolService _rolService;
+        private readonly ICurrentUserService _currentUser;
 
         public DashboardProjelerQueryHandler(
             IProjeRepository projeRepository,
             ILookupCacheService lookupCache,
             ISahaTamamlamaService sahaTamamlamaService,
-            IProjeGorunurlukService gorunurluk)
+            IProjeGorunurlukService gorunurluk,
+            IRolService rolService,
+            ICurrentUserService currentUser)
         {
             _projeRepository = projeRepository;
             _lookupCache = lookupCache;
             _sahaTamamlamaService = sahaTamamlamaService;
             _gorunurluk = gorunurluk;
+            _rolService = rolService;
+            _currentUser = currentUser;
         }
 
         public async Task<Result<DashboardPagedResultDto<DashboardProjeItemDto>>> Handle(DashboardProjelerQuery request, CancellationToken cancellationToken)
         {
             var page = Math.Max(request.Page, 1);
             var pageSize = Math.Clamp(request.PageSize, 1, 100);
+            var tipler = await GorunenProjeTipleri.HesaplaAsync(_rolService, _currentUser, cancellationToken);
+            // Okuma izni olmayan tip istenirse ya da hiçbir tip görünmüyorsa liste boştur (tip istemciden gelir, izin DB'den).
+            if (tipler.Bos || (request.ProjeTipiId is int istenenTip && !tipler.Gorur(istenenTip)))
+            {
+                return Result<DashboardPagedResultDto<DashboardProjeItemDto>>.Success(new DashboardPagedResultDto<DashboardProjeItemDto>
+                {
+                    Items = new List<DashboardProjeItemDto>(),
+                    TotalCount = 0,
+                    Page = page,
+                    PageSize = pageSize,
+                    HasMore = false
+                });
+            }
+
             var (projeler, totalCount) = await _projeRepository.GetFilteredPagedAsync(
                 request.ProjeTipiId,
                 searchTerm: null,
@@ -130,6 +161,8 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
                 page,
                 pageSize,
                 await _gorunurluk.KapsamAsync(cancellationToken),
+                // Tip seçiliyse o tip zaten görünürdür; seçili değilse yalnız görünen tipler (bütün tiplerde ek koşul yok).
+                request.ProjeTipiId.HasValue ? ProjeTipiKapsami.Tumu : tipler,
                 cancellationToken);
             var normalKaynakSatirIds = projeler
                 .Where(p => p.ProjeTipiId == (int)ProjeTipi.Normal)
@@ -175,15 +208,21 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
         private readonly ISahaTamamlamaService _sahaTamamlamaService;
 
         private readonly IProjeGorunurlukService _gorunurluk;
+        private readonly IRolService _rolService;
+        private readonly ICurrentUserService _currentUser;
 
         public DashboardKritikEksiklerQueryHandler(
             IUnitOfWork unitOfWork,
             ISahaTamamlamaService sahaTamamlamaService,
-            IProjeGorunurlukService gorunurluk)
+            IProjeGorunurlukService gorunurluk,
+            IRolService rolService,
+            ICurrentUserService currentUser)
         {
             _unitOfWork = unitOfWork;
             _sahaTamamlamaService = sahaTamamlamaService;
             _gorunurluk = gorunurluk;
+            _rolService = rolService;
+            _currentUser = currentUser;
         }
 
         public async Task<Result<DashboardPagedResultDto<DashboardKritikProjeDto>>> Handle(DashboardKritikEksiklerQuery request, CancellationToken cancellationToken)
@@ -191,7 +230,11 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
             var page = Math.Max(request.Page, 1);
             var pageSize = Math.Clamp(request.PageSize, 1, 100);
             var ranked = (await DashboardRankHelpers.BuildRankRowsAsync(
-                    _unitOfWork, _sahaTamamlamaService, await _gorunurluk.KapsamAsync(cancellationToken), cancellationToken))
+                    _unitOfWork,
+                    _sahaTamamlamaService,
+                    await _gorunurluk.KapsamAsync(cancellationToken),
+                    await GorunenProjeTipleri.HesaplaAsync(_rolService, _currentUser, cancellationToken),
+                    cancellationToken))
                 .Select(r => new DashboardKritikProjeDto
                 {
                     ProjeNo = r.ProjeNo,
@@ -211,15 +254,21 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
         private readonly ISahaTamamlamaService _sahaTamamlamaService;
 
         private readonly IProjeGorunurlukService _gorunurluk;
+        private readonly IRolService _rolService;
+        private readonly ICurrentUserService _currentUser;
 
         public DashboardEksikSiralamaQueryHandler(
             IUnitOfWork unitOfWork,
             ISahaTamamlamaService sahaTamamlamaService,
-            IProjeGorunurlukService gorunurluk)
+            IProjeGorunurlukService gorunurluk,
+            IRolService rolService,
+            ICurrentUserService currentUser)
         {
             _unitOfWork = unitOfWork;
             _sahaTamamlamaService = sahaTamamlamaService;
             _gorunurluk = gorunurluk;
+            _rolService = rolService;
+            _currentUser = currentUser;
         }
 
         public async Task<Result<DashboardPagedResultDto<DashboardEksikSiralamaDto>>> Handle(DashboardEksikSiralamaQuery request, CancellationToken cancellationToken)
@@ -227,7 +276,11 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
             var page = Math.Max(request.Page, 1);
             var pageSize = Math.Clamp(request.PageSize, 1, 100);
             var ranked = (await DashboardRankHelpers.BuildRankRowsAsync(
-                    _unitOfWork, _sahaTamamlamaService, await _gorunurluk.KapsamAsync(cancellationToken), cancellationToken))
+                    _unitOfWork,
+                    _sahaTamamlamaService,
+                    await _gorunurluk.KapsamAsync(cancellationToken),
+                    await GorunenProjeTipleri.HesaplaAsync(_rolService, _currentUser, cancellationToken),
+                    cancellationToken))
                 .Select(r => new DashboardEksikSiralamaDto
                 {
                     ProjeNo = r.ProjeNo,
@@ -247,15 +300,21 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
         private readonly ILookupCacheService _lookupCache;
 
         private readonly IProjeGorunurlukService _gorunurluk;
+        private readonly IRolService _rolService;
+        private readonly ICurrentUserService _currentUser;
 
         public DashboardSahayaAktarilanSandiklarQueryHandler(
             IUnitOfWork unitOfWork,
             ILookupCacheService lookupCache,
-            IProjeGorunurlukService gorunurluk)
+            IProjeGorunurlukService gorunurluk,
+            IRolService rolService,
+            ICurrentUserService currentUser)
         {
             _unitOfWork = unitOfWork;
             _lookupCache = lookupCache;
             _gorunurluk = gorunurluk;
+            _rolService = rolService;
+            _currentUser = currentUser;
         }
 
         public async Task<Result<DashboardPagedResultDto<DashboardSahayaAktarilanSandikDto>>> Handle(
@@ -264,6 +323,7 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
         {
             cancellationToken.ThrowIfCancellationRequested();
             var kapsam = await _gorunurluk.KapsamAsync(cancellationToken);
+            var tipler = await GorunenProjeTipleri.HesaplaAsync(_rolService, _currentUser, cancellationToken);
 
             var page = Math.Max(request.Page, 1);
             var pageSize = Math.Clamp(request.PageSize, 1, 100);
@@ -278,6 +338,8 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
                 // Y-21: satır iki proje numarasını birden gösterir; kaynak ve saha projesi birlikte görünür olmalı.
                 .ProjesiGorunenler(kapsam, k => k.KaynakProje)
                 .ProjesiGorunenler(kapsam, k => k.SahaProje);
+            // Proje tipi izni de aynı kuralla: kaynak ve saha projesinin tipi birlikte görünür olmalı.
+            query = DashboardTipSuzgeci.KaynakVeSaha(query, tipler);
 
             if (request.ProjeId.HasValue)
             {
@@ -411,11 +473,19 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
         private readonly IUnitOfWork _unitOfWork;
 
         private readonly IProjeGorunurlukService _gorunurluk;
+        private readonly IRolService _rolService;
+        private readonly ICurrentUserService _currentUser;
 
-        public DashboardProjeFilterOptionsQueryHandler(IUnitOfWork unitOfWork, IProjeGorunurlukService gorunurluk)
+        public DashboardProjeFilterOptionsQueryHandler(
+            IUnitOfWork unitOfWork,
+            IProjeGorunurlukService gorunurluk,
+            IRolService rolService,
+            ICurrentUserService currentUser)
         {
             _unitOfWork = unitOfWork;
             _gorunurluk = gorunurluk;
+            _rolService = rolService;
+            _currentUser = currentUser;
         }
 
         public async Task<Result<List<DashboardProjeFilterOptionDto>>> Handle(
@@ -424,6 +494,7 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
         {
             cancellationToken.ThrowIfCancellationRequested();
             var kapsam = await _gorunurluk.KapsamAsync(cancellationToken);
+            var tipler = await GorunenProjeTipleri.HesaplaAsync(_rolService, _currentUser, cancellationToken);
 
             var take = Math.Clamp(request.Take, 1, 50);
             var searchTerm = request.SearchTerm?.Trim().ToLower();
@@ -440,6 +511,7 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
                     // Y-21: sahaya aktarılan sandıklar listesiyle aynı kural (kaynak ve saha birlikte görünür).
                     .ProjesiGorunenler(kapsam, k => k.KaynakProje)
                     .ProjesiGorunenler(kapsam, k => k.SahaProje);
+                aktarimlar = DashboardTipSuzgeci.KaynakVeSaha(aktarimlar, tipler);
 
                 var kaynakProjeler = aktarimlar.Select(k => new DashboardProjeFilterOptionRow
                 {
@@ -460,9 +532,7 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
             }
             else
             {
-                query = _unitOfWork.GetRepository<Proje>()
-                    .Queryable()
-                    .Gorunenler(kapsam)
+                query = tipler.Suz(_unitOfWork.GetRepository<Proje>().Queryable().Gorunenler(kapsam), p => p.ProjeTipiId)
                     .Select(p => new DashboardProjeFilterOptionRow
                     {
                         Id = p.Id,
@@ -503,15 +573,21 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
         private readonly IUnitOfWork _unitOfWork;
         private readonly ILookupCacheService _lookupCache;
         private readonly ISahaTamamlamaService _sahaTamamlamaService;
+        private readonly IRolService _rolService;
+        private readonly ICurrentUserService _currentUser;
 
         public DashboardProjeSandikDurumQueryHandler(
             IUnitOfWork unitOfWork,
             ILookupCacheService lookupCache,
-            ISahaTamamlamaService sahaTamamlamaService)
+            ISahaTamamlamaService sahaTamamlamaService,
+            IRolService rolService,
+            ICurrentUserService currentUser)
         {
             _unitOfWork = unitOfWork;
             _lookupCache = lookupCache;
             _sahaTamamlamaService = sahaTamamlamaService;
+            _rolService = rolService;
+            _currentUser = currentUser;
         }
 
         public async Task<Result<DashboardProjeSandikDurumDto>> Handle(
@@ -524,6 +600,9 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
             var proje = await _unitOfWork.GetRepository<Proje>().GetByIdAsync(request.ProjeId);
             if (proje == null)
                 return Result<DashboardProjeSandikDurumDto>.Failure("Proje bulunamadı.", 404);
+            // Tipinin okuma izni olmayan proje görünmeyen projeyle aynı yanıtı alır (Y-21: varlığı/tipi yanıttan çıkarılamaz).
+            if (!(await GorunenProjeTipleri.HesaplaAsync(_rolService, _currentUser, cancellationToken)).Gorur(proje.ProjeTipiId))
+                return Result<DashboardProjeSandikDurumDto>.Failure(ProjeGorunurlukKurali.RetMesaji, 403);
 
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -575,15 +654,21 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
         private readonly IDashboardSandikQueryRepository _sandikQueryRepository;
         private readonly IUnitOfWork _unitOfWork;
         private readonly ISahaTamamlamaService _sahaTamamlamaService;
+        private readonly IRolService _rolService;
+        private readonly ICurrentUserService _currentUser;
 
         public DashboardProjeSandiklariDrillDownQueryHandler(
             IDashboardSandikQueryRepository sandikQueryRepository,
             IUnitOfWork unitOfWork,
-            ISahaTamamlamaService sahaTamamlamaService)
+            ISahaTamamlamaService sahaTamamlamaService,
+            IRolService rolService,
+            ICurrentUserService currentUser)
         {
             _sandikQueryRepository = sandikQueryRepository;
             _unitOfWork = unitOfWork;
             _sahaTamamlamaService = sahaTamamlamaService;
+            _rolService = rolService;
+            _currentUser = currentUser;
         }
 
         public async Task<Result<DashboardPagedResultDto<DashboardSandikDrillDownDto>>> Handle(
@@ -597,6 +682,12 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
             {
                 return Result<DashboardPagedResultDto<DashboardSandikDrillDownDto>>
                     .Failure("Proje bulunamadı.", 404);
+            }
+            // Tipinin okuma izni olmayan proje görünmeyen projeyle aynı yanıtı alır (Y-21).
+            if (!(await GorunenProjeTipleri.HesaplaAsync(_rolService, _currentUser, cancellationToken)).Gorur(proje.ProjeTipiId))
+            {
+                return Result<DashboardPagedResultDto<DashboardSandikDrillDownDto>>
+                    .Failure(ProjeGorunurlukKurali.RetMesaji, 403);
             }
 
             IReadOnlySet<int> sahaUzerindenSevkEdilenSandikIds = new HashSet<int>();
@@ -652,21 +743,29 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
         }
     }
 
+    /// <summary>İki projeli saha aktarım satırının proje tipi süzgeci (dashboard listeleri aynı kuralı kullanır).</summary>
+    internal static class DashboardTipSuzgeci
+    {
+        /// <summary>Satır yalnız kaynak ve saha projesinin tipi birlikte görünürse kalır.</summary>
+        public static IQueryable<SahaAktarimKalemi> KaynakVeSaha(IQueryable<SahaAktarimKalemi> sorgu, ProjeTipiKapsami tipler) =>
+            tipler.Suz(tipler.Suz(sorgu, k => k.KaynakProje.ProjeTipiId), k => k.SahaProje.ProjeTipiId);
+    }
+
     internal static class DashboardRankHelpers
     {
         public static async Task<IReadOnlyList<DashboardRankRow>> BuildRankRowsAsync(
             IUnitOfWork unitOfWork,
             ISahaTamamlamaService sahaTamamlamaService,
             ProjeGorunurlukKapsami kapsam,
+            ProjeTipiKapsami tipler,
             CancellationToken cancellationToken)
         {
             var tamamlananSahaYedekIcerikleri = unitOfWork.GetRepository<SandikIcerik>()
                 .Queryable()
                 .Where(SahaYedekUrunTamamlanmaHelper.TamamlandiKosulu);
             // Y-21: sıralama yalnız görünen projelerden (satır kümesi süzülünce sayfa ve toplam da süzülür).
-            var projeRows = unitOfWork.GetRepository<Proje>()
-                .Queryable()
-                .Gorunenler(kapsam)
+            // Proje tipi izni: okuma izni olmayan tipin projeleri sıralamaya girmez (bütün tiplerde ek koşul yok).
+            var projeRows = tipler.Suz(unitOfWork.GetRepository<Proje>().Queryable().Gorunenler(kapsam), p => p.ProjeTipiId)
                 .Select(p => new DashboardRankSourceRow
                 {
                     ProjeId = p.Id,
@@ -684,9 +783,8 @@ namespace _3K.Application.Features.DashboardIslemleri.Queries
                 })
                 .ToList();
 
-            var normalSatirRows = unitOfWork.GetRepository<CekiSatiri>()
-                .Queryable()
-                .Gorunenler(kapsam)
+            var normalSatirRows = tipler.Suz(unitOfWork.GetRepository<CekiSatiri>().Queryable().Gorunenler(kapsam),
+                    cs => cs.Ceki.Proje.ProjeTipiId)
                 .Where(cs => cs.Ceki.Proje.ProjeTipiId == (int)ProjeTipi.Normal && !cs.KaynakCekiSatiriId.HasValue)
                 .Select(cs => new DashboardRankCekiSatiriRow
                 {

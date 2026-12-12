@@ -23,6 +23,13 @@ namespace _3K_API.Controllers
             return result.ToActionResult();
         }
 
+        [HttpGet("genel-bakis")]
+        public async Task<ActionResult> GetGenelBakis(CancellationToken cancellationToken = default)
+        {
+            var result = await _mediator.Send(new DashboardGenelBakisQuery(), cancellationToken);
+            return result.ToActionResult();
+        }
+
         [HttpGet("projeler")]
         public async Task<ActionResult> GetProjeler(
             [FromQuery] int page = 1,

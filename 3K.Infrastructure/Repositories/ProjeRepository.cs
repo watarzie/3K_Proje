@@ -85,12 +85,20 @@ namespace _3K.Infrastructure.Repositories
                 .ToListAsync(cancellationToken);
         }
 
+        public Task<(IEnumerable<Proje> Items, int TotalCount)> GetFilteredPagedAsync(
+            int? projeTipiId, string? searchTerm, bool? isSevkEdilen, int? projeMuduruKullaniciId,
+            int pageNumber, int pageSize, ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken = default) =>
+            GetFilteredPagedAsync(projeTipiId, searchTerm, isSevkEdilen, projeMuduruKullaniciId, pageNumber, pageSize, kapsam,
+                ProjeTipiKapsami.Tumu, cancellationToken);
+
         public async Task<(IEnumerable<Proje> Items, int TotalCount)> GetFilteredPagedAsync(
             int? projeTipiId, string? searchTerm, bool? isSevkEdilen, int? projeMuduruKullaniciId,
-            int pageNumber, int pageSize, ProjeGorunurlukKapsami kapsam, CancellationToken cancellationToken = default)
+            int pageNumber, int pageSize, ProjeGorunurlukKapsami kapsam, ProjeTipiKapsami tipKapsami,
+            CancellationToken cancellationToken = default)
         {
-            // Y-21 liste süzgeci: Count ve sayfa aynı süzülmüş kümeden.
-            var query = ListeSuzgeci(_context.Projeler.AsQueryable(), projeTipiId, isSevkEdilen, kapsam);
+            // Y-21 liste süzgeci: Count ve sayfa aynı süzülmüş kümeden. Tip kapsamı bütün tiplerde sorguyu değiştirmez.
+            var query = tipKapsami.Suz(
+                ListeSuzgeci(_context.Projeler.AsQueryable(), projeTipiId, isSevkEdilen, kapsam), p => p.ProjeTipiId);
 
             if (projeMuduruKullaniciId.HasValue)
                 query = query.Where(p => p.ProjeMuduruKullaniciId == projeMuduruKullaniciId.Value);

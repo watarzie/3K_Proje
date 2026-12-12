@@ -233,7 +233,8 @@ namespace _3K.Infrastructure.Repositories
                     IslemAciklamasi = islem.IslemAciklamasi,
                     TalepEdenKisi = islem.TalepEdenKullanici.AdSoyad,
                     OlusturulmaTarihi = islem.CreatedDate,
-                    Durum = islem.Durum
+                    Durum = islem.Durum,
+                    ReferansTipi = islem.ReferansTipi
                 })
                 .ToListAsync(cancellationToken);
         }
