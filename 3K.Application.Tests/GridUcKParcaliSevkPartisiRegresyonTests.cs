@@ -222,6 +222,26 @@ public sealed class GridUcKParcaliSevkPartisiRegresyonTests
         Assert.Equal(3, kurgu.Icerik.TahsisMiktari);
     }
 
+    /// <summary>
+    /// PA600-17/31/33-SAHA vakası: saha projesinin 1 numaralı sandığı ürünleri taşındığı için Boş'a düşmüştü; Grid'in
+    /// sonradan gönderdiği kalem 3K'da Tam Geldi işaretlenince sandığa konulan adet yazıldı ama sandık Boş kaldı.
+    /// İçeriğe ürün giren Boş sandık, elle ürün eklemede olduğu gibi Hazırlanıyor'a geçer.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UcKTamGeldi_BosSandigaUrunKonunca_SandikHazirlaniyorOlur(bool toplu)
+    {
+        using var kurgu = new Kurgu(istenen: 2, tahsis: 0, gridGelen: 2, aktifSevk: 2, gelen: 0, konulan: 0);
+        kurgu.Icerik.Sandik.DurumId = (int)SandikDurum.Bos;
+
+        var sonuc = toplu ? await kurgu.TopluUcKTamGeldiAsync() : await kurgu.TekliUcKTamGeldiAsync();
+
+        Assert.True(sonuc.IsSuccess, sonuc.Error?.Message);
+        Assert.True(kurgu.Icerik.KonulanAdet > 0);
+        Assert.Equal((int)SandikDurum.Hazirlaniyor, kurgu.Uow.Repo<Sandik>().Rows.Single().DurumId);
+    }
+
     [Fact]
     public async Task StokKarsilamasi_TahsisKapasitesiYetersizseStoguTekBasinaDusurmez()
     {

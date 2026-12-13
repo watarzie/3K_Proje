@@ -1,5 +1,6 @@
 using _3K.Application.Common;
 using _3K.Core.Entities;
+using _3K.Core.Enums;
 using _3K.Core.Interfaces;
 
 namespace _3K.Application.Features.UcKIslemleri.Commands
@@ -39,7 +40,32 @@ namespace _3K.Application.Features.UcKIslemleri.Commands
             foreach (var icerik in icerikler)
                 repo.Update(icerik);
 
+            BosSandiklariHazirlaniyorYap(unitOfWork, icerikler);
+
             return Task.FromResult(yansitma);
+        }
+
+        /// <summary>
+        /// 3K teslimiyle içeriğine ürün giren Boş sandık Hazırlanıyor'a geçer (elle ürün eklemeyle aynı kural). Saha
+        /// sandığında tahsis yoktur; ürünü sandığa yalnız bu teslim koyar, durum güncellenmezse sandık dolu ama Boş kalır.
+        /// Kapandı ve Sevk edildi sandıkların durumuna burada dokunulmaz; Boş → Hazırlanıyor olay sayılmaz.
+        /// </summary>
+        private static void BosSandiklariHazirlaniyorYap(IUnitOfWork unitOfWork, IReadOnlyCollection<SandikIcerik> icerikler)
+        {
+            var doluSandikIdleri = icerikler
+                .Where(i => i.KonulanAdet > 0)
+                .Select(i => i.SandikId)
+                .Distinct()
+                .ToList();
+            if (doluSandikIdleri.Count == 0)
+                return;
+
+            var bosSandiklar = unitOfWork.GetRepository<Sandik>()
+                .Queryable()
+                .Where(s => doluSandikIdleri.Contains(s.Id) && s.DurumId == (int)SandikDurum.Bos)
+                .ToList();
+            foreach (var sandik in bosSandiklar)
+                sandik.DurumId = (int)SandikDurum.Hazirlaniyor;
         }
 
         /// <summary>
