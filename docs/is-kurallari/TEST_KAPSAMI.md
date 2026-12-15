@@ -8,6 +8,25 @@ koşum sayıları tarihsel kayıttır; depo dışında yönetilen 02–04 SQL'le
 bugünkü halini veya canlıda elle uygulanmasını doğrulamaz. Bu geçiş için
 ayrı staging provası ve DBA doğrulaması gerekir.
 
+<a id="geri-gonderim-grid-sureci"></a>
+
+## Geri gönderimde Grid süreci yeniden başlar — 16 Aralık 2026
+
+**Davranış.** Canlı PA578-02 (radyatörler): 3K'nın geri gönderdiği ürün fabrikaya döndüğü hâlde Grid durumu "Tam Geldi", süreç "Tamamlandı" kalıyordu; ürün talep formuna düşmüyor, Grid süreç seçemiyordu. Artık (U-156, U-175, G-045, G-076, G-077):
+- Geri gönderilen adet Grid'e gelenden düşer; Grid durumu kalan gelene göre Eksik Geldi ya da Bekliyor olur (Trafo Sevk korunur), Tamamlandı süreç boşaltılır. Sevk durumu Yeniden Sevk Gerekli, borç ve 3K'da kalan ürün (parçalı iade) değişmez.
+- Yeniden sevk Grid'e geleni "3K'ya ulaşan + bu sevk" kadar geri kurar; Grid Tam Geldi/Eksik Geldi olur, Grid eksiği kapanınca süreç yeniden Tamamlandı. Tekil, toplu ve Grid Sahası sevki aynı `YeniPartiBaslatAsync` yolunu kullanır. 3K Eksik Geldi/Gelmedi borcunda Grid gelen değişmez.
+- Tüm satır 3K geri alması (tekil ve toplu) düşülen Grid payını, Grid eksiğini aşmadan bir kez geri ekler.
+- Ön yüz: tamamı geri gönderilmiş (Grid Bekliyor, borç açık) satırın Grid paneli yeniden sevk için Tam Geldi ile açılır (`isGeriGonderimleGridBekleyenUrun`); parçalı iadede satır kendi Eksik Geldi durumuyla açılır.
+
+Testler:
+- [GridUcKParcaliSevkPartisiRegresyonTests](../../3K.Application.Tests/GridUcKParcaliSevkPartisiRegresyonTests.cs): `TamGeriGonderim_GridiBeklemeyeAlirVeYenidenSevkGrideGeleniGeriKurar` (tekil/toplu sevk), `ParcaliGeriGonderim_KalanTeslimiKorurVeGridEksikGeldiOlur`, `KismiYenidenSevk_GrideGeleniSevkKadarYukseltirVeKalanBorcuKorur`, `TumSatirGeriAlma_GeriGonderimdeDusulenGridPayiniBirKezGeriYukler` (tekil/toplu × yeniden sevk öncesi/sonrası), `EksikBorcununYenidenSevki_GrideGeleniDegistirmez`, `TrafoSevkSatirindaGeriGonderim_DurumuKorurGrideGeleniDuser` (yeni, 11 vaka).
+- [GridUcKCokSandikGeriGonderimRegresyonTests](../../3K.Application.Tests/GridUcKCokSandikGeriGonderimRegresyonTests.cs): `IkiTahsisliSatir_SevkGeriGonderimDongusu_SatirSayaclariSandiklaraBolunmez` beklentisi yeni kurala göre güncellendi (geri gönderimden sonra Grid gelen 2 → 1, yeniden sevkte 2).
+- Ön yüz [grid-urunler-sevk.spec.ts](../../../../../Desktop/3k_onyuz/src/app/features/grid/grid-urunler/grid-urunler-sevk.spec.ts): tam iade panelde Tam Geldi + borç kadar sevk, parçalı iade kendi durumuyla açılır (yeni, 2 vaka).
+
+Koşum (Release): filtre `FullyQualifiedName~UcK|FullyQualifiedName~Grid|FullyQualifiedName~Sifirla|FullyQualifiedName~GeriGonderim|FullyQualifiedName~SahaProje|FullyQualifiedName~Surec` izole PostgreSQL ile (`postgres-test`) 670 başarılı, 0 başarısız, 0 atlandı. Ön yüz `ng test --include=src/app/features/grid/grid-urunler/**/*.spec.ts` 91/91.
+
+**Kapsam sınırı.** Veri betiği yazılmadı (kullanıcı kararı): canlıda bu kuraldan önce geri gönderilmiş satırlar (6 projede 21 satır) Grid "Tam Geldi"/süreç "Tamamlandı" görünümünde kalır; yeniden sevk edildiklerinde Grid geleni zaten yeterli olduğundan aynı akışla kapanır. Sandık bazlı 3K geri alması geri gönderim sayacını bugünkü gibi silmez ve Grid payını geri eklemez. 3K borcu stok/proje/tedarikçiden kapatırsa Grid eksiği ve açık süreç kalır (kalan 0 olduğundan talep formuna ve iş listesine girmez). Tam paket ve uçtan uca tarayıcı denemesi koşulmadı.
+
 <a id="onay-gecmisi-tumu"></a>
 
 ## Bütün onay geçmişini görme izni (betik 55) — 11 Aralık 2026

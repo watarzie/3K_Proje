@@ -563,6 +563,7 @@ namespace _3K.Application.Features.UcKIslemleri.Commands
                         return Result.Failure(aktifPartiGeriAlResult.Error!.Message, aktifPartiGeriAlResult.StatusCode);
 
                     satir.GelenMiktar = Math.Max(satir.GelenMiktar - geriAdet, 0);
+                    GridUcKSevkPartisiKurali.GeriGonderimdeGridPayiniDus(satir, geriAdet);
                     satir.GeriGonderilenMiktar += geriAdet;
                     satir.YenidenSevkGerekliAdet += geriAdet;
                     satir.GridSevkDurumuId = (int)GridSevkDurum.YenidenSevkGerekli;

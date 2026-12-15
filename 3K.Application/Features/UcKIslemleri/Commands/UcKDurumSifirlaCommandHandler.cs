@@ -134,6 +134,7 @@ namespace _3K.Application.Features.UcKIslemleri.Commands
             {
                 await GridUcKSevkPartisiKurali.AktifPartiKarsilamasiniSifirlaAsync(_unitOfWork, satir);
                 GridUcKSevkPartisiKurali.AktifPartiyiYenidenAc(satir);
+                GridUcKSevkPartisiKurali.SifirlamadaGeriGonderilenGridPayiniGeriYukle(satir);
                 satir.UcKDurumuId = (int)UcKDurum.Bekliyor;
                 satir.UcKKarsilamaTipiId = (int)UcKDurum.Bekliyor;
                 satir.GelenMiktar = 0;

@@ -1007,6 +1007,208 @@ public sealed class GridUcKParcaliSevkPartisiRegresyonTests
         Assert.Equal(0, kurgu.Icerik.KonulanAdet);
     }
 
+    /// <summary>
+    /// Canlı PA578-02 (radyatörler, 09.10.2026): tamamı teslim alınıp geri gönderilen ürün fabrikaya döner. Grid'e
+    /// gelen düşer, Grid durumu Bekliyor olur ve Tamamlandı süreci açılır ki Grid süreç seçebilsin; sevk durumu
+    /// Yeniden Sevk Gerekli kalır. Grid yeniden sevk edince Grid'e gelen ve süreç kendiliğinden geri kurulur.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TamGeriGonderim_GridiBeklemeyeAlirVeYenidenSevkGrideGeleniGeriKurar(bool toplu)
+    {
+        using var kurgu = TamTeslimliGeriGonderimKurgusu();
+
+        var geri = await kurgu.TekliUcKDurumGuncelleAsync(UcKDurum.GeriGonderildi, gelenAdet: 3);
+
+        Assert.True(geri.IsSuccess, geri.Error?.Message);
+        Assert.Equal(0, kurgu.Satir.GridGelenAdet);
+        Assert.Equal((int)GridDurum.Bekliyor, kurgu.Satir.GridDurumuId);
+        Assert.Null(kurgu.Satir.SurecDurumId);
+        Assert.Equal(3, kurgu.Satir.GridEksikMiktar);
+        Assert.Equal(3, kurgu.Satir.YenidenSevkGerekliAdet);
+        Assert.Equal((int)GridSevkDurum.YenidenSevkGerekli, kurgu.Satir.GridSevkDurumuId);
+        Assert.Equal((int)UcKDurum.GeriGonderildi, kurgu.Satir.UcKDurumuId);
+        Assert.Equal(0, kurgu.Satir.GelenMiktar);
+
+        var sevk = toplu
+            ? await kurgu.TopluGridSevkEtAsync()
+            : await kurgu.TekliGridSevkEtAsync(3);
+
+        Assert.True(sevk.IsSuccess, sevk.Error?.Message);
+        Assert.Equal(3, kurgu.Satir.GridGelenAdet);
+        Assert.Equal((int)GridDurum.TamGeldi, kurgu.Satir.GridDurumuId);
+        Assert.Equal((int)SurecDurum.Tamamlandi, kurgu.Satir.SurecDurumId);
+        Assert.Equal(0, kurgu.Satir.YenidenSevkGerekliAdet);
+        Assert.Equal((int)GridSevkDurum.SevkEdildi, kurgu.Satir.GridSevkDurumuId);
+        Assert.Equal(3, kurgu.Satir.GridSevkMiktari);
+
+        var teslim = await kurgu.TekliUcKTamGeldiAsync();
+
+        Assert.True(teslim.IsSuccess, teslim.Error?.Message);
+        Assert.Equal(3, kurgu.Satir.GelenMiktar);
+        Assert.Equal(3, kurgu.Satir.GeriGonderilenMiktar);
+        Assert.Equal(0, kurgu.Satir.KalanMiktar);
+    }
+
+    /// <summary>
+    /// Parçalı iade: 3 adetten 1'i geri gönderilir. 3K'daki 2 adet sandıkta kalır; Grid'e gelen 2'ye düşer ve Grid
+    /// durumu Eksik Geldi olur. Fabrikadan dönen 1 adet yeniden sevk edilince Grid Tam Geldi'ye döner.
+    /// </summary>
+    [Fact]
+    public async Task ParcaliGeriGonderim_KalanTeslimiKorurVeGridEksikGeldiOlur()
+    {
+        using var kurgu = TamTeslimliGeriGonderimKurgusu();
+
+        var geri = await kurgu.TekliUcKDurumGuncelleAsync(UcKDurum.GeriGonderildi, gelenAdet: 1);
+
+        Assert.True(geri.IsSuccess, geri.Error?.Message);
+        Assert.Equal(2, kurgu.Satir.GelenMiktar);
+        Assert.Equal(2, kurgu.Icerik.KonulanAdet);
+        Assert.Equal(2, kurgu.Satir.GridGelenAdet);
+        Assert.Equal((int)GridDurum.EksikGeldi, kurgu.Satir.GridDurumuId);
+        Assert.Null(kurgu.Satir.SurecDurumId);
+        Assert.Equal(1, kurgu.Satir.YenidenSevkGerekliAdet);
+        Assert.Equal((int)GridSevkDurum.YenidenSevkGerekli, kurgu.Satir.GridSevkDurumuId);
+
+        var sevk = await kurgu.TekliGridSevkEtAsync(1);
+
+        Assert.True(sevk.IsSuccess, sevk.Error?.Message);
+        Assert.Equal(3, kurgu.Satir.GridGelenAdet);
+        Assert.Equal((int)GridDurum.TamGeldi, kurgu.Satir.GridDurumuId);
+        Assert.Equal((int)SurecDurum.Tamamlandi, kurgu.Satir.SurecDurumId);
+        Assert.Equal(0, kurgu.Satir.YenidenSevkGerekliAdet);
+        Assert.Equal(2, kurgu.Satir.GelenMiktar);
+    }
+
+    /// <summary>
+    /// Fabrikadan iade edilenlerin yalnız bir kısmı döner: Grid'e gelen sevk kadar yükselir, Grid Eksik Geldi'de ve
+    /// süreç açık kalır, kalan borç Yeniden Sevk Gerekli olarak durur.
+    /// </summary>
+    [Fact]
+    public async Task KismiYenidenSevk_GrideGeleniSevkKadarYukseltirVeKalanBorcuKorur()
+    {
+        using var kurgu = TamTeslimliGeriGonderimKurgusu();
+        Assert.True((await kurgu.TekliUcKDurumGuncelleAsync(UcKDurum.GeriGonderildi, gelenAdet: 3)).IsSuccess);
+
+        var ilkSevk = await kurgu.TekliGridSevkEtAsync(2);
+
+        Assert.True(ilkSevk.IsSuccess, ilkSevk.Error?.Message);
+        Assert.Equal(2, kurgu.Satir.GridGelenAdet);
+        Assert.Equal((int)GridDurum.EksikGeldi, kurgu.Satir.GridDurumuId);
+        Assert.Null(kurgu.Satir.SurecDurumId);
+        Assert.Equal(1, kurgu.Satir.YenidenSevkGerekliAdet);
+        Assert.Equal((int)GridSevkDurum.YenidenSevkGerekli, kurgu.Satir.GridSevkDurumuId);
+
+        Assert.True((await kurgu.TekliUcKTamGeldiAsync()).IsSuccess);
+        var ikinciSevk = await kurgu.TekliGridSevkEtAsync(1);
+
+        Assert.True(ikinciSevk.IsSuccess, ikinciSevk.Error?.Message);
+        Assert.Equal(3, kurgu.Satir.GridGelenAdet);
+        Assert.Equal((int)GridDurum.TamGeldi, kurgu.Satir.GridDurumuId);
+        Assert.Equal((int)SurecDurum.Tamamlandi, kurgu.Satir.SurecDurumId);
+        Assert.Equal(0, kurgu.Satir.YenidenSevkGerekliAdet);
+    }
+
+    /// <summary>
+    /// Tüm satır 3K geri alımı geri gönderimi de geri alır: düşülen Grid payı geri eklenir. Grid yeniden sevkle
+    /// Grid'e geleni zaten yükselttiyse ikinci kez eklenmez.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task TumSatirGeriAlma_GeriGonderimdeDusulenGridPayiniBirKezGeriYukler(bool toplu, bool yenidenSevkEdildi)
+    {
+        using var kurgu = TamTeslimliGeriGonderimKurgusu();
+        Assert.True((await kurgu.TekliUcKDurumGuncelleAsync(UcKDurum.GeriGonderildi, gelenAdet: 2)).IsSuccess);
+        if (yenidenSevkEdildi)
+            Assert.True((await kurgu.TekliGridSevkEtAsync(2)).IsSuccess);
+
+        var sifirla = toplu
+            ? await kurgu.TopluUcKSifirlaAsync(null)
+            : await kurgu.TekliUcKSifirlaAsync(null);
+
+        Assert.True(sifirla.IsSuccess, sifirla.Error?.Message);
+        Assert.Equal(3, kurgu.Satir.GridGelenAdet);
+        Assert.Equal((int)GridDurum.TamGeldi, kurgu.Satir.GridDurumuId);
+        Assert.Equal(0, kurgu.Satir.GeriGonderilenMiktar);
+        Assert.Equal(0, kurgu.Satir.YenidenSevkGerekliAdet);
+    }
+
+    /// <summary>
+    /// 3K'nın Eksik Geldi ile açtığı borçta ürün Grid'dedir: yeniden sevk Grid'e geleni ve Grid durumunu değiştirmez.
+    /// </summary>
+    [Fact]
+    public async Task EksikBorcununYenidenSevki_GrideGeleniDegistirmez()
+    {
+        using var kurgu = new Kurgu(
+            istenen: 3,
+            tahsis: 3,
+            gridGelen: 3,
+            aktifSevk: 3,
+            gelen: 0,
+            konulan: 0,
+            aktifPartideKarsilanan: 0);
+        kurgu.Satir.SurecDurumId = (int)SurecDurum.Tamamlandi;
+        Assert.True((await kurgu.TekliUcKDurumGuncelleAsync(UcKDurum.EksikGeldi, 2)).IsSuccess);
+
+        var sevk = await kurgu.TekliGridSevkEtAsync(1);
+
+        Assert.True(sevk.IsSuccess, sevk.Error?.Message);
+        Assert.Equal(3, kurgu.Satir.GridGelenAdet);
+        Assert.Equal((int)GridDurum.TamGeldi, kurgu.Satir.GridDurumuId);
+        Assert.Equal((int)SurecDurum.Tamamlandi, kurgu.Satir.SurecDurumId);
+        Assert.Equal(0, kurgu.Satir.YenidenSevkGerekliAdet);
+    }
+
+    /// <summary>
+    /// Trafo Sevk satırında geri gönderim yalnız Grid'e geleni düşer; Trafo Sevk durumu ve trafo adedi korunur.
+    /// </summary>
+    [Fact]
+    public async Task TrafoSevkSatirindaGeriGonderim_DurumuKorurGrideGeleniDuser()
+    {
+        using var kurgu = new Kurgu(
+            istenen: 3,
+            tahsis: 3,
+            gridGelen: 2,
+            aktifSevk: 2,
+            gelen: 2,
+            konulan: 2,
+            aktifPartideKarsilanan: 2);
+        kurgu.Satir.GridDurumuId = (int)GridDurum.TrafoSevk;
+        kurgu.Satir.TrafoSevkAdet = 1;
+
+        var geri = await kurgu.TekliUcKDurumGuncelleAsync(UcKDurum.GeriGonderildi, gelenAdet: 1);
+
+        Assert.True(geri.IsSuccess, geri.Error?.Message);
+        Assert.Equal(1, kurgu.Satir.GridGelenAdet);
+        Assert.Equal((int)GridDurum.TrafoSevk, kurgu.Satir.GridDurumuId);
+        Assert.Equal(1, kurgu.Satir.TrafoSevkAdet);
+
+        var sevk = await kurgu.TekliGridSevkEtAsync(1);
+
+        Assert.True(sevk.IsSuccess, sevk.Error?.Message);
+        Assert.Equal(2, kurgu.Satir.GridGelenAdet);
+        Assert.Equal((int)GridDurum.TrafoSevk, kurgu.Satir.GridDurumuId);
+    }
+
+    /// <summary>Tamamı Grid'den gelip 3K'da tek sandığa konmuş, süreci tamamlanmış 3 adetlik satır.</summary>
+    private static Kurgu TamTeslimliGeriGonderimKurgusu()
+    {
+        var kurgu = new Kurgu(
+            istenen: 3,
+            tahsis: 3,
+            gridGelen: 3,
+            aktifSevk: 3,
+            gelen: 3,
+            konulan: 3,
+            aktifPartideKarsilanan: 3);
+        kurgu.Satir.SurecDurumId = (int)SurecDurum.Tamamlandi;
+        return kurgu;
+    }
+
     [Fact]
     public async Task SandikYonetimi_AktifGridUcKAkisindaKonulanAdediDogrudanDegistiremez()
     {

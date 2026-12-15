@@ -38,7 +38,8 @@ public sealed class GridUcKCokSandikGeriGonderimRegresyonTests
         k.IcerikDogrula(s10Konulan: 1, s10Aktif: 1, s11Konulan: 1, s11Aktif: 1);
 
         await k.AdimOk("3K S11 geri gönder 1", k.UcKAsync(UcKDurum.GeriGonderildi, 1, k.Icerik11Id));
-        await k.SatirDogrula(gridGelen: 2, gridSevk: 2, aktifKarsilanan: 1, yenidenSevk: 1, gelen: 1, geriGonderilen: 1);
+        // Geri gönderilen adet fabrikaya döner: Grid'e gelen düşer (Grid Eksik Geldi), yeniden sevkte geri kurulur.
+        await k.SatirDogrula(gridGelen: 1, gridSevk: 2, aktifKarsilanan: 1, yenidenSevk: 1, gelen: 1, geriGonderilen: 1);
         k.IcerikDogrula(s10Konulan: 1, s10Aktif: 1, s11Konulan: 0, s11Aktif: 0);
         var gridSatirlari = await k.GridUrunleriAsync();
         Assert.All(gridSatirlari, d => Assert.True(d.GridYenidenSevkEdilebilirMi));
@@ -55,7 +56,7 @@ public sealed class GridUcKCokSandikGeriGonderimRegresyonTests
         k.IcerikDogrula(s10Konulan: 1, s10Aktif: 0, s11Konulan: 1, s11Aktif: 1);
 
         await k.AdimOk("3K S11 geri gönder 1 (2.)", k.UcKAsync(UcKDurum.GeriGonderildi, 1, k.Icerik11Id));
-        await k.SatirDogrula(gridGelen: 2, gridSevk: 1, aktifKarsilanan: 0, yenidenSevk: 1, gelen: 1, geriGonderilen: 2);
+        await k.SatirDogrula(gridGelen: 1, gridSevk: 1, aktifKarsilanan: 0, yenidenSevk: 1, gelen: 1, geriGonderilen: 2);
         k.IcerikDogrula(s10Konulan: 1, s10Aktif: 0, s11Konulan: 0, s11Aktif: 0);
 
         await k.AdimOk("Grid yeniden sevk 1 (2.)", k.GridSevkAsync(GridDurum.TamGeldi, null, 1));

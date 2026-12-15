@@ -472,6 +472,7 @@ namespace _3K.Application.Common
 
             if (devamKarari.Tip == GridUcKDevamSevkTipi.YenidenSevk)
             {
+                YenidenSevkteGridGeleniniYukselt(satir, sevkMiktari);
                 satir.YenidenSevkGerekliAdet = Math.Max(
                     satir.YenidenSevkGerekliAdet - sevkMiktari,
                     0);
@@ -479,6 +480,82 @@ namespace _3K.Application.Common
                     ? (int)GridSevkDurum.YenidenSevkGerekli
                     : (int)GridSevkDurum.SevkEdildi;
             }
+        }
+
+        /// <summary>
+        /// 3K'nın geri gönderdiği ürün fabrikaya döner ve süreç Grid için yeniden başlar: geri gönderilen adet Grid'e
+        /// gelenden düşer, Grid durumu kalan gelene göre Eksik Geldi ya da (hiç kalmadıysa) Bekliyor olur ve tamamlanmış
+        /// süreç yeniden açılır ki Grid süreç seçebilsin ve ürün talep formuna düşsün. Trafo Sevk durumu korunur, yalnız
+        /// gelen adet düşer. Yeniden sevk borcu ve sevk durumu çağıran tarafından yazılır.
+        /// </summary>
+        public static void GeriGonderimdeGridPayiniDus(CekiSatiri satir, decimal geriAdet)
+        {
+            ArgumentNullException.ThrowIfNull(satir);
+            if (geriAdet <= 0)
+                return;
+
+            satir.GridGelenAdet = Math.Max(satir.GridGelenAdet - geriAdet, 0);
+            if (satir.GridDurumuId == (int)GridDurum.TamGeldi || satir.GridDurumuId == (int)GridDurum.EksikGeldi)
+            {
+                satir.GridDurumuId = satir.GridGelenAdet > 0
+                    ? (int)GridDurum.EksikGeldi
+                    : (int)GridDurum.Bekliyor;
+            }
+
+            // Tamamlandı süreci başka hiçbir işlemle açılmaz; geri gönderim tek istisnadır (ürün yeniden üretilecek).
+            if (satir.SurecDurumId == (int)SurecDurum.Tamamlandi && satir.GridEksikMiktar > 0)
+                satir.SurecDurumId = null;
+        }
+
+        /// <summary>
+        /// Yeniden sevk, fabrikadan Grid'e dönen ürünün gönderilmesidir: Grid'e gelen, 3K'ya ulaşan kümülatif miktar
+        /// ile bu sevkin toplamından az olamaz (üst sınır istenen eksi trafo). Grid'e gelen yükselince Grid durumu
+        /// Tam Geldi ya da Eksik Geldi olur; Trafo Sevk korunur. Grid gelen zaten yeterliyse (3K Eksik Geldi/Gelmedi
+        /// borcu) hiçbir şey değişmez. Süreç çağıranın <c>SyncSurecTamamlandi</c> adımıyla yeniden tamamlanır.
+        /// </summary>
+        private static void YenidenSevkteGridGeleniniYukselt(CekiSatiri satir, decimal sevkMiktari)
+        {
+            var ustSinir = Math.Max(satir.IstenenAdet - satir.TrafoSevkAdet, 0);
+            var gerekliGridGelen = Math.Min(satir.GelenMiktar + Math.Max(sevkMiktari, 0), ustSinir);
+            if (gerekliGridGelen <= satir.GridGelenAdet)
+                return;
+
+            satir.GridGelenAdet = gerekliGridGelen;
+            GridGeleneGoreDurumuYaz(satir, ustSinir);
+        }
+
+        /// <summary>
+        /// Tüm satır 3K geri alımında geri gönderim de geri alınır: geri gönderimde Grid'e gelenden düşülen adet, Grid
+        /// eksiğini aşmadan geri eklenir. Grid yeniden sevkle geleni zaten yükselttiyse eklenecek bir şey kalmaz.
+        /// <see cref="CekiSatiri.GeriGonderilenMiktar"/> sıfırlanmadan önce çağrılır.
+        /// </summary>
+        public static void SifirlamadaGeriGonderilenGridPayiniGeriYukle(CekiSatiri satir)
+        {
+            ArgumentNullException.ThrowIfNull(satir);
+            if (satir.GeriGonderilenMiktar <= 0)
+                return;
+
+            var ustSinir = Math.Max(satir.IstenenAdet - satir.TrafoSevkAdet, 0);
+            var eklenecek = Math.Min(satir.GeriGonderilenMiktar, Math.Max(ustSinir - satir.GridGelenAdet, 0));
+            if (eklenecek <= 0)
+                return;
+
+            satir.GridGelenAdet += eklenecek;
+            GridGeleneGoreDurumuYaz(satir, ustSinir);
+        }
+
+        private static void GridGeleneGoreDurumuYaz(CekiSatiri satir, decimal ustSinir)
+        {
+            if (satir.GridDurumuId != (int)GridDurum.TamGeldi &&
+                satir.GridDurumuId != (int)GridDurum.EksikGeldi &&
+                satir.GridDurumuId != (int)GridDurum.Bekliyor)
+                return;
+
+            satir.GridDurumuId = satir.GridGelenAdet >= ustSinir
+                ? (int)GridDurum.TamGeldi
+                : satir.GridGelenAdet > 0
+                    ? (int)GridDurum.EksikGeldi
+                    : (int)GridDurum.Bekliyor;
         }
 
         public static Result<decimal> TamKarsilamaMiktariniHesapla(
