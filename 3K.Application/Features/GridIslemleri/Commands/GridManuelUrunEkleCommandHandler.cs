@@ -85,14 +85,15 @@ namespace _3K.Application.Features.GridIslemleri.Commands
             await cekiSatiriRepo.AddAsync(yeniUrun);
             await _unitOfWork.SaveChangesAsync();
 
-            // SandikIcerik eklenerek ürün 3K sandığına da düşürülüyor
+            // Ürün sandığa tahsis edilir ama konmaz: Grid sevk edince 3K teslim alır ve ürün o zaman sandığa girer.
+            // (3K'nın kendi manuel ürün eklemesi ürünü teslim alınmış olarak doğrudan sandığa koyar; o ayrı akıştır.)
             await sandikIcerikRepo.AddAsync(new SandikIcerik
             {
                 SandikId = sandik.Id,
                 CekiSatiriId = yeniUrun.Id,
                 TahsisMiktari = request.IstenenAdet,
-                KonulanAdet = request.IstenenAdet,
-                EksikAdet = 0
+                KonulanAdet = 0,
+                EksikAdet = request.IstenenAdet
             });
             await _unitOfWork.SaveChangesAsync();
 

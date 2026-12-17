@@ -8,6 +8,18 @@ koşum sayıları tarihsel kayıttır; depo dışında yönetilen 02–04 SQL'le
 bugünkü halini veya canlıda elle uygulanmasını doğrulamaz. Bu geçiş için
 ayrı staging provası ve DBA doğrulaması gerekir.
 
+<a id="grid-manuel-urun-sandiga-konmaz"></a>
+
+## Grid manuel ürünü 3K teslimini bekler — 17 Aralık 2026
+
+**Davranış.** Canlı PA724-01 sandık 30: Grid'in manuel eklediği ürün 3K'da sandığa konmuş doğuyordu (konulan = istenen); Grid sevk etmeden "Bu sandıkta" görünüyor, 3K Tam Geldi diyemiyordu. Artık sandık içeriği tahsisli ama boş açılır (konulan 0, eksik = istenen); Grid sevk edince 3K teslim alır ve ürün o zaman sandığa girer (G-072). 3K'nın Sandık Yönetimi'nden manuel ürün eklemesi değişmedi.
+
+- [GridKomutKatalogKapsamTests](../../3K.Application.Tests/GridKomutKatalogKapsamTests.cs): `ManuelGridUrunu_SandigaKonmadanEklenirGridSevkiyle3KTeslimAlir` (yeni; düzeltmeden önce konulan 3 ile kırmızıydı): manuel ekle → toplu Grid sevki → 3K Tam Geldi; konulan 0'dan 3'e çıkar. `ManuelGridUrunu_EnYeniCekiyeYeniSandikVeTamIcerikleOndalikEklenir` beklentisi konulan 0 / eksik istenen olarak güncellendi.
+
+Koşum (Release): filtre `FullyQualifiedName~GridKomutKatalogKapsamTests|FullyQualifiedName~ManuelUrun|FullyQualifiedName~SevkSonrasiDuzeltme|FullyQualifiedName~Grid|FullyQualifiedName~UcK|FullyQualifiedName~SandikIcerik` 609 başarılı, 0 başarısız, 61 atlandı (PostgreSQL); izole PostgreSQL ile `SevkSonrasiDuzeltmePostgresTests|GridKomutKatalogKapsamTests|Grid&Postgres|UcK&Postgres` 105/105, 0 atlandı.
+
+**Kapsam sınırı.** Veri betiği yazılmadı: canlıda bu düzeltmeden önce eklenmiş Grid manuel satırları (canlı kopyada 9; ör. PA724-01 sandık 30'daki 3 satır) konulan = istenen olarak kalır. Yeni oluşturulan sandığın durumu (Hazırlanıyor) değiştirilmedi. Ön yüz değişmedi.
+
 <a id="geri-gonderim-grid-sureci"></a>
 
 ## Geri gönderimde Grid süreci yeniden başlar — 16 Aralık 2026

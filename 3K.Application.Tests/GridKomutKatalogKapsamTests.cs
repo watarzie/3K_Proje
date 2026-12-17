@@ -3,6 +3,7 @@ using _3K.Application.Common;
 using _3K.Application.Features.GridIslemleri.Commands;
 using _3K.Application.Features.GridIslemleri.Queries;
 using _3K.Application.Features.GridIslemleri.Validators;
+using _3K.Application.Features.UcKIslemleri.Commands;
 using _3K.Core.Entities;
 using _3K.Core.Enums;
 using _3K.Core.Interfaces;
@@ -569,14 +570,46 @@ public sealed class GridKomutKatalogKapsamTests
         Assert.Equal(sandik.Id, icerik.SandikId);
         Assert.Equal(satir.Id, icerik.CekiSatiriId);
         Assert.Equal(2.3456m, icerik.TahsisMiktari);
-        Assert.Equal(2.3456m, icerik.KonulanAdet);
-        Assert.Equal(0, icerik.EksikAdet);
+        Assert.Equal(0, icerik.KonulanAdet);
+        Assert.Equal(2.3456m, icerik.EksikAdet);
         Assert.Equal(3, kurgu.Uow.SaveCount);
         var hareket = Assert.Single(kurgu.Hareketler);
         // Grid Sahası mal kabulü: işlem metni Grid'e özgüdür, gelen adet açıklamanın sonundaki ekten okunur.
         Assert.Equal(GridHareketSabitleri.ManuelUrunIslemi, hareket.Islem);
         Assert.Equal(GridHareketSabitleri.CekiSatiriReferansi, hareket.ReferansTipi);
         Assert.Equal(2.3456m, GridMalKabulAciklamaKurali.GelenMiktariniAyristir(hareket.Aciklama));
+    }
+
+    /// <summary>
+    /// Canlı PA724-01 sandık 30 (15.12.2026): Grid'in manuel eklediği ürün 3K'da sandığa konmuş doğuyordu; Grid sevk
+    /// etmeden 3K'da "Bu sandıkta" görünüyor, 3K Tam Geldi diyemiyordu. Ürün sandığa tahsis edilir ama konmaz; Grid
+    /// sevk edince 3K teslim alır ve ürün o zaman sandığa girer. 3K'nın kendi manuel ürün eklemesi bu akış değildir.
+    /// </summary>
+    [Fact]
+    public async Task ManuelGridUrunu_SandigaKonmadanEklenirGridSevkiyle3KTeslimAlir()
+    {
+        using var kurgu = new Kurgu();
+
+        var ekle = await kurgu.ManuelUrunEkleAsync(sandikNo: "30", miktar: 3);
+
+        Assert.True(ekle.IsSuccess, ekle.Error?.Message);
+        var satir = Assert.Single(kurgu.Uow.Repo<CekiSatiri>().Rows);
+        var icerik = Assert.Single(kurgu.Uow.Repo<SandikIcerik>().Rows);
+        Assert.Equal(3, icerik.TahsisMiktari);
+        Assert.Equal(0, icerik.KonulanAdet);
+        Assert.Equal(3, icerik.EksikAdet);
+
+        var sevk = await kurgu.TopluSevkAsync(satir);
+
+        Assert.True(sevk.IsSuccess, sevk.Error?.Message);
+        Assert.Equal(3, satir.GridSevkMiktari);
+
+        var teslim = await kurgu.UcKTamGeldiAsync(satir, icerik.Id);
+
+        Assert.True(teslim.IsSuccess, teslim.Error?.Message);
+        Assert.Equal(3, satir.GelenMiktar);
+        Assert.Equal((int)UcKDurum.TamGeldi, satir.UcKDurumuId);
+        Assert.Equal(3, icerik.KonulanAdet);
     }
 
     [Fact]
@@ -1040,6 +1073,17 @@ public sealed class GridKomutKatalogKapsamTests
                     EklemeNedeni = "Test",
                     IstenenAdet = miktar,
                     BirimId = birimId
+                }, default);
+
+        public Task<Result> UcKTamGeldiAsync(CekiSatiri satir, int sandikIcerikId) =>
+            new UcKDurumGuncelleCommandHandler(Uow, _user, Durum, new HareketStub(Hareketler), Lookup, Saha)
+                .Handle(new UcKDurumGuncelleCommand
+                {
+                    ProjeId = ProjeId,
+                    CekiSatiriId = satir.Id,
+                    SandikIcerikId = sandikIcerikId,
+                    KarsilamaTipiId = (int)UcKDurum.TamGeldi,
+                    Aciklama = "3K teslim"
                 }, default);
 
         public Task<Result> KaliteGuncelleAsync(int kaliteDurumId, params CekiSatiri[] satirlar) =>
